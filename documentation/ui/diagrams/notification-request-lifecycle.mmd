@@ -1,0 +1,11 @@
+%% Cycle de vie d'une demande d'action (voir 13-notifications.md §5)
+stateDiagram-v2
+    [*] --> Pending: plugin émet (SDK, identité vérifiée)
+    Pending --> Accepted: réponse utilisateur (action accept)
+    Pending --> Rejected: réponse utilisateur (action refuse)
+    Pending --> Expired: expires_at atteint (Core)
+    Pending --> Cancelled: annulation par le plugin émetteur
+    Accepted --> [*]: réponse relayée au plugin émetteur
+    Rejected --> [*]: refus journalisé, plugin notifié
+    Expired --> [*]: plugin notifié, boutons désactivés
+    Cancelled --> [*]: demande consultable, historique conservé

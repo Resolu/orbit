@@ -1,0 +1,22 @@
+%% Machine à états du cycle de vie d'un plugin (référence : 06-plugin-lifecycle.md)
+stateDiagram-v2
+    [*] --> Absent
+    Absent --> Installed: dossier détecté + validé
+    Absent --> InstalledInvalid: dossier détecté + invalide
+    InstalledInvalid --> Installed: dossier corrigé
+    Installed --> Active: activate
+    Installed --> Disabled: disable
+    Disabled --> Active: activate
+    Active --> Pausing: pause
+    Pausing --> Paused
+    Paused --> Active: resume
+    Active --> Stopping: stop
+    Paused --> Stopping: stop
+    Stopping --> Installed
+    Stopping --> Failed: arrêt forcé
+    Failed --> Installed: reset
+    Failed --> Disabled: disable forcé
+    Installed --> Absent: dossier supprimé
+    Disabled --> Absent: dossier supprimé
+    Absent --> UninstalledData: purge refusée/retardée
+    UninstalledData --> [*]: purge explicite

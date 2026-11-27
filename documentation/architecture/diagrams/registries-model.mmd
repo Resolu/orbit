@@ -1,0 +1,13 @@
+%% Modèle des trois registres (référence : 11-capability-system.md)
+flowchart LR
+    subgraph Registres
+        PR["PluginRegistry\nQui existe ?"]
+        CR["CapabilityRegistry\nQu'est-ce qui est exposé ?"]
+        AR["AuthorizationRegistry\nQui a le droit ?"]
+    end
+    C["Plugin consommateur"] -->|"découvre"| CR
+    C -->|"demande l'accès"| U["Utilisateur"]
+    U -->|"accorde / révoque"| AR
+    C -->|"invoque (check à chaque fois)"| AR
+    AR --> AUD["AuditLog"]
+    F["Plugin fournisseur"] -->|"enregistre"| CR

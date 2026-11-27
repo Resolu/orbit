@@ -1,0 +1,9 @@
+%% Core UI — structure de navigation (voir 03-navigation.md)
+flowchart TD
+    SB["Sidebar ORBIT"] --> S1["Vue générale"] --> D["Dashboard"]
+    SB --> S2["Écosystème"] --> P1["Plugins"] & P2["Outils"] & P3["Capacités"]
+    SB --> S3["Accès & Interopérabilité"] --> PM["Permissions"] & API["API"] & MCP["MCP"]
+    SB --> S4["Système"] --> MON["Monitoring"] & LOG["Logs"]
+    SB --> S5["PLUGINS (dynamique)"] --> GH["GitHub<br/>Repositories · Pull Requests"] & AI["AI Agents<br/>Agents"]
+    SB --> S6["Paramètres"]
+    HDR["Header global"] --> CMD["Recherche ⌘K"] & SYS["État du système"] & ACT["Activités"] & BELL["🔔 Notifications"]

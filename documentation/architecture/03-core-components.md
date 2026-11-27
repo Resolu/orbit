@@ -1,0 +1,216 @@
+# 03 — Composants du Core
+
+Chaque composant a une responsabilité unique, une interface interne nommée (`I…`, réservée au Core) et n'est accessible aux plugins qu'à travers le SDK ([07](07-plugin-sdk.md)).
+
+## 1. Cartographie des responsabilités
+
+Le mandat liste 14 responsabilités. Toutes sont couvertes ; trois compléments sont proposés (marqués +) car ils sont nécessaires au mandat mais absents de la liste :
+
+```text
+PluginManager ──── facade d'administration
+InstallationWatcher + détection du répertoire des plugins
+PluginLoader ───── découverte, validation, chargement
+LifecycleManager ─ machine à états
+PluginRegistry ─── inventaire des plugins
+PermissionManager ─┐
+AuthorizationRegistry + autorisations inter-acteurs
+ConfigurationManager
+StorageManager
+EventBus
+ApiGateway ──────── HTTP des plugins
+McpGateway ──────── MCP entrant/sortant
+ToolManager + ToolRegistry ─ catalogue d'outils
+LoggingSystem
+HealthMonitor
+UiBridge + application du contrat orbit.ui
+```
+
+| Composant | Interface interne | Responsabilité (une seule) | Ne fait PAS |
+|---|---|---|---|
+| PluginManager | `IPluginManager` | Facade d'administration : API de contrôle (activer, désactiver, statut, diagnostic) pour l'UI/CLI | Décider lui-même des transitions (délègue au LifecycleManager) |
+| InstallationWatcher | `IInstallationWatcher` | Surveiller `plugins/` et émettre des événements de changement de dossier | Valider ou charger (délègue au PluginLoader) |
+| PluginLoader | `IPluginLoader` | Détecter, valider (manifeste + structure), importer et instancier les plugins | Démarrer leur logique (délègue au LifecycleManager) |
+| LifecycleManager | `ILifecycle` | Machine à états des plugins : transitions, timeouts, compensation, échecs | Connaître le contenu métier des plugins |
+| PluginRegistry | `IPluginRegistry` | Inventaire persistant des plugins installés et de leur état | Charger du code |
+| PermissionManager | `IPermissionManager` | Moteur d'évaluation des autorisations (règles, défauts, révocation) | Stocker les grants (délègue au Storage interne) |
+| AuthorizationRegistry | `IAuthorizationRegistry` | Inventaire persistant des grants (consommateur × fournisseur × capacité) | Évaluer lui-même |
+| ConfigurationManager | `IConfigurationManager` | Charger, valider, fournir et réagir aux changements de configuration (globale et par plugin) | Stocker des données applicatives |
+| StorageManager | `IStorageManager` | Provisionner et isoler l'espace de données de chaque plugin ; sauvegardes | Interpréter le contenu des données |
+| EventBus | `IEventBus` | Pub/sub interne typé, hiérarchique, sous contrôle du Core | Garantir la livraison (v1 : best-effort, 03§7) |
+| ApiGateway | `IApiGateway` | Serveur HTTP unique : enregistrement, routage, versioning, auth, formats | Contenir de la logique de route |
+| McpGateway | `IMcpGateway` | Exposer Orbit comme serveur MCP, consommer des serveurs MCP externes, router MCP | Doubler le Capability System (13§2) |
+| ToolManager | `IToolManager` | Accès au catalogue d'outils : activation par plugin, vérification, invocation | Définir les outils eux-mêmes |
+| ToolRegistry | `IToolRegistry` | Inventaire des outils disponibles (natifs + plugins), leurs contrats et versions | Autoriser (délègue au PermissionManager) |
+| LoggingSystem | `ILoggingSystem` | Configuration centralisée des logs, logs structurés par plugin, corrélation | Être un journal d'audit (rôle distinct, 12§7) |
+| HealthMonitor | `IHealthMonitor` | Health checks, heartbeat, compteurs d'échec, redémarrage/désactivation automatiques | Réparer un plugin |
+| **+ UiBridge** | `IUiBridge` | Appliquer le contrat `orbit.ui` du design system : navigation déclarée, tokens, notifications, dialogs (PLUGIN-API-*) | Rendre les vues (c'est le rôle de l'UI Host, OQ-02) |
+| **+ RuntimeManager** | `IRuntimeManager` | Gérer les processus satellites : spawn, supervision des Host Agents, proxy IPC, arrêt | Résoudre des dépendances (08§5) |
+| **+ AuditLog** | `IAuditLog` | Journal append-only des accès aux capacités et des refus | Filtrer/modifier l'historique |
+
+Justification des ajouts : sans UiBridge, la règle VALIDATED du design system (manifeste déclarant routes/navigation, V-36) n'a pas de réceptacle Core ; sans RuntimeManager, les plugins subprocess (DEC-V03) n'ont pas de propriétaire ; sans AuditLog, l'exigence de journalisation des accès et refus (mandat §10) n'a pas d'emplacement dédié et polluerait LoggingSystem.
+
+Aucun **Dependency Manager** dédié, conformément à la contrainte : la résolution des dépendances est une étape du pipeline d'installation (08§5) et un comportement du RuntimeManager au spawn (09§4).
+
+## 2. Diagramme de collaboration
+
+```mermaid
+flowchart LR
+    PW["InstallationWatcher"] -->|"plugin.dir.changed"| PL["PluginLoader"]
+    PL -->|"validated"| PR["PluginRegistry"]
+    PL -->|"instance"| LC["LifecycleManager"]
+    LC -->|"state.changed"| PR
+    LC -->|"plugin.started/stopped"| EB["EventBus"]
+    PM["PluginManager"] --> LC
+    PM --> PR
+    LC --> RM["RuntimeManager"]
+    HM["HealthMonitor"] -->|"health events"| EB
+    HM -->|"restart/disable request"| LC
+    AG["ApiGateway"] --> AR["AuthorizationRegistry"]
+    MG["McpGateway"] --> AR
+    TM["ToolManager"] --> AR
+    TR["ToolRegistry"] --> TM
+    AR --> AUD["AuditLog"]
+    CM["ConfigurationManager"] --> EB
+    SM["StorageManager"]
+    UH["UiBridge"] --> PR
+```
+
+## 3. Contrats des composants (pseudo-code)
+
+Pseudo-code de contrat uniquement — les signatures finales seront ajustées à l'implémentation.
+
+```python
+# --- Administration (UI / CLI uniquement, jamais un plugin) ---
+class IPluginManager:
+    def list_plugins(self) -> list[PluginSummary]: ...
+    def get_state(self, plugin_id: str) -> PluginState: ...
+    def activate(self, plugin_id: str) -> Result: ...      # async, avec timeout
+    def deactivate(self, plugin_id: str) -> Result: ...
+    def uninstall(self, plugin_id: str, *, purge_data: bool) -> Result: ...
+    def diagnostics(self, plugin_id: str) -> PluginDiagnostics: ...
+
+# --- Chargement ---
+class IPluginLoader:
+    def scan_directory(self) -> list[PluginFolder]: ...
+    def validate_manifest(self, folder: PluginFolder) -> ManifestValidation: ...
+    def load(self, manifest: PluginManifest) -> LoadedPlugin: ...
+    def unload(self, plugin_id: str) -> None: ...          # retire les modules importés
+
+# --- Cycle de vie ---
+class ILifecycle:
+    def request_transition(self, plugin_id: str, target: State) -> TransitionHandle: ...
+    # transitions exécutées avec timeout, hooks d'échec et compensation (06)
+
+# --- Autorisation ---
+class IAuthorizationRegistry:
+    def grants(self, consumer: PrincipalId) -> list[Grant]: ...
+    def grant(self, grant: GrantRequest) -> Grant: ...
+    def revoke(self, grant_id: GrantId) -> None: ...       # effectif immédiatement
+
+class IPermissionManager:
+    def check(self, consumer: PrincipalId, capability: CapabilityRef) -> Decision: ...
+    # re-évalué à CHAQUE invocation ; aucune décision mise en cache au-delà
+    # de la durée de l'invocation (ARCH-004)
+
+# --- Services ---
+class IConfigurationManager:
+    def get_global(self) -> OrbitConfig: ...
+    def get_plugin_config(self, plugin_id: str, schema: ConfigSchema) -> Config: ...
+    def subscribe(self, scope: ConfigScope, callback: Callable) -> Unsubscribe: ...
+
+class IStorageManager:
+    def provision(self, plugin_id: str) -> PluginDataSpace: ...
+    def backup(self, plugin_id: str) -> BackupHandle: ...
+    def purge(self, plugin_id: str) -> None: ...           # action utilisateur explicite
+
+class IEventBus:
+    def publish(self, event: OrbitEvent) -> None: ...
+    def subscribe(self, pattern: EventPattern, handler: EventHandler,
+                  *, consumer: PrincipalId) -> Unsubscribe: ...
+
+class IToolRegistry:
+    def register(self, tool: ToolDefinition, provider: PrincipalId) -> ToolId: ...
+    def unregister_provider(self, provider: PrincipalId) -> None: ...
+    def list(self, *, activated_for: PrincipalId | None = None) -> list[ToolDefinition]: ...
+
+class IToolManager:
+    def invoke(self, tool_id: ToolId, args: dict, *, caller: PrincipalId) -> ToolResult: ...
+
+class IHealthMonitor:
+    def register_target(self, plugin_id: str, policy: HealthPolicy) -> None: ...
+    def status(self, plugin_id: str) -> HealthStatus: ...
+    def history(self, plugin_id: str) -> list[HealthEvent]: ...
+```
+
+## 4. Politiques transverses des proxys SDK
+
+Tout service exposé à un plugin traverse un proxy qui applique, dans cet ordre :
+
+1. **Identification** : le proxy attache l'identité émise par le Core du plugin appelant — le plugin ne peut pas la falsifier (DEC-P08) ;
+2. **Autorisation** : `IPermissionManager.check()` ; refus → exception `PermissionDenied`, journalisée ;
+3. **Encadrement** : timeout (par type d'opération), quota (fréquence d'appel), conversion des exceptions internes en erreurs SDK ;
+4. **Audit** : écriture append-only dans l'AuditLog.
+
+Cette séquence est identique pour les plugins in-process et subprocess — pour ces derniers, c'est le Host Agent côté Core qui l'applique ([09](09-runtime-and-dependencies.md)).
+
+## 5. Event System (détail)
+
+### 5.1 Besoins
+
+- Notifier les plugins des événements du Core (cycle de vie, configuration, installation, santé).
+- Transporter les événements émis par les plugins vers d'autres plugins **via le Core** (ARCH-003).
+- Typage et filtrage par motif ; aucun couplage entre émetteur et abonné.
+
+### 5.2 Choix : bus en mémoire (PROPOSED — DEC-P04)
+
+| Critère | Bus mémoire asyncio | Broker externe (Redis/NATS) |
+|---|---|---|
+| Complexité d'exploitation | Aucune | Un service de plus à déployer |
+| Fiabilité | Best-effort, perte si crash | Persistance, rejeu |
+| Latence | Microsecondes | Millisecondes |
+| Adéquation v1 (plugins locaux) | Suffisante | Surdimensionnée |
+
+Recommandation : bus mémoire, sémantique **au-moins-une-fois pour les abonnés sains, best-effort en cas de crash**, avec un registre d'événements borné en taille pour le diagnostic. L'évolution vers un broker ou une persistance sélective est OQ-06 ; l'interface `IEventBus` est conçue pour ne pas l'exclure.
+
+### 5.3 Conception du bus
+
+- Événements **typés, versionnés**, hiérarchiques par motif : `plugin.<id>.state.changed`, `core.config.changed`, `tool.invoked`.
+- Sections : `meta` (id, horodatage, producteur vérifié), `data` (payload validé par le schéma du type d'événement).
+- Les événements émis par un plugin sont publiés **via le SDK** : le proxy vérifie que le plugin est autorisé à publier ce type (autorisations par type d'événement, [12](12-permissions-and-authorization.md) §5) et attache l'identité vérifiée.
+- Aucune garantie d'ordre entre producteurs ; ordre total par producteur.
+- File par abonné avec politique de saturation explicite : `drop-oldest` + contre-performance journalisée. Un abonné lent ne bloque jamais un producteur (GLOB-004).
+
+## 6. Logging System
+
+- Fondé sur la `logging` stdlib : un logger hiérarchique par plugin (`orbit.plugins.<id>`), un logger Core (`orbit.core.<composant>`).
+- Format structuré JSON en fichier, lisible en console ; champs de corrélation : `request_id` (API), `invocation_id` (capacité), `plugin_id`, `event_id`.
+- **Contexte automatique** : quand du code plugin logge via le SDK, `plugin_id` et `invocation_id` sont injectés par le proxy — le plugin ne peut pas usurper l'identité du producteur de log.
+- Rétention et rotation configurables ; niveau par plugin configurable.
+- Distinction nette avec l'AuditLog : les logs sont diagnostiques et rotatifs, l'audit est une preuve append-only (12§7).
+
+## 7. Health Monitor
+
+- Cible : chaque plugin (in-process et subprocess) a une politique de santé : heartbeat attendu, délais, seuils.
+- Méthodes de détection (16) : exceptions remontées aux proxys, échecs de heartbeat, échecs de health check déclarés par le plugin, lag de boucle, (subprocess) sortie de processus, consommation mémoire/CPU.
+- Actions automatiques configurables par plugin : alerter → redémarrer (Stop + Start) → désactiver après N échecs consécutifs. Jamais de redémarrage pendant une transition en cours (06§8).
+
+## 8. Dépendances entre composants (règles)
+
+| Règle | Justification |
+|---|---|
+| Registres (Plugin, Capability, Authorization, Tool) n'importent aucun autre composant Core hors Storage | Ils sont la couche de vérité ; les couches supérieures les consomment |
+| LifecycleManager est le seul à muter l'état des plugins | Une seule machine à états = états toujours cohérents (06) |
+| ApiGateway, McpGateway, ToolManager ne se connaissent pas entre eux | Un nouveau type de gateway ne modifie pas les autres (ARCH-005) |
+| Tout le Core dépend du LoggingSystem et de l'AuditLog | Journalisation uniforme |
+| PluginManager (facade) est le seul point d'entrée d'administration | L'UI/CLI n'a qu'une surface à stabiliser |
+
+## 9. Registre des règles
+
+| ID | Titre | Niveau | Statut |
+|---|---|---|---|
+| CORE-001 | Un composant = une responsabilité | MUST | PROPOSED |
+| CORE-002 | Seul LifecycleManager mute l'état des plugins | MUST | PROPOSED |
+| CORE-003 | Les registres ne dépendent que du Storage interne | MUST | PROPOSED |
+| CORE-004 | Pas de broker externe requis en v1 | SHOULD | PROPOSED |
+| CORE-005 | Un abonné d'événements lent ne bloque pas les producteurs | MUST | PROPOSED |
+| CORE-006 | Tout proxy applique : identification → autorisation → encadrement → audit | MUST | PROPOSED |

@@ -1,0 +1,17 @@
+%% Enregistrement des vues d'un plugin (voir 15-plugin-ui-integration.md)
+sequenceDiagram
+    participant P as Plugin (Initialize)
+    participant S as SDK / UiBridge
+    participant UB as UiBridge (Core)
+    participant N as UI Host (navigation + recherche)
+
+    P->>S: ui.register_view({ id, label, icon, route, section, permission? })
+    S->>UB: register_view (identité vérifiée, plugin_id attaché)
+    UB->>UB: valide route (namespace /plugins/<id>/), manifeste, icône
+    alt valide + permission OK
+        UB->>N: page ajoutée à la sidebar + index de recherche
+        N-->>P: view_id confirmé (cible des notifications)
+    else invalide ou permission absente
+        UB-->>P: rejet (cause lisible) ou page non exposée
+    end
+    Note over N: retrait automatique au Stop/Désactivation (LC-006)

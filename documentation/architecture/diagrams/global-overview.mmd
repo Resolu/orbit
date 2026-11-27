@@ -1,0 +1,24 @@
+%% Vue d'ensemble de l'architecture Orbit (référence : 02-global-architecture.md)
+flowchart TB
+    subgraph Ext["Clients externes"]
+        UI["Interface Orbit"]
+        MCP["Clients MCP"]
+        HTTP["Consommateurs API"]
+    end
+
+    subgraph PP["Processus principal Orbit"]
+        Core["Orbit Core
+        PluginManager - Lifecycle - Registres
+        Permissions - Config - Storage
+        EventBus - ApiGateway - McpGateway
+        ToolSystem - HealthMonitor - Logging"]
+        PIn["Plugins in-process"]
+    end
+
+    SP["Plugin subprocess (venv + Host Agent IPC)"]
+
+    UI --> Core
+    HTTP --> Core
+    MCP --> Core
+    PIn <--> Core
+    SP <-. "IPC v1" .-> Core
