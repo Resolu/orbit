@@ -28,6 +28,8 @@ flowchart TB
 
 Règle de non-duplication : le McpGateway **n'invente pas** un second modèle d'autorisation. Une capacité exposée via MCP est d'abord une capacité Orbit (11) ; le gateway mappe MCP dessus et applique les mêmes grants.
 
+**Alignement avec les contrats d'interface (PROPOSED — DEC-P13)** : MCP illustre déjà le principe à l'échelle externe — une interface standardisée, consommée sans connaître l'implémentation. Dans le modèle par contrats ([11§1.1](11-capability-system.md)), l'exposition et la consommation MCP sont relues conceptuellement comme la réalisation et la consommation de contrats ; le McpGateway reste un adaptateur et les autorisations restent celles du Capability System. Le détail de cet alignement — notamment la question de savoir si les clients MCP externes s'adressent eux-mêmes à des contrats — est une évolution ultérieure (OQ-15).
+
 ## 2. Responsabilités du McpGateway (VALIDATED)
 
 | Responsabilité | Mécanisme |

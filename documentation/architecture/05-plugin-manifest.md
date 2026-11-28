@@ -6,6 +6,8 @@ Décision de format : **YAML, fichier `orbit.plugin.yaml`**, validé par un JSON
 
 Le manifeste est le **contrat déclaratif** entre le plugin et le Core. Il permet au Core de valider, charger et exposer un plugin **sans exécuter son code** — condition nécessaire à la validation avant chargement (06) et à la sécurité (17). Il contient l'identité, la compatibilité, les déclarations de capacités et les besoins du plugin.
 
+**Évolution conceptuelle (PROPOSED — DEC-P13)** : dans le modèle par contrats d'interface ([11§1.1](11-capability-system.md)), le manifeste devra à terme permettre au plugin de déclarer les contrats qu'il **réalise** (offres) et ceux dont il **dépend** (besoins), en s'adressant à des contrats plutôt qu'à des fournisseurs. Le format de cette déclaration — comme celui des contrats eux-mêmes — n'est pas défini à ce stade (OQ-12) ; la structure actuelle de déclaration des capacités reste inchangée.
+
 ## 2. Exemple complet annoté
 
 ```yaml

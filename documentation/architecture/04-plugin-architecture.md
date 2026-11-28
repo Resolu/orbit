@@ -98,6 +98,8 @@ Règle d'or : **le dossier du plugin est jetable** (on peut le remplacer, le met
 
 ## 5. Ce qu'un plugin peut exposer
 
+Chaque type d'exposition est la **réalisation d'un contrat standardisé** : le plugin fournit une capability qui met en œuvre un contrat reconnu d'Orbit ([11§1.1](11-capability-system.md)).
+
 | Type de capacité | Enregistrement | Exposition |
 |---|---|---|
 | Endpoints API | `ctx.api.register(...)` | Route sous `/api/plugins/<id>/…` via l'ApiGateway (10) |
@@ -107,11 +109,11 @@ Règle d'or : **le dossier du plugin est jetable** (on peut le remplacer, le met
 | Vues UI | `ctx.ui.register_view(...)` | Navigation d'Orbit, conformément au design system (PLUGIN-NAV-*) |
 | Capacités génériques | `ctx.capabilities.expose(...)` | CapabilityRegistry, invocables par les plugins autorisés (11) |
 
-Les quatre premiers types sont des **types de capacité standards** — des contrats génériques du Core, pas des cas particuliers. Un nouveau type d'interface (ex. « hooks de ligne de commande », « webhooks sortants ») s'ajoute comme un nouveau type de capacité générique dans le SDK, sans modifier le mécanisme (ARCH-005).
+Les quatre premiers types sont des **types de capacité standards** — des familles de contrats génériques du Core, pas des cas particuliers. Un nouveau type d'interface (ex. « hooks de ligne de commande », « webhooks sortants ») s'ajoute comme un nouveau contrat technique générique dans le SDK, sans modifier le mécanisme (ARCH-005). Un plugin peut aussi réaliser des **contrats fonctionnels** via des capacités génériques (11) ; plusieurs plugins peuvent réaliser le même contrat, le consommateur ne dépendant pas de leur identité (ARCH-009).
 
 ## 6. Ce qu'un plugin consomme
 
-Un plugin peut consommer : configuration, stockage, logger, événements, outils du catalogue, capacités d'autres plugins, serveurs MCP externes — toujours **après autorisation** (ARCH-004) et toujours via le SDK (ARCH-002).
+Un plugin ne consomme jamais un fournisseur directement : toute consommation — service du Core (configuration, stockage, journalisation, événements), outils du catalogue, capacités d'autres plugins, serveurs MCP externes — s'adresse à un **contrat d'interface standardisé** (ARCH-009, [11§1.1](11-capability-system.md)). Le Core met en relation la demande avec les capacités compatibles, applique les autorisations (ARCH-004) et achemine les échanges ; pour les contrats techniques, le Core est le fournisseur par défaut, que tout plugin réalisant le même contrat peut remplacer (OQ-13). Toujours après autorisation (ARCH-004) et toujours via le SDK (ARCH-002).
 
 Diagramme des dépendances autorisées :
 
@@ -157,3 +159,4 @@ Le détail (états, transitions, erreurs, compensation) est dans [06-plugin-life
 | PLUGIN-CLS-003 | Aucune dépendance à un autre plugin | MUST | VALIDATED |
 | PLUGIN-CLS-004 | Threads/processus démarrés dans on_start, arrêtés dans on_stop | MUST | PROPOSED |
 | PLUGIN-CLS-005 | Pas d'effet de bord à l'import | SHOULD | PROPOSED |
+| PLUGIN-CONSO-001 | Toute consommation s'adresse à un contrat d'interface, jamais à l'identité d'un fournisseur | MUST | PROPOSED (ARCH-009) |

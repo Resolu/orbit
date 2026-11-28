@@ -27,6 +27,34 @@ flowchart LR
 
 Propriété clé : **les registres de capacités et d'autorisations sont découplés**. Une capacité peut exister sans être autorisée à personne ; une grant peut survivre (suspendue) à une désinstallation (08§6).
 
+### 1.1 La couche des contrats d'interface (PROPOSED — DEC-P13, ARCH-009)
+
+Le modèle ci-dessus décrit **qui expose quoi et qui peut l'utiliser**. Le principe des contrats d'interface ajoute une couche conceptuelle au-dessus, qui décrit **comment une fonctionnalité est demandée et fournie** :
+
+| Notion | Définition |
+|---|---|
+| **Contrat d'interface** | Convention standardisée décrivant une fonctionnalité, indépendamment de toute implémentation. Une convention commune qui n'appartient à aucun plugin, ni au Core au titre du métier. |
+| **Capability** | Fonctionnalité concrète exposée dans Orbit par un fournisseur, qui **réalise** un contrat. |
+| **Provider** | Plugin — ou composant du Core — qui fournit une capability. |
+| **Consumer** | Plugin qui demande à utiliser une fonctionnalité. Il s'adresse au **contrat**, jamais à l'identité d'un fournisseur. |
+
+**Un contrat n'est pas une capability.** Le contrat définit la convention commune ; la capability est une fonctionnalité effectivement proposée par un fournisseur. Ne pas les confondre est la condition de la substitution de fournisseurs.
+
+Relations et règles :
+
+- **CAP-007 (MUST)** — Toute consommation de fonctionnalité — service du Core, capacité inter-plugins, outil, MCP — s'adresse à un contrat d'interface, jamais directement à l'identité d'un fournisseur.
+- **CAP-008 (MUST)** — Plusieurs fournisseurs peuvent réaliser un même contrat ; le remplacement d'un fournisseur ne nécessite aucune modification du consommateur tant que le contrat reste compatible.
+- **CAP-009 (MUST)** — L'intermédiation (découverte, mise en relation, acheminement) et l'application des permissions sont du ressort exclusif du Core ; la vérification d'autorisation reste effectuée, à chaque invocation, sur la capacité concrète invoquée (ARCH-004, 12).
+
+Deux catégories de contrats, **complémentaires** (exemples purement illustratifs — aucun contrat n'est défini à ce stade, OQ-11/OQ-12) :
+
+| Catégorie | Nature | Exemples illustratifs |
+|---|---|---|
+| **Contrats techniques génériques** | Interfaces transverses, indépendantes d'un domaine métier | stockage, journalisation, communication HTTP, gestion des événements, accès au système de fichiers |
+| **Contrats fonctionnels** | Fonctionnalités plus spécifiques, potentiellement liées à un domaine métier | notifications, authentification, inférence IA, gestion de dépôts Git, messagerie |
+
+Le Core est le **fournisseur par défaut des contrats techniques génériques** : stockage, événements, journalisation ou outils natifs sont des mécanismes, pas du métier (ARCH-001, 01§2.2). Un plugin peut fournir un fournisseur alternatif réalisant le même contrat ; les règles de sélection et de substitution restent à définir (OQ-13). Les contrats fonctionnels sont réalisés par des plugins ; les mécanismes Core qui portent déjà certaines de ces fonctionnalités (ex. notifications) pourront être relus comme fournisseurs par défaut de leurs contrats. Les types de capacité existants (`api`, `tool`, `mcp`, `event`, `generic`) sont des **familles de contrats standardisés** déjà présentes dans l'architecture : cette couche ne remet pas en cause le modèle à trois registres, elle le généralise.
+
 ## 2. Définition d'une capacité
 
 Une **capacité** est toute fonctionnalité explicitement exposée par un fournisseur et invocable par un consommateur autorisé, via le Core :
@@ -47,6 +75,8 @@ Référence canonique d'une capacité (`CapabilityRef`) :
 
 - La **version majeure** fait partie de l'identité : v1 et v2 sont deux capacités distinctes (18§4).
 - Le type `generic` est la soupape d'extensibilité : un nouveau besoin d'interopérabilité (ex. « registre de workflows ») est une capacité générique avec schéma, **pas** une modification du Core (ARCH-005).
+
+**Évolution conceptuelle (PROPOSED — DEC-P13)** : la référence ci-dessus identifie une **capacité concrète**, fournisseur inclus — c'est l'identité interne utilisée par le Core pour router, autoriser et auditer. Dans le modèle par contrats (§1.1), le **consommateur s'adresse au contrat**, pas à cette référence : le Core résout ensuite la capacité effectivement invoquée. La forme exacte de l'adressage par contrat et sa coexistence avec la référence actuelle restent à définir (OQ-11, OQ-12). La vérification d'autorisation reste effectuée, à chaque invocation, sur la capacité concrète (CAP-009).
 
 Contrat d'une capacité générique (pseudo-code) :
 
@@ -77,6 +107,8 @@ Règles :
 
 - **CAP-001 (MUST)** — La découverte liste les capacités actives **et** leur statut d'autorisation pour l'appelant ; invoquer une capacité non autorisée échoue avec `PermissionDenied`.
 - **CAP-002 (MUST)** — La découverte ne divulgue pas les schémas de données internes des fournisseurs au-delà du contrat déclaré.
+
+Dans le modèle par contrats (PROPOSED — DEC-P13), la découverte s'adressera à un contrat (« quelles capacités réalisent ce contrat ? ») en complément de la découverte par type ; l'évolution de la forme de découverte est une décision ultérieure (OQ-12).
 
 ## 4. Demande d'accès et autorisation
 
@@ -130,6 +162,7 @@ sequenceDiagram
 
 - Import direct entre plugins (ARCH-003) : impossible par construction — les modules des plugins sont isolés par espace de nommage et le SDK n'expose aucune référence croisée.
 - Accès à l'état interne d'un autre plugin : une capacité est une fonction, pas un objet partagé.
+- S'adresser directement à un fournisseur (ARCH-009, CAP-007) : un consommateur référence un contrat ; la résolution du fournisseur appartient au Core.
 - « Wall-of-glass » assumé : un consommateur **voit** toutes les capacités (nécessaire pour demander l'accès) mais ne peut **exécuter** que les siennes.
 
 ## 8. Scénario de bout en bout
@@ -143,6 +176,8 @@ sequenceDiagram
 5. L'utilisateur révoque : la prochaine invocation échoue ; `ci-monitor` retombe en mode dégradé propre.
 6. *github-connector* est mis à jour (v1.5) : capacité inchangée (`@2`), aucune action requise côté `ci-monitor`.
 
+Dans le modèle par contrats (PROPOSED — DEC-P13), l'étape 1 s'adresse au contrat (« quelles capacités réalisent le contrat de flux de PR ? ») plutôt qu'à la capacité nominative ; si un autre plugin réalise le même contrat, `ci-monitor` peut basculer vers lui sans modification (CAP-008), sous réserve des autorisations (CAP-009). La suite — demande d'accès, invocation, audit, révocation — est inchangée.
+
 ## 9. Registre des règles
 
 | ID | Titre | Niveau | Statut |
@@ -153,3 +188,6 @@ sequenceDiagram
 | CAP-004 | L'accord est une décision utilisateur explicite | MUST | PROPOSED |
 | CAP-005 | Aucune décision d'autorisation mise en cache au-delà de l'invocation | MUST | VALIDATED |
 | CAP-006 | Une capacité a un fournisseur unique, un type, une version majeure | MUST | PROPOSED |
+| CAP-007 | Toute consommation s'adresse à un contrat, jamais à l'identité d'un fournisseur | MUST | PROPOSED (ARCH-009) |
+| CAP-008 | Plusieurs fournisseurs peuvent réaliser un même contrat ; substitution sans modification du consommateur si le contrat reste compatible | MUST | PROPOSED |
+| CAP-009 | L'autorisation est vérifiée à chaque invocation sur la capacité concrète invoquée | MUST | PROPOSED |

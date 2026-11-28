@@ -14,6 +14,11 @@ Chaque question nécessite une décision **avant implémentation** de la partie 
 | OQ-08 | Politique de hot-reload du code | Moyenne | Lifecycle, UX développeur |
 | OQ-09 | Périmètre v1 des outils natifs | Moyenne | Tool System |
 | OQ-10 | Multi-instance / multi-utilisateur | Haute (structurelle) | Identité, stockage, permissions |
+| OQ-11 | Identification, nommage et gouvernance du catalogue de contrats d'interface | Haute | Capability System, SDK |
+| OQ-12 | Format des contrats d'interface (expression, compatibilité, versionnage) | Haute | Capability System, manifeste, SDK |
+| OQ-13 | Résolution multi-fournisseurs d'un même contrat | Haute | Capability System, permissions, UX |
+| OQ-14 | Granularité des autorisations : grant par contrat ou par capacité concrète | Haute | Permissions, UX |
+| OQ-15 | Périmètre et rythme d'universalisation (clients externes inclus ?) | Moyenne | Architecture globale |
 
 ---
 
@@ -97,6 +102,46 @@ Chaque question nécessite une décision **avant implémentation** de la partie 
 
 **Recommandation (PROPOSED)** : (a) pour v1, en documentant explicitement l'hypothèse. Les principaux (12§1) sont préfixés de sorte qu'une évolution multi-utilisateurs passe par un champ `realm` dans les ids de principaux sans redéfinition du modèle.
 
+## OQ-11 — Gouvernance du catalogue de contrats d'interface
+
+**Pourquoi** : le principe des contrats d'interface (DEC-P13, ARCH-009, [11§1.1](11-capability-system.md)) suppose un ensemble de contrats standardisés connus du Core. Qui les définit, comment sont-ils identifiés et nommés, comment évoluent-ils ?
+
+**Options** : (a) contrats définis par le Core uniquement (famille fermée) ; (b) contrats Core + contrats déclarés par des plugins (registre ouvert, risque de fragmentation) ; (c) catalogue de contrats versionné, distribué avec le SDK.
+
+**Recommandation (PROPOSED)** : les contrats techniques génériques appartiennent au Core (fournisseur par défaut) ; les contrats fonctionnels émergent d'abord comme capacités `generic` (11§2) puis sont standardisés si plusieurs fournisseurs apparaissent. L'identification et le nommage des contrats se décident avec le format (OQ-12).
+
+## OQ-12 — Format des contrats d'interface
+
+**Pourquoi** : un contrat doit être exprimé formellement pour permettre la découverte, la mise en relation et la vérification de compatibilité lors de la substitution de fournisseurs. C'est un objet distinct du manifeste (05).
+
+**Options** : à étudier — aucune décision à ce stade. Le format devra décrire l'usage d'une fonctionnalité indépendamment de tout fournisseur, et permettre de vérifier qu'une capacité réalise un contrat donné.
+
+**Recommandation (PROPOSED)** : différer à l'étape de conception technique dédiée. Contraintes à satisfaire : compatibilité vérifiable (lien avec 18), indépendance du mode d'exécution (in-process/subprocess), gouvernance claire (OQ-11).
+
+## OQ-13 — Résolution multi-fournisseurs d'un même contrat
+
+**Pourquoi** : plusieurs fournisseurs peuvent réaliser un même contrat (CAP-008) ; le Core doit mettre en relation consommateurs et fournisseurs compatibles — notamment pour remplacer un fournisseur par défaut du Core (stockage, outils natifs…).
+
+**Options** : (a) choix explicite de l'utilisateur par consommation ; (b) politique globale ou par contrat ; (c) priorités déclarées ; (d) négociation de compatibilité automatique.
+
+**Recommandation (PROPOSED)** : décision utilisateur par défaut (cohérente avec le modèle d'autorisation, 12§3), politiques optionnelles pour l'automatisation. Le mécanisme technique de résolution n'est pas défini à ce stade.
+
+## OQ-14 — Granularité des autorisations
+
+**Pourquoi** : le consommateur s'adresse à un contrat sans connaître le fournisseur (CAP-007), alors que la grant actuelle porte sur (consommateur × fournisseur × capacité) (12§1).
+
+**Options** : (a) grant par contrat — couvre toute capacité compatible ; (b) grant par capacité concrète résolue par le Core ; (c) grant par contrat, avec notification (ou confirmation) de l'utilisateur à la substitution du fournisseur.
+
+**Recommandation (PROPOSED)** : (c) — concilie transparence de la substitution et contrôle humain ; à étudier avec l'UX des demandes d'accès (11§4). Quelle que soit l'option, vérification à chaque invocation sur la capacité effectivement invoquée (CAP-009, PERM-003).
+
+## OQ-15 — Périmètre et rythme de l'universalisation
+
+**Pourquoi** : le principe des contrats s'applique à toute consommation interne (plugins ↔ services du Core, plugins ↔ plugins). Restent ouverts : le rythme d'application aux services existants, et l'extension aux consommateurs externes (clients API HTTP, clients MCP).
+
+**Options** : (a) universalisation interne complète dès v1 ; (b) migration progressive, service par service ; (c) extension aux clients externes (dépend d'OQ-05).
+
+**Recommandation (PROPOSED)** : documenter le principe comme universel (c'est le cas dans cette documentation) et décider du rythme d'application service par service lors de la conception technique ; l'extension aux clients externes est postérieure à OQ-05. Vérifier service par service que l'indirection paie son coût (principe P6, 01§3).
+
 ## Autres points mineurs relevés
 
 | Point | Statut | Note |
@@ -106,3 +151,4 @@ Chaque question nécessite une décision **avant implémentation** de la partie 
 | Migrations de données déclarées au manifeste | PROPOSED v2 | v1 : le plugin gère ses migrations dans Initialize (08§7) |
 | Webhooks sortants, hooks CLI : nouveaux types de capacité | PROPOSED post-v1 | le mécanisme `generic` (11) les accueille sans modification du Core |
 | Politique de quotas par défaut (valeurs exactes) | OPEN mineur | à calibrer en usage réel, mécanisme déjà défini (12§8) |
+| Justification service par service de l'indirection par contrats (principe P6) | PROPOSED | à traiter lors de la conception de chaque contrat (OQ-12, OQ-15) |

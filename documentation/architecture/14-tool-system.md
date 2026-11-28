@@ -6,6 +6,8 @@ Le système d'outils fournit un **catalogue de fonctions réutilisables** invoca
 
 Décision structurante (PROPOSED — DEC-P12) : **un outil natif est un outil comme les autres**, fourni par le fournisseur virtuel `core` et enregistré dans le même ToolRegistry. Aucun chemin de code privilégié : les plugins d'Outor — et le Core lui-même pour l'UI — passent par le même contrat. Conséquence : extraire plus tard un outil natif en plugin ne change rien au mécanisme.
 
+**Lecture par contrats (PROPOSED — DEC-P13)** : chaque outil réalise un contrat technique standardisé ; le fournisseur virtuel `core` n'est pas une exception mais le **cas général** du Core fournisseur par défaut des contrats techniques ([11§1.1](11-capability-system.md)). Un plugin peut fournir un outil réalisant le même contrat qu'un outil natif ; les règles de coexistence et de sélection entre fournisseurs restent à définir (OQ-13).
+
 ## 2. Interface commune d'un outil
 
 ```python

@@ -79,6 +79,8 @@ include_drafts = false
 
 Justification : un plugin n'a typiquement pas besoin d'un vrai SGBD client-serveur ; SQLite offre transactions et requêtes sans exploitation. Un fichier par plugin simplifie radicalement l'isolation, la sauvegarde, la purge et la portabilité. L'API SDK reste **de haut niveau** (document/KV) pour permettre d'échanger le moteur sans casser les plugins (18) ; un accès SQL direct pour les besoins avancés est une extension possible en v2 (OPEN mineur).
 
+**Lecture par contrats (PROPOSED — DEC-P13)** : le stockage est le fournisseur par défaut d'un contrat technique générique ([11§1.1](11-capability-system.md)) ; l'API de haut niveau ci-dessus est déjà conçue pour que l'implémentation puisse évoluer, voire être remplacée, sans casser les consommateurs.
+
 ### 3.2 API SDK (07§3.3)
 
 ```python

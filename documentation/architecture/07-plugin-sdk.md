@@ -46,6 +46,7 @@ Garanties du contexte :
 - **SDK-001 (MUST)** — Toute opération SDK porte l'identité du plugin ; le plugin ne peut pas se faire passer pour un autre (DEC-P08, 12§4).
 - **SDK-002 (MUST)** — Après Destroy, tout appel SDK lève `PluginUnloadedError` (aucun effet fantôme).
 - **SDK-003 (MUST)** — Les méthodes bloquantes existent en versions sync et async ; les versions async sont recommandées dans la boucle (DEC-P02).
+- **SDK-006 (MUST, PROPOSED — DEC-P13)** — Conceptuellement, les services regroupés dans le `PluginContext` (stockage, événements, journalisation, outils, API, MCP…) sont les **fournisseurs par défaut de contrats techniques génériques** : un plugin les consomme en s'adressant à des contrats, jamais à des composants nominatifs du Core ([11§1.1](11-capability-system.md)). La forme exacte de cet adressage — et son effet sur les signatures ci-dessus — reste à définir (OQ-12) ; les signatures ne préjugent pas de cette évolution.
 
 ## 3. Contrats de services (pseudo-code)
 
@@ -120,6 +121,8 @@ class CapabilityAccess:
     def invoke(self, capability: CapabilityRef, payload: Mapping) -> Any
     def is_authorized(self, capability: CapabilityRef) -> bool
 ```
+
+Dans le modèle par contrats (PROPOSED — DEC-P13), la découverte et l'invocation s'adresseront à un **contrat** (quelles capacités le réalisent ?) plutôt qu'à une référence de fournisseur ; le Core résout la capacité effectivement invoquée ([11§2](11-capability-system.md)). Les signatures ci-dessus restent inchangées jusqu'à la définition du format des contrats (OQ-12).
 
 ### 3.8 MCP (détail en 13)
 
@@ -212,3 +215,4 @@ Tout ce qui est créé via `lifecycle` est **inventorié** : le HealthMonitor et
 | SDK-003 | API sync + async, async recommandé | MUST | PROPOSED |
 | SDK-004 | Le plugin ne peut jamais muter ses propres permissions | MUST | VALIDATED |
 | SDK-005 | SDK versionné SemVer, politique de dépréciation explicite | MUST | PROPOSED |
+| SDK-006 | Les services du contexte sont des fournisseurs par défaut de contrats techniques ; la consommation s'adresse à des contrats | MUST | PROPOSED (ARCH-009) |

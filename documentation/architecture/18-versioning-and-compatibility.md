@@ -33,6 +33,8 @@
 - **COMPAT-001 (MUST)** — Une évolution rétrocompatible (champ optionnel) est une MINOR au sein de la même référence `@major` ; tout changement cassant (retrait de champ, changement de sémantique) impose un `@major` nouveau.
 - Les grants d'autorisation sont **par version majeure** : passer de `@1` à `@2` requiert une nouvelle autorisation (12§6) — par conception : un contrat cassant ne doit jamais hériter silencieusement des droits de son prédécesseur.
 
+Dans le modèle par contrats d'interface ([11§1.1](11-capability-system.md), DEC-P13), un contrat d'interface a sa propre politique de compatibilité, distincte de celle des plugins qui le réalisent : la substitution d'un fournisseur ne modifie pas le consommateur tant que le contrat reste compatible (CAP-008). Le versionnage détaillé des contrats — et son articulation avec les versions majeures de capacités — est une décision ultérieure (OQ-12).
+
 ### 2.3 Core et compatibilité plugin ↔ Core
 
 - Le manifeste déclare `orbit.min` (incluse) et `orbit.max` (exclusive) (MANIFEST-003).

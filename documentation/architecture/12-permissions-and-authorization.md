@@ -29,6 +29,8 @@
 }
 ```
 
+**Granularité des grants (question ouverte — OQ-14)** : dans le modèle par contrats d'interface ([11§1.1](11-capability-system.md), DEC-P13), le consommateur s'adresse à un contrat sans connaître le fournisseur. La grant pourrait donc porter sur le **contrat** (couvrant toute capacité compatible), sur la **capacité concrète** résolue par le Core, ou sur les deux. Ce choix n'est pas tranché à ce stade. Quelle que soit l'option retenue : les permissions restent **centralisées**, vérifiées à chaque invocation sur la capacité effectivement invoquée (ARCH-004, PERM-003), et la découverte d'une fonctionnalité ne vaut jamais autorisation (ARCH-004).
+
 ## 2. Exigences VALIDATED et leur couverture
 
 | Exigence (mandat §10) | Mécanisme |

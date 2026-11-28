@@ -1,13 +1,19 @@
-%% Modèle des trois registres (référence : 11-capability-system.md)
+%% Modèle des registres et des contrats d'interface (référence : 11-capability-system.md)
 flowchart LR
+    K["Contrat d'interface\n(convention standardisée,\nindépendante des implémentations)"]
+    CAP["Capability\n(fonctionnalité concrète)\nréalisée par un fournisseur"]
+    K -. "réalisé par" .-> CAP
     subgraph Registres
         PR["PluginRegistry\nQui existe ?"]
-        CR["CapabilityRegistry\nQu'est-ce qui est exposé ?"]
+        CR["CapabilityRegistry\nQu'est-ce qui est exposé ?\n(contrats et capacités qui les réalisent)"]
         AR["AuthorizationRegistry\nQui a le droit ?"]
     end
-    C["Plugin consommateur"] -->|"découvre"| CR
+    CAP --- CR
+    C["Plugin consommateur"] -->|"s'adresse au contrat"| K
+    C -->|"découvre"| CR
     C -->|"demande l'accès"| U["Utilisateur"]
     U -->|"accorde / révoque"| AR
     C -->|"invoque (check à chaque fois)"| AR
     AR --> AUD["AuditLog"]
     F["Plugin fournisseur"] -->|"enregistre"| CR
+    CORE["Core : intermédiaire\n+ fournisseur par défaut\ndes contrats techniques"] -. "met en relation,\nautorise, achemine" .- C

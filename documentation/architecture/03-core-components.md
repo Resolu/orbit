@@ -51,6 +51,12 @@ Justification des ajouts : sans UiBridge, la règle VALIDATED du design system (
 
 Aucun **Dependency Manager** dédié, conformément à la contrainte : la résolution des dépendances est une étape du pipeline d'installation (08§5) et un comportement du RuntimeManager au spawn (09§4).
 
+**Lecture par contrats (PROPOSED — DEC-P13, ARCH-009).** Chaque service du Core exposé aux plugins (StorageManager, EventBus, LoggingSystem, ToolManager, ApiGateway, McpGateway…) est le **fournisseur par défaut** d'un contrat technique générique : un plugin le consomme comme une fonctionnalité conforme à un contrat, jamais comme un composant nominatif ([11§1.1](11-capability-system.md)). Ce principe n'ajoute aucun composant ; il signale des évolutions attendues de composants existants, à spécifier ultérieurement :
+
+- le **CapabilityRegistry** tiendra le catalogue des contrats d'interface et des capacités qui les réalisent (y compris celles fournies par le Core lui-même) ;
+- l'**AuthorizationRegistry** verra sa granularité réexaminée — grant par contrat ou par capacité concrète (OQ-14) — sans changer son rôle de source de vérité des autorisations ;
+- les **proxys SDK** du domaine capacités porteront la découverte et l'invocation adressées par contrat (07), selon la séquence inchangée du §4.
+
 ## 2. Diagramme de collaboration
 
 ```mermaid

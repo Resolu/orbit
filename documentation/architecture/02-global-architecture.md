@@ -6,6 +6,8 @@ Statuts : VALIDATED · PROPOSED · OPEN (voir [README.md](README.md) §4 pour le
 
 Orbit est un **processus Python unique** (le « processus principal ») hébergeant le Core et, par défaut, le code des plugins. Deux plans d'exposition existent : le serveur HTTP central (API des plugins) et la passerelle MCP. Les plugins peuvent aussi vivre dans des processus satellites (virtualenv propre) communiquant par IPC.
 
+Toute consommation de fonctionnalité — par un plugin vers les services du Core ou vers un autre plugin — passe par des **contrats d'interface standardisés** ([11](11-capability-system.md), ARCH-009) : le Core est l'intermédiaire systématique (découverte, mise en relation, autorisation, acheminement) et le fournisseur par défaut des contrats techniques génériques.
+
 ```mermaid
 flowchart TB
     subgraph Ext["Clients externes"]
@@ -198,6 +200,7 @@ Voir [11-capability-system.md](11-capability-system.md) pour la séquence compl�
 - **Proxies partout** : chaque service exposé aux plugins existe en deux couches — l'implémentation interne (Core) et le proxy SDK (frontière). Les politiques (permissions, timeouts, audit) vivent dans les proxys.
 - **Un composant = une responsabilité**, listée dans [03-core-components.md](03-core-components.md) ; deux responsabilités ne partagent pas une classe.
 - **Dépendances unidirectionnelles** : les composants du Core peuvent dépendre des registres, jamais des plugins. Les plugins dépendent du SDK, jamais du Core interne.
+- **Intermédiation par contrats** (ARCH-009) : les services exposés aux plugins (stockage, événements, outils…) sont les **fournisseurs par défaut** de contrats techniques génériques ; la découverte des fonctionnalités, la mise en relation consommateurs/fournisseurs et l'application des permissions passent par les registres ([11](11-capability-system.md)).
 
 ## 7. Registre des règles
 

@@ -4,7 +4,7 @@ Documentation de référence de l'architecture technique d'Orbit, écrite **avan
 
 ## 1. Orbit en une phrase
 
-Orbit est un **Core Python générique de gestion de plugins** : il fournit les mécanismes techniques (cycle de vie, permissions, stockage, événements, API HTTP, MCP, outils, supervision) et n'implémente **aucune logique métier**. Tout concept métier (agents IA, workflows, intégrations GitHub/Jira…) est porté par un plugin.
+Orbit est un **Core Python générique de gestion de plugins** : il fournit les mécanismes techniques (cycle de vie, permissions, stockage, événements, API HTTP, MCP, outils, supervision) et n'implémente **aucune logique métier**. Tout concept métier (agents IA, workflows, intégrations GitHub/Jira…) est porté par un plugin. Les fonctionnalités — techniques comme métier — sont demandées et fournies au travers de **contrats d'interface standardisés** : les plugins s'adressent à des contrats, jamais directement à un fournisseur, et le Core assure l'intermédiation (DEC-P13, [11-capability-system.md](11-capability-system.md)).
 
 ## 2. Conventions de cette documentation
 
@@ -109,6 +109,7 @@ documentation/
 | DEC-P10 | Versionnage : **SemVer 2.0.0** pour Core, SDK, plugins et contrats de capacités ; plages de compatibilité déclarées dans le manifeste | CalVer | 18 |
 | DEC-P11 | Surveillance des blocages : heartbeat du plugin + mesure de lag de la boucle asyncio (détection best-effort dans le processus partagé) | Watchdog natif (limité), fork par plugin | 16 |
 | DEC-P12 | Outils natifs fournis par le Core via le même contrat que les outils de plugins (`core` comme fournisseur virtuel) | API séparée pour les outils natifs | 14 |
+| DEC-P13 | **Contrats d'interface** : toute consommation de fonctionnalité — services du Core, capacités inter-plugins, outils, MCP — s'adresse à un contrat d'interface standardisé, jamais directement à l'identité d'un fournisseur ; le Core assure l'intermédiation (découverte, mise en relation, permissions) et est fournisseur par défaut des contrats techniques génériques | Consommation nominative des services et des capacités d'autres plugins | 01, 11 |
 
 ### 4.3 Questions OPEN (synthèse — détail dans 19)
 
@@ -124,6 +125,11 @@ documentation/
 | OQ-08 | Politique de hot-reload exacte (arrêt/rechargement vs rechargement à chaud du code) | Lifecycle, UX |
 | OQ-09 | Périmètre v1 des outils natifs | Tool System |
 | OQ-10 | Multi-instance et multi-utilisateur (un Orbit par machine ?) | Architecture globale |
+| OQ-11 | Identification, nommage et gouvernance du catalogue de contrats d'interface | Capability System, SDK |
+| OQ-12 | Format des contrats d'interface (expression, compatibilité, versionnage) | Capability System, manifeste |
+| OQ-13 | Résolution multi-fournisseurs d'un même contrat | Capability System, permissions, UX |
+| OQ-14 | Granularité des autorisations : grant par contrat ou par capacité concrète | Permissions |
+| OQ-15 | Périmètre et rythme d'universalisation (clients externes inclus ?) | Architecture globale |
 
 ## 5. Règles d'or transverses
 
@@ -139,6 +145,7 @@ Ces règles sont référencées par identifiant dans toute la documentation :
 | ARCH-006 (MUST) | Les données persistantes d'un plugin sont isolées et survivent à la désinstallation (jusqu'à purge explicite). |
 | ARCH-007 (MUST) | Le système de permissions n'est pas une sandbox. Les garanties et limites de chaque mode d'exécution sont documentées (17). |
 | ARCH-008 (MUST) | Toute décision VALIDATED de ce journal est une contrainte ; toute contradiction dans un nouveau document doit être résolue en faveur du journal. |
+| ARCH-009 (MUST) | Toute consommation de fonctionnalité (services du Core, capacités inter-plugins, outils, MCP) passe par un contrat d'interface standardisé ; un consommateur ne dépend pas de l'identité d'un fournisseur (11). |
 
 ## 6. Limites de cette documentation
 

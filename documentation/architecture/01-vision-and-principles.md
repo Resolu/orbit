@@ -8,7 +8,8 @@ Orbit est un **hôte de plugins**. Sa valeur ne réside pas dans ses fonctionnal
 
 - un **contrat unique** entre Core et plugins (manifeste + SDK) ;
 - des **mécanismes transverses** fournis une seule fois (cycle de vie, permissions, stockage, événements, HTTP, MCP, outils, logs, supervision) ;
-- une **séparation stricte** entre découverte, autorisation et exécution.
+- une **séparation stricte** entre découverte, autorisation et exécution ;
+- un **modèle de consommation par contrats d'interface** : toute fonctionnalité — technique ou métier — est demandée au travers d'un contrat standardisé, sans connaître son fournisseur (ARCH-009, [11](11-capability-system.md)).
 
 La métaphore fondatrice est astronomique : le Core est le référentiel inertiel autour duquel les plugins gravitent ; il ne décide de rien pour eux, mais il fournit la gravité (le contrat) qui les maintient dans un système cohérent.
 
@@ -31,7 +32,7 @@ Test de qualification : si une notion peut être renommée sans casser le mécan
 
 ### 2.2 Ce qui est mécanique (donc du ressort du Core)
 
-Chargement et cycle de vie des plugins · registres (plugins, capacités, autorisations, outils) · permissions et vérification d'accès · configuration · stockage isolé · événements internes · serveur HTTP unique et routage · passerelle MCP · catalogue d'outils · logs centralisés · supervision et santé.
+Chargement et cycle de vie des plugins · registres (plugins, capacités, autorisations, outils) · permissions et vérification d'accès · configuration · stockage isolé · événements internes · serveur HTTP unique et routage · passerelle MCP · catalogue d'outils · logs centralisés · supervision et santé · intermédiation des fonctionnalités par contrats d'interface.
 
 Cas limite assumé : les **outils natifs** (lecture de fichiers, requêtes HTTP…) suggérés par le commanditaire ressemblent à des fonctionnalités. Ils sont traités comme des **plugins internes fournis par le Core** (DEC-P12) : même contrat de capacité, même modèle d'activation, aucun chemin de code privilégié. Le Core « fournit » ces outils via un fournisseur virtuel d'identifiant `core`, mais les mécanismes sont identiques à ceux d'un plugin tiers. Cela évite de créer deux systèmes parallèles et respecte ARCH-001 dans l'esprit : le mécanisme est générique, les outils eux-mêmes sont activables/désactivables et pourraient être extraits en plugins sans changement d'architecture.
 
@@ -73,6 +74,10 @@ Le modèle d'exécution Python partagé n'est **pas** une sandbox. Les permissio
 
 Les interfaces suivent `documentation/design-system/`. Le manifeste déclare les vues, routes et entrées de navigation du plugin (PLUGIN-NAV-001, V-36) ; le SDK expose l'API de design `orbit.ui` (PLUGIN-API-001). Le Core est responsable de l'application de ce contrat côté hôte.
 
+### P10 — Toute consommation passe par un contrat d'interface (ARCH-009)
+
+Un plugin n'utilise jamais directement un fournisseur — qu'il s'agisse d'un service du Core (stockage, journalisation, événements, HTTP…) ou d'une fonctionnalité portée par un autre plugin. Toute consommation s'adresse à un **contrat d'interface standardisé** : une convention commune, indépendante des implémentations, que le Core met en relation avec des **capabilities** concrètes. Plusieurs fournisseurs peuvent réaliser un même contrat ; le remplacer n'impose aucune modification du consommateur tant que le contrat reste compatible. Le Core est à la fois l'**intermédiaire** de ces échanges (découverte, mise en relation, autorisation, acheminement) et le **fournisseur par défaut** des contrats techniques génériques — sans jamais y porter de métier (ARCH-001). La distinction contrat / capability / provider / consumer est détaillée dans [11](11-capability-system.md) ; les choix techniques (format, résolution, gouvernance) sont des questions ouvertes (OQ-11 à OQ-15).
+
 ## 4. Contraintes architecturales VALIDATED
 
 | Contrainte | Conséquence architecturale |
@@ -110,3 +115,4 @@ Les interfaces suivent `documentation/design-system/`. Le manifeste déclare les
 | ARCH-006 | Données persistantes séparées du dossier du plugin | MUST | VALIDATED |
 | ARCH-007 | Les permissions ne sont pas une sandbox | MUST | VALIDATED |
 | ARCH-008 | Le journal des décisions fait autorité | MUST | PROPOSED |
+| ARCH-009 | Toute consommation de fonctionnalité passe par un contrat d'interface ; un consommateur ne dépend pas de l'identité d'un fournisseur | MUST | PROPOSED |
