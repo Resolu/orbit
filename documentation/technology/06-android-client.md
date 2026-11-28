@@ -10,7 +10,7 @@ Une application Android contrôlera Orbit **à distance** : le Core Python ne to
 
 | Option | Statut | Note |
 |---|---|---|
-| **Kotlin natif** | **PROPOSED comme piste privilégiée, décision OPEN — DEC-T06** | Intégration native des notifications système, du keystore Android, du cycle de vie applicatif mobile ; meilleur contrôle des connexions intermittentes. |
+| **Kotlin natif** | **VALIDATED (piste privilégiée — commanditaire, 2026-11-28) — DEC-T06** | Intégration native des notifications système, du keystore Android, du cycle de vie applicatif mobile ; meilleur contrôle des connexions intermittentes. |
 | Réutilisation de composants du frontend Vue (WebView / Capacitor) | À évaluer, non retenu par défaut | Économiserait du code d'interface (mêmes composants du design system), au prix d'une UX mobile médiocre et d'un pont JS↔natif fragile. Réévaluer après la v1 web. |
 | Flutter / React Native | Non retenus | Introduiraient un troisième framework d'interface ; contraire au principe « ne pas multiplier les technologies ». |
 

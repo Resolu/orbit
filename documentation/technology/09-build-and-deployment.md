@@ -18,7 +18,7 @@
 | Artefact | Source | Sortie | Statut |
 |---|---|---|---|
 | Core + SDK | Paquet Python (wheel) | installable via pip dans un environnement dédié | PROPOSED |
-| UI web | Build Vite du frontend ([04](04-frontend.md)) | répertoire statique servi par le Core (DEC-T04) | PROPOSED |
+| UI web | Build Vite du frontend ([04](04-frontend.md)) | répertoire statique servi par le Core (DEC-T04) | VALIDATED |
 | Client desktop | Même code frontend + shell **Tauri 2** ([05](05-desktop-client.md)) | binaires par plateforme (assets embarqués) | PROPOSED |
 | Plugins | Dossiers dans `plugins/` (DEC-V08, VALIDATED) ; import zip envisagé (OQ-03) | — | — |
 | App Android | Futur ([06](06-android-client.md)) | — | OPEN |

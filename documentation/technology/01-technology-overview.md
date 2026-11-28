@@ -28,7 +28,7 @@ Voir le diagramme [diagrams/multi-clients.md](diagrams/multi-clients.md). Points
 | # | Principe | Détail |
 |---|---|---|
 | P1 | **Indépendance des clients** | Les clients consomment les services exposés par le Core via ses interfaces publiques. Ils ne contiennent ni logique métier, ni connaissance de l'implémentation interne des plugins. |
-| P2 | **API commune** | Tous les clients utilisent les mêmes interfaces : REST `/api/core/*` et `/api/plugins/...`, canal d'événements WebSocket `/api/core/events` (DEC-T05, PROPOSED), OpenAPI comme contrat. Aucune API spécifique à un client sans justification technique documentée. |
+| P2 | **API commune** | Tous les clients utilisent les mêmes interfaces : REST `/api/core/*` et `/api/plugins/...`, canal d'événements WebSocket `/api/core/events` (DEC-T05, VALIDATED), OpenAPI comme contrat. Aucune API spécifique à un client sans justification technique documentée. |
 | P3 | **Temps réel par le Core** | Le Core pousse les événements (état des plugins, notifications, permissions, progression, monitoring, logs) aux clients connectés. Voir [07](07-client-server-communication.md). |
 | P4 | **Headless par défaut** | Orbit Core fonctionne sans navigateur ni client desktop, sur un serveur Linux sans environnement graphique (cf. [09](09-build-and-deployment.md)). Le client desktop n'est jamais une dépendance du Core. L'UI web est servie par le Core mais le Core répond sans elle. |
 | P5 | **Multi-clients simultanés** | Plusieurs clients peuvent se connecter à une même instance Orbit. Chaque client a sa session, ses autorisations et son canal d'événements ; la cohérence d'état passe par l'API, pas par un état partagé client-à-client. Voir [07 §5](07-client-server-communication.md). |
@@ -38,7 +38,7 @@ Voir le diagramme [diagrams/multi-clients.md](diagrams/multi-clients.md). Points
 
 La documentation d'architecture repose sur « un Orbit par utilisateur/machine » (OQ-10) et un accès loopback. Cette documentation ne remet pas ces hypothèses en cause pour v1, mais les précise :
 
-- **Multi-clients ≠ multi-utilisateurs** : plusieurs clients peuvent se connecter simultanément, mais dans la limite du modèle mono-utilisateur de v1 (OQ-10). L'évolution vers le multi-utilisateurs passe par le champ `realm` des principaux, sans redéfinition du modèle.
+- **Multi-clients ≠ multi-utilisateurs** : plusieurs clients peuvent se connecter simultanément — chaque accès d'un même utilisateur (local ou distant) est un principal avec sa session (DEC-V28, DEC-T07). L'évolution vers le multi-utilisateurs passe par le champ `realm` des principaux, sans redéfinition du modèle.
 - **L'accès distant exige** que OQ-05 (authentification) et TQ-02 (bind réseau/HTTPS) soient tranchés ; tant qu'ils ne le sont pas, la configuration d'exposition réseau reste un défaut volontairement absent.
 - Le design system est **desktop-only** (LAYOUT-018) : l'accès depuis tablette/téléphone via navigateur est dégradé par construction en v1 (UI-OQ-03) ; voir [04 §6](04-frontend.md).
 

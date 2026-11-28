@@ -1,6 +1,6 @@
 # 05 — Client desktop
 
-## 1. Choix : Tauri 2 (PROPOSED — DEC-T03)
+## 1. Choix : Tauri 2 (VALIDATED — DEC-T03)
 
 **Rôle** : client de contrôle **local**, installé sur la machine hébergeant le Core. Fenêtre native, interface dédiée, aucune logique métier.
 
@@ -25,7 +25,7 @@
 
 ## 3. Connexion au Core local
 
-- Connexion **loopback** (`127.0.0.1`, port de la configuration `[server]`, 15§2.1) avec le **même jeton local** que l'UI web (OQ-05 option a, PROPOSED). Le desktop est un principal comme les autres ; ses autorisations sont vérifiées côté serveur (CUI-004).
+- Connexion **loopback** (`127.0.0.1`, port de la configuration `[server]`, 15§2.1) avec le **même jeton local** que l'UI web (OQ-05, DEC-V23 — VALIDATED). Le desktop est un principal comme les autres ; ses autorisations sont vérifiées côté serveur (CUI-004).
 - Même API, même canal d'événements, mêmes conventions de reconnexion ([07](07-client-server-communication.md)). Avantage propre au local : détection fiable de l'absence de Core (port refusé → bandeau offline ERR-004 avec action de lancement, cf. §4).
 
 ## 4. Capacités hôte (fonctionnalités spécifiques à la machine)

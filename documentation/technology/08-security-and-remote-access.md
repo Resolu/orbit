@@ -13,7 +13,7 @@ Ce document fixe les **principes** de sécurité du modèle multi-clients. Il co
 ## 2. Authentification centralisée par le Core
 
 - Un seul point d'authentification : l'ApiGateway (GLOB-001). Aucun client ne s'authentifie auprès d'un plugin, et un plugin ne fait jamais d'authentification de client final — le principal authentifié est transmis par le Core au handler (PERM-004).
-- Le modèle cible suit la recommandation OQ-05 (PROPOSED) : **jeton local** pour les clients de la machine (UI web locale, desktop), **clés/jetons nommés par consommateur, révocables** pour les clients distants ; OAuth2/OIDC seulement si l'exposition réseau le justifie (post-v1).
+- Le modèle cible suit la décision OQ-05 (VALIDATED — DEC-V23) : **jeton local** pour les clients de la machine (UI web locale, desktop), **clés/jetons nommés par consommateur, révocables** pour les clients distants ; OAuth2/OIDC seulement si l'exposition réseau le justifie (post-v1).
 - **Sessions** : chaque client authentifié détient une session révocable ; la révocation est immédiatement effective sur les requêtes (PERM-003) et sur les connexions WebSocket (fermeture à la révocation — détail TQ-01).
 
 ## 3. Autorisations et protection des API

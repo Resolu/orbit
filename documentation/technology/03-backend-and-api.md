@@ -1,6 +1,6 @@
 # 03 — Backend HTTP et API
 
-## 1. Framework web : FastAPI sur Uvicorn (PROPOSED — DEC-P01)
+## 1. Framework web : FastAPI sur Uvicorn (VALIDATED — DEC-P01)
 
 Le choix détaillé est porté par [`documentation/architecture/10-api-gateway.md`](../architecture/10-api-gateway.md) §2 (comparaison FastAPI / Litestar / Starlette / Flask / aiohttp / Django). Résumé de la recommandation et de ses justifications :
 
@@ -25,9 +25,9 @@ Les principes sont dans [01 §3 P1-P2](01-technology-overview.md) ; les conventi
 | Pagination, horodatage ISO 8601 UTC | 04-04 §5.3, TIME-001 |
 | Authentification des principaux externes, refus par défaut | OQ-05, API-AUTH-001, [08](08-security-and-remote-access.md) |
 
-**Règle (PROPOSED — DEC-T02)** : toute fonctionnalité accessible à un client l'est via cette API commune. Toute API spécifique à un client (ex. endpoint réservé au desktop) exige une justification technique documentée (capacité strictement liée à la machine hôte, cf. TQ-03) et passe quand même par l'ApiGateway.
+**Règle (VALIDATED — DEC-T02)** : toute fonctionnalité accessible à un client l'est via cette API commune. Toute API spécifique à un client (ex. endpoint réservé au desktop) exige une justification technique documentée (capacité strictement liée à la machine hôte, cf. TQ-03) et passe quand même par l'ApiGateway.
 
-## 3. Hébergement des fichiers statiques de l'UI web (PROPOSED — DEC-T04)
+## 3. Hébergement des fichiers statiques de l'UI web (VALIDATED — DEC-T04)
 
 Angle mort identifié par l'audit : rien ne disait qui sert les assets du frontend. Proposition :
 

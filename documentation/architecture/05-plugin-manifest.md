@@ -1,12 +1,12 @@
 # 05 — Manifeste de plugin
 
-Décision de format : **YAML, fichier `orbit.plugin.yaml`**, validé par un JSON Schema publié par le Core (PROPOSED — DEC-P03). Alternatives étudiées en §7.
+Décision de format : **YAML, fichier `orbit.plugin.yaml`**, validé par un JSON Schema publié par le Core (VALIDATED — DEC-P03). Alternatives étudiées en §7.
 
 ## 1. Pourquoi un manifeste dédié
 
 Le manifeste est le **contrat déclaratif** entre le plugin et le Core. Il permet au Core de valider, charger et exposer un plugin **sans exécuter son code** — condition nécessaire à la validation avant chargement (06) et à la sécurité (17). Il contient l'identité, la compatibilité, les déclarations de capacités et les besoins du plugin.
 
-**Évolution conceptuelle (PROPOSED — DEC-P13)** : dans le modèle par contrats d'interface ([11§1.1](11-capability-system.md)), le manifeste devra à terme permettre au plugin de déclarer les contrats qu'il **réalise** (offres) et ceux dont il **dépend** (besoins), en s'adressant à des contrats plutôt qu'à des fournisseurs. Le format de cette déclaration — comme celui des contrats eux-mêmes — n'est pas défini à ce stade (OQ-12) ; la structure actuelle de déclaration des capacités reste inchangée.
+**Évolution conceptuelle (VALIDATED — DEC-P13)** : dans le modèle par contrats d'interface ([11§1.1](11-capability-system.md)), le manifeste devra à terme permettre au plugin de déclarer les contrats qu'il **réalise** (offres) et ceux dont il **dépend** (besoins), en s'adressant à des contrats plutôt qu'à des fournisseurs. Le format de cette déclaration — comme celui des contrats eux-mêmes — n'est pas défini à ce stade (OQ-12) ; la structure actuelle de déclaration des capacités reste inchangée.
 
 ## 2. Exemple complet annoté
 
@@ -38,12 +38,12 @@ runtime:
   mode: in-process               # in-process | subprocess (09)
   # Pour subprocess :
   #   mode: subprocess
-  #   python: ">=3.11"           # interpréteur requis
+  #   python: ">=3.12"           # interpréteur requis
   #   dependencies: requirements.txt   # installées dans le venv dédié
 
 # ===== Dépendances =====
 dependencies:
-  python: ">=3.11"               # en mode in-process : doit correspondre au Core
+  python: ">=3.12"               # en mode in-process : doit correspondre au Core
   packages:                      # en mode in-process : gérées par l'installation (08§5)
     - name: pydantic
       version: ">=2.5"
@@ -219,7 +219,7 @@ entry:
   factory: create_plugin
 runtime:
   mode: subprocess
-  python: ">=3.11"
+  python: ">=3.12"
 dependencies:
   packages:
     - name: torch
@@ -244,7 +244,7 @@ Effectuée par le PluginLoader **avant tout import de code**, en cinq contrôles
 
 Un échec de validation place le plugin dans l'état *Installé — invalide* : il est répertorié mais non activable, avec la cause affichée (08§4).
 
-## 7. Alternatives de format étudiées (PROPOSED — DEC-P03)
+## 7. Alternatives de format étudiées (VALIDATED — DEC-P03)
 
 | Critère | YAML | JSON | TOML (pyproject-like) |
 |---|---|---|---|

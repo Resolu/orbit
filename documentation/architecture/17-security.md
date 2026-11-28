@@ -22,7 +22,7 @@ flowchart TB
     A --> R2{"Exécuté en subprocess ?"}
     R2 -- oui --> C2["Contenu partiellement :\ncrash confiné, rlimits, canal IPC authentifié,\nmais droits OS du compte utilisateur"]
     A --> R3{"Dépendance piégée ?"}
-    R3 --> C3["Installation : vérification de versions,\nconflits bloquants ; signature (OQ-04)"]
+    R3 --> C3["Installation : vérification de versions,\nconflits bloquants ; empreinte SHA-256 (DEC-V22,\nex-OQ-04) ; signatures par éditeur en v2"]
 ```
 
 ## 3. Limites du mode in-process (VALIDATED — à documenter tel quel)
@@ -61,7 +61,7 @@ flowchart TB
 ## 6. Risques liés aux dépendances (VALIDATED — DEC-V05, mandat §15)
 
 - L'installation d'un plugin peut installer des paquets pip dans l'env partagé : **c'est le risque majeur de la chaîne d'approvisionnement**. Contrôles : rapport explicite des paquets à installer avant acceptation (08§5) ; blocage des conflits de versions (RT-005) ; empreinte des paquets journalisée dans l'audit.
-- Recommandations : pinning des versions du Core ; fichiers de requirements vérifiables ; signature des plugins (OQ-04) ; à terme, un mode « approve-list » des paquets autorisés.
+- Recommandations : pinning des versions du Core ; fichiers de requirements vérifiables ; empreinte SHA-256 des plugins (DEC-V22) et signatures par éditeur en v2 (ex-OQ-04) ; à terme, un mode « approve-list » des paquets autorisés.
 - Un venv de plugin contient du code arbitraire exécuté avec les droits de l'utilisateur — le venv isole les **versions**, pas les **droits**.
 
 ## 7. Identité des plugins et anti-usurpation
@@ -78,7 +78,7 @@ flowchart TB
 4. **Audit append-only** consultable (UI de supervision) avec alertes sur les refus répétés.
 5. **Secrets chiffrés** hors configuration.
 6. **Validation systématique des entrées** sur toute frontière.
-7. **Signature/provenance des plugins** (OQ-04) — recommandé avant tout écosystème tiers.
+7. **Signature/provenance des plugins** (DEC-V22, ex-OQ-04) — empreinte SHA-256 en v1, signatures par éditeur avant tout écosystème tiers (v2).
 
 ## 9. Registre des règles
 

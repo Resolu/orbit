@@ -15,7 +15,7 @@
 
 Le choix est **déclaratif** (`runtime.mode` du manifeste, 05) et **préparé à l'installation** (08§5). Le Core ne choisit jamais à la place du plugin.
 
-## 2. Runtime in-process (PROPOSED — DEC-P02)
+## 2. Runtime in-process (VALIDATED — DEC-P02)
 
 ### 2.1 Modèle
 
@@ -53,7 +53,7 @@ Chaque plugin subprocess est lancé par le Core comme `python -m orbit.sdk.host`
 
 1. charge le plugin du plugin (même contrat `create_plugin`),
 2. exécute son cycle de vie (Initialize→Start…),
-3. expose ses capacités au Core via **JSON-RPC 2.0 sur stdio** (PROPOSED — DEC-P07).
+3. expose ses capacités au Core via **JSON-RPC 2.0 sur stdio** (VALIDATED — DEC-P07).
 
 ```mermaid
 sequenceDiagram
@@ -76,7 +76,7 @@ sequenceDiagram
     Core->>HA: fermeture stdin → le processus se termine
 ```
 
-### 4.1 Protocole IPC v1 (PROPOSED — DEC-P07)
+### 4.1 Protocole IPC v1 (VALIDATED — DEC-P07)
 
 - **Transport** : stdio (pipes du processus), encodage `Content-Length` type LSP ; alternative étudiée : socket Unix + HTTP (§7).
 - **Format** : JSON-RPC 2.0, schémas de messages versionnés (`orbit.ipc/1`).
@@ -111,7 +111,7 @@ Constat assumé (mandat §3) : deux versions incompatibles d'une même biblioth�
 | Latence critique d'invocation | in-process |
 | Doit survivre à son propre crash | subprocess |
 
-## 7. Alternatives IPC étudiées (PROPOSED — DEC-P07)
+## 7. Alternatives IPC étudiées (VALIDATED — DEC-P07)
 
 | Critère | JSON-RPC/stdio | Socket Unix + HTTP | gRPC |
 |---|---|---|---|

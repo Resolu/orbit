@@ -7,7 +7,7 @@ Questions propres à cette documentation (`TQ*`). Les questions `OQ-*` d'archite
 | TQ-01 | Modèle de sessions multi-clients (durée de vie, expiration, révocation, rattachement des connexions WebSocket, politique d'origines) | Haute | OQ-05 | 07, 08, tous les clients |
 | TQ-02 | Politique d'exposition réseau : bind configurable, activation explicite, TLS (terminaison, certificats) | Haute | OQ-05 | Accès distant, Android, MCP distant |
 | TQ-03 | Démarrage/arrêt du Core par le client desktop (sidecar vs service système, contrôle d'accès) | Moyenne | — | 05 §4 |
-| TQ-04 | Application Android : confirmer Kotlin natif (DEC-T06) au moment du lancement du chantier | Moyenne | TQ-01, TQ-02 | 06 |
+| TQ-04 | Application Android : Kotlin natif **TRANCHÉE (DEC-T06, VALIDATED — commanditaire 2026-11-28)** ; reste à confirmer la faisabilité au lancement effectif du chantier | Moyenne | TQ-01, TQ-02 | 06 |
 | TQ-05 | UX mobile de l'UI web (UI-OQ-03) : maintien de l'invite d'agrandissement vs layout mobile minimal | Moyenne | UI-OQ-03 | 04 §6 |
 | TQ-06 | Synchronisation après reconnexion : curseur d'événements, rejeu borné, périmètre exact de la réconciliation par GET | Moyenne | OQ-06 | 07 §4, Android |
 | TQ-07 | Notifications poussées hors session (push Android, polling, webhooks sortants) | Moyenne | OQ-05 | Android |

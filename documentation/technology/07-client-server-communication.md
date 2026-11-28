@@ -1,11 +1,11 @@
 # 07 — Communication client ↔ Core : REST, WebSocket, événements
 
-## 1. REST pour les opérations (PROPOSED — découle de DEC-P01)
+## 1. REST pour les opérations (VALIDATED — découle de DEC-P01)
 
 - Toutes les opérations classiques (lecture d'état, actions d'administration, invocation de capacités de plugins) passent par l'API HTTP décrite dans [03 §2](03-backend-and-api.md) : conventions d'erreur (API-ERR-001/002), pagination, versioning (API-VER-001), OpenAPI comme contrat documenté.
 - Les GET sont **idempotents et sans état caché côté client** : ils constituent la source de vérité pour la réconciliation (§4). Règle CUI-207 : les mises à jour d'interface sont ciblées, jamais un re-render global — l'état affiché est reconstruit par GET, jamais déduit d'un historique d'événements.
 
-## 2. WebSocket pour le temps réel (PROPOSED — DEC-T05)
+## 2. WebSocket pour le temps réel (VALIDATED — DEC-T05)
 
 Angle mort identifié par l'audit : le bus d'événements interne (DEC-P04) n'avait aucun transport vers les clients. Proposition, alignée sur l'option (a) d'UI-OQ-05 :
 
@@ -48,7 +48,7 @@ sequenceDiagram
 - Un **curseur d'événements** (séquence monotone) est prévu dans l'enveloppe pour permettre, si la persistance sélective est retenue plus tard (OQ-06 option b), un rejeu borné — sans dépendance de v1 à cette évolution.
 - Conséquence mobile : l'application Android ([06 §3](06-android-client.md)) se reconstruit par GET après chaque reconnexion ; les notifications hors session sont une question séparée (TQ-07).
 
-## 5. Plusieurs clients simultanés (PROPOSED — DEC-T07, OPEN)
+## 5. Plusieurs clients simultanés (VALIDATED — DEC-T07 (modèle) ; détail OPEN — TQ-01)
 
 Conséquences documentées du multi-clients ; le modèle détaillé reste à trancher (TQ-01) :
 
@@ -62,4 +62,4 @@ Conséquences documentées du multi-clients ; le modèle détaillé reste à tra
 | Événements | Diffusion à toutes les connexions autorisées ; filtrage indépendant par client. |
 | Connexions interrompues | Une déconnexion n'affecte pas les autres clients ni l'état du Core ; pas d'effet de bord de session sur session (limite : actions non transactionnelles — la cohérence finale est à la charge du client via réconciliation). |
 
-**Mono-utilisateur** : ce modèle est compatible avec l'hypothèse v1 « un Orbit par utilisateur/machine » (OQ-10) — plusieurs clients, un même utilisateur, une même personnalité d'autorisation déclinée par principal de connexion.
+**Mono-utilisateur, multi-accès** : ce modèle est compatible avec la décision « un Orbit par utilisateur » (OQ-10, DEC-V28) — plusieurs clients et plusieurs accès simultanés (local ou distant) d'un même utilisateur, une même personnalité d'autorisation déclinée par principal de connexion (DEC-T07).

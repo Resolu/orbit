@@ -65,7 +65,7 @@ flowchart TB
 
 **Règle (VALIDATED — DEC-V07)** : le serveur HTTP est unique et appartient au Core. Les plugins in-process enregistrent des handlers ; les plugins en subprocess obtiennent le même exposé via l'IPC.
 
-## 2. Modèle d'exécution (PROPOSED — DEC-P02)
+## 2. Modèle d'exécution (VALIDATED — DEC-P02)
 
 ### 2.1 Boucle d'événements unique
 
@@ -82,7 +82,7 @@ flowchart TB
 | Un plugin peut crasher nativement (extension C) | Non récupérable dans le processus partagé : **crash du processus Orbit entier**. Mitigation : mode subprocess pour les plugins embarquant du natif (09, 17) |
 | Pas d'isolation mémoire | Les permissions contrôlent l'accès aux mécanismes SDK, pas la mémoire (17) |
 
-## 3. Arborescence disque (PROPOSED — DEC-P05, DEC-P06)
+## 3. Arborescence disque (VALIDATED — DEC-P05, DEC-P06)
 
 ```text
 <orbit-home>/                     # ~/.orbit ou ORBIT_HOME

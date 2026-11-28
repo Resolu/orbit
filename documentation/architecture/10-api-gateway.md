@@ -4,7 +4,7 @@
 
 **Un seul serveur web, possédé par le Core.** Les plugins n'hébergent jamais de serveur HTTP (GLOB-002) : ils déclarent des handlers, le Core les enregistre et les expose. Bénéfices : une seule surface d'authentification, un routage et un versioning cohérents, un contrôle total des permissions et de l'audit, aucun conflit de port.
 
-## 2. Choix du framework web (PROPOSED — DEC-P01)
+## 2. Choix du framework web (VALIDATED — DEC-P01)
 
 ### 2.1 Besoins
 
@@ -94,8 +94,8 @@ ctx.api.register(
 
 | Appelant | Mécanisme | Statut |
 |---|---|---|
-| UI Orbit (même machine) | Jeton local émis par le Core (loopback) | PROPOSED (OQ-05) |
-| Client externe | Clé d'API / token par consommateur, définis dans la config du Core | PROPOSED (OQ-05) |
+| UI Orbit (même machine) | Jeton local émis par le Core (loopback) | VALIDATED (OQ-05, DEC-V23) |
+| Client externe | Clé d'API / token par consommateur, définis dans la config du Core | VALIDATED (OQ-05, DEC-V23) |
 | Client MCP | Canal MCP du Core (13) — n'utilise pas l'API HTTP des plugins directement | VALIDATED |
 
 L'authentification **externe** est distincte des permissions **internes** (plugin ↔ capacité, [12](12-permissions-and-authorization.md)) :

@@ -101,7 +101,7 @@ Un plugin n'utilise jamais directement un fournisseur — qu'il s'agisse d'un se
 
 - Version minimale de Python (OQ-01) — conditionne le SDK et le gestionnaire de dépendances.
 - UI Host (OQ-02) — conditionne la forme concrète de `orbit.ui`.
-- Multi-instance (OQ-10) — conditionne l'identité des plugins et le stockage des permissions.
+- Multi-instance (OQ-10, DEC-V28 : un Orbit par utilisateur, multi-accès simultanés) — conditionne l'identité des plugins et le stockage des permissions.
 
 ## 7. Registre des règles de ce document
 

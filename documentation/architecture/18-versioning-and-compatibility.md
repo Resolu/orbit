@@ -1,6 +1,6 @@
 # 18 — Versionnage et compatibilité
 
-## 1. Schéma de versions (PROPOSED — DEC-P10)
+## 1. Schéma de versions (VALIDATED — DEC-P10)
 
 **SemVer 2.0.0** (`MAJOR.MINOR.PATCH`) pour quatre familles de versions :
 

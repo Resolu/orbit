@@ -93,43 +93,40 @@ documentation/
 | DEC-V18 | Les plugins peuvent créer leurs propres threads, processus et services internes | 09 |
 | DEC-V19 | Les interfaces graphiques suivent la documentation du design system (`orbit.ui`) ; le manifeste déclare routes et entrées de navigation | 05, 07 |
 | [DEC-T01](../technology/10-technology-decisions.md) | Frontend : **Vue 3 + TypeScript + Vite** pour l'UI d'Orbit — tranchage de l'OQ-02 par le commanditaire ; remplace la recommandation React d'OQ-02 (19) | technology/04, technology/10 |
+| DEC-P01 | Framework web : **FastAPI** (ASGI, sur Starlette/Uvicorn) | 10 |
+| DEC-P02 | Modèle d'exécution interne : **asyncio** (une boucle d'événements pour le Core), handlers de plugins sync ou async, sync exécuté via executor avec timeout | 09 |
+| DEC-P03 | Format de manifeste : **YAML** (`orbit.plugin.yaml`) validé par JSON Schema | 05 |
+| DEC-P04 | Bus d'événements interne : pub/sub **en mémoire**, typé, hiérarchique, sans broker externe en v1 | 03 |
+| DEC-P05 | Stockage : **SQLite** managé par le Core, un fichier par plugin, API document/KV dans le SDK | 15 |
+| DEC-P06 | Configuration : fichiers **TOML** (`config/orbit.toml` global, `data/plugins/<id>/config.toml` par plugin), schémas déclarés au manifeste, validation pydantic | 15 |
+| DEC-P07 | IPC des plugins en subprocess : **JSON-RPC 2.0 sur stdio**, agent d'hôte fourni par le SDK | 09 |
+| DEC-P08 | Identité des plugins : identifiant immuable + **jeton d'identité émis par le Core** à l'activation, injecté par les proxys du SDK (pas de self-attestation) | 12, 17 |
+| DEC-P09 | Persistance des permissions/registres : une **base SQLite interne du Core** (`data/core/orbit.db`), source de vérité unique des états | 11, 15 |
+| DEC-P10 | Versionnage : **SemVer 2.0.0** pour Core, SDK, plugins et contrats de capacités ; plages de compatibilité déclarées dans le manifeste | 18 |
+| DEC-P11 | Surveillance des blocages : heartbeat du plugin + mesure de lag de la boucle asyncio (détection best-effort dans le processus partagé) | 16 |
+| DEC-P12 | Outils natifs fournis par le Core via le même contrat que les outils de plugins (`core` comme fournisseur virtuel) | 14 |
+| DEC-P13 | **Contrats d'interface** : toute consommation de fonctionnalité — services du Core, capacités inter-plugins, outils, MCP — s'adresse à un contrat d'interface standardisé, jamais directement à l'identité d'un fournisseur ; le Core assure l'intermédiation (découverte, mise en relation, permissions) et est fournisseur par défaut des contrats techniques génériques | 01, 11 |
+| DEC-V20 | Version minimale de Python : **3.12** pour le Core, le SDK et les plugins (tranche OQ-01) | 09, 19 |
+| DEC-V21 | Distribution des plugins en v1 : dossier brut + **import d'archive zip** (manifeste vérifié avant extraction) ; registre de plugins reporté post-v1 (tranche OQ-03) | 08, 19 |
+| DEC-V22 | Provenance des plugins en v1 : **empreinte SHA-256** journalisée dans l'AuditLog ; installation sans provenance vérifiable possible uniquement en **mode dev**, avec avertissement de source non vérifiée ; signatures par éditeur en v2 (tranche OQ-04) | 08, 17, 19 |
+| DEC-V23 | Authentification API en v1 : **jeton local** (loopback, généré au premier lancement) + **clés d'API nommées** par consommateur, révocables dans l'UI ; OAuth2/OIDC post-v1 (tranche OQ-05) | 10, 17, 19 |
+| DEC-V24 | Événements en v1 : bus mémoire + **journal borné** (rejeu, analyse) ; `IEventBus` conçu pour la persistance sélective ; broker externe reporté (tranche OQ-06) | 03, 19 |
+| DEC-V25 | Secrets : **keyring OS** (Keychain, Credential Manager, secret-service) avec **repli fichiers chiffrés** par le Core ; API SDK `ctx.secrets` comme frontière ; Vault hors échelle v1 (tranche OQ-07) | 07, 17, 19 |
+| DEC-V26 | Hot-reload : modification détectée ⇒ **stop gracieux → unload → rechargement complet du dossier** (08§7) ; mode développeur optionnel (cycle accéléré) ; pas d'importlib.reload (tranche OQ-08) | 06, 08, 19 |
+| DEC-V27 | Outils natifs v1 : périmètre **moyen** (dates, données structurées, infos système, HTTP sortant, fichiers sandboxés, compression) ; pas d'exécution de commandes en v1 ; **trois niveaux d'autorisation par outil** : refusé / approbation à chaque accès / auto-accepté (tranche OQ-09) | 14, 12, 19 |
+| DEC-V28 | **Un Orbit par utilisateur** en v1 ; un même utilisateur peut avoir **plusieurs accès simultanés** (local ou distant), chaque accès étant un principal avec sa session (DEC-T07) ; évolution multi-utilisateurs par champ `realm` des ids de principaux (tranche OQ-10) | 01, 12, 19 |
+| DEC-V29 | Catalogue de contrats : modèle **hybride évolutif** — contrats techniques génériques détenus par le Core, contrats fonctionnels émergents d'abord en capacités `generic` puis standardisés à l'apparition de plusieurs fournisseurs (tranche OQ-11) | 01, 11, 19 |
+| DEC-V30 | Multi-fournisseurs d'un contrat : **choix explicite de l'utilisateur par consommation**, politiques optionnelles pour l'automatisation ; mécanisme de résolution à définir en conception (tranche OQ-13) | 11, 12, 19 |
+| DEC-V31 | Granularité des grants : **par contrat**, avec **notification/confirmation utilisateur à la substitution de fournisseur** ; vérification à chaque invocation sur la capacité invoquée (CAP-009) (tranche OQ-14) | 11, 12, 19 |
+| DEC-V32 | Universalisation des contrats : principe **universel**, rythme d'application décidé **service par service** en conception (coût d'indirection vérifié, P6) ; extension aux clients externes postérieure à DEC-V23 (tranche OQ-15) | 01, 11, 19 |
 
-### 4.2 Décisions PROPOSED (recommandations à valider)
+### 4.2 Décisions PROPOSED
 
-| ID | Décision | Alternative principale | Document |
-|---|---|---|---|
-| DEC-P01 | Framework web : **FastAPI** (ASGI, sur Starlette/Uvicorn) | Litestar, Starlette seul, Flask | 10 |
-| DEC-P02 | Modèle d'exécution interne : **asyncio** (une boucle d'événements pour le Core), handlers de plugins sync ou async, sync exécuté via executor avec timeout | Multiprocess, thread-pool généralisé | 09 |
-| DEC-P03 | Format de manifeste : **YAML** (`orbit.plugin.yaml`) validé par JSON Schema | JSON, TOML/pyproject | 05 |
-| DEC-P04 | Bus d'événements interne : pub/sub **en mémoire**, typé, hiérarchique, sans broker externe en v1 | Redis, NATS, persistance d'événements | 03 |
-| DEC-P05 | Stockage : **SQLite** managé par le Core, un fichier par plugin, API document/KV dans le SDK | JSON files, PostgreSQL | 15 |
-| DEC-P06 | Configuration : fichiers **TOML** (`config/orbit.toml` global, `data/plugins/<id>/config.toml` par plugin), schémas déclarés au manifeste, validation pydantic | YAML, JSON | 15 |
-| DEC-P07 | IPC des plugins en subprocess : **JSON-RPC 2.0 sur stdio**, agent d'hôte fourni par le SDK | Sockets Unix, HTTP local, gRPC | 09 |
-| DEC-P08 | Identité des plugins : identifiant immuable + **jeton d'identité émis par le Core** à l'activation, injecté par les proxys du SDK (pas de self-attestation) | Signature cryptographique des paquets (v2) | 12, 17 |
-| DEC-P09 | Persistance des permissions/registres : une **base SQLite interne du Core** (`data/core/orbit.db`), source de vérité unique des états | Fichiers JSON | 11, 15 |
-| DEC-P10 | Versionnage : **SemVer 2.0.0** pour Core, SDK, plugins et contrats de capacités ; plages de compatibilité déclarées dans le manifeste | CalVer | 18 |
-| DEC-P11 | Surveillance des blocages : heartbeat du plugin + mesure de lag de la boucle asyncio (détection best-effort dans le processus partagé) | Watchdog natif (limité), fork par plugin | 16 |
-| DEC-P12 | Outils natifs fournis par le Core via le même contrat que les outils de plugins (`core` comme fournisseur virtuel) | API séparée pour les outils natifs | 14 |
-| DEC-P13 | **Contrats d'interface** : toute consommation de fonctionnalité — services du Core, capacités inter-plugins, outils, MCP — s'adresse à un contrat d'interface standardisé, jamais directement à l'identité d'un fournisseur ; le Core assure l'intermédiation (découverte, mise en relation, permissions) et est fournisseur par défaut des contrats techniques génériques | Consommation nominative des services et des capacités d'autres plugins | 01, 11 |
+Aucune décision en attente de validation : les recommandations `DEC-P01` à `DEC-P13` ont été **validées par le commanditaire le 2026-11-28** (alternatives principales écartées) et sont reportées en §4.1 comme contraintes. Le détail des alternatives écartées reste consultable dans les documents sources cités en colonne « Document ».
 
 ### 4.3 Questions OPEN (synthèse — détail dans 19)
 
-| ID | Question | Impact |
-|---|---|---|
-| OQ-01 | Version minimale de Python (3.11 vs 3.12) | SDK, typage, gestionnaire de dépendances |
-| OQ-03 | Format de distribution des plugins (dossier brut, archive, dépôt Git) | Installation, signatures |
-| OQ-04 | Signature cryptographique des plugins et provenance | Sécurité, installation |
-| OQ-05 | Authentification et modèle d'utilisateurs de l'API HTTP | API Gateway, sécurité |
-| OQ-06 | Persistance d'un broker d'événements / audit long terme | Event System |
-| OQ-07 | Secrets : coffre-fort dédié ou stockage chiffré du Core | Sécurité, SDK |
-| OQ-08 | Politique de hot-reload exacte (arrêt/rechargement vs rechargement à chaud du code) | Lifecycle, UX |
-| OQ-09 | Périmètre v1 des outils natifs | Tool System |
-| OQ-10 | Multi-instance et multi-utilisateur (un Orbit par machine ?) | Architecture globale |
-| OQ-11 | Identification, nommage et gouvernance du catalogue de contrats d'interface | Capability System, SDK |
-| OQ-12 | Format des contrats d'interface (expression, compatibilité, versionnage) | Capability System, manifeste |
-| OQ-13 | Résolution multi-fournisseurs d'un même contrat | Capability System, permissions, UX |
-| OQ-14 | Granularité des autorisations : grant par contrat ou par capacité concrète | Permissions |
-| OQ-15 | Périmètre et rythme d'universalisation (clients externes inclus ?) | Architecture globale |
+Aucune question OQ d'architecture n'est ouverte : OQ-02 et OQ-01, OQ-03 à OQ-15 sont tranchées (DEC-T01, DEC-V20 à DEC-V32) ; OQ-12 est **différée** à une conception technique dédiée. Les détails et les points mineurs restent dans [`19-open-questions.md`](19-open-questions.md).
 
 ## 5. Règles d'or transverses
 

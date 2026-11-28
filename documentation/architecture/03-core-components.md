@@ -51,7 +51,7 @@ Justification des ajouts : sans UiBridge, la règle VALIDATED du design system (
 
 Aucun **Dependency Manager** dédié, conformément à la contrainte : la résolution des dépendances est une étape du pipeline d'installation (08§5) et un comportement du RuntimeManager au spawn (09§4).
 
-**Lecture par contrats (PROPOSED — DEC-P13, ARCH-009).** Chaque service du Core exposé aux plugins (StorageManager, EventBus, LoggingSystem, ToolManager, ApiGateway, McpGateway…) est le **fournisseur par défaut** d'un contrat technique générique : un plugin le consomme comme une fonctionnalité conforme à un contrat, jamais comme un composant nominatif ([11§1.1](11-capability-system.md)). Ce principe n'ajoute aucun composant ; il signale des évolutions attendues de composants existants, à spécifier ultérieurement :
+**Lecture par contrats (VALIDATED — DEC-P13, ARCH-009).** Chaque service du Core exposé aux plugins (StorageManager, EventBus, LoggingSystem, ToolManager, ApiGateway, McpGateway…) est le **fournisseur par défaut** d'un contrat technique générique : un plugin le consomme comme une fonctionnalité conforme à un contrat, jamais comme un composant nominatif ([11§1.1](11-capability-system.md)). Ce principe n'ajoute aucun composant ; il signale des évolutions attendues de composants existants, à spécifier ultérieurement :
 
 - le **CapabilityRegistry** tiendra le catalogue des contrats d'interface et des capacités qui les réalisent (y compris celles fournies par le Core lui-même) ;
 - l'**AuthorizationRegistry** verra sa granularité réexaminée — grant par contrat ou par capacité concrète (OQ-14) — sans changer son rôle de source de vérité des autorisations ;
@@ -167,7 +167,7 @@ Cette séquence est identique pour les plugins in-process et subprocess — pour
 - Transporter les événements émis par les plugins vers d'autres plugins **via le Core** (ARCH-003).
 - Typage et filtrage par motif ; aucun couplage entre émetteur et abonné.
 
-### 5.2 Choix : bus en mémoire (PROPOSED — DEC-P04)
+### 5.2 Choix : bus en mémoire (VALIDATED — DEC-P04)
 
 | Critère | Bus mémoire asyncio | Broker externe (Redis/NATS) |
 |---|---|---|

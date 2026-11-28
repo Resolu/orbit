@@ -61,7 +61,7 @@
 
 Le principe : **refus par défaut, délégation humaine, granularité croissante**. Les `permissions.recommended` du manifeste sont des *suggestions* présentées à l'installation (décision en un écran), jamais des droits (DEC-V11).
 
-## 4. Identité et protection contre l'usurpation (PROPOSED — DEC-P08)
+## 4. Identité et protection contre l'usurpation (VALIDATED — DEC-P08)
 
 - À chaque activation, le LifecycleManager génère un **jeton d'identité** (`PluginIdentity`) lié à `(plugin_id, instance_id)` ; ce jeton vit dans le PluginContext, hors de portée des conventions normales d'usage du plugin.
 - Les proxys SDK **injectent** l'identité à chaque appel : le plugin ne transmet jamais son identité lui-même. In-process, le proxy est un objet créé par le Core dont les références ne fuient pas (SDK-002) ; en subprocess, le jeton est vérifié à l'initialisation de la session IPC (09§4.1).

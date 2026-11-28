@@ -14,7 +14,7 @@ Règle d'or (04§4) : **le dossier du plugin est jetable, l'espace de données e
 
 ## 2. Configuration
 
-### 2.1 Format et emplacements (PROPOSED — DEC-P06)
+### 2.1 Format et emplacements (VALIDATED — DEC-P06)
 
 TOML, pour la lisibilité des fichiers édités par des humains et `tomllib` en stdlib (Python ≥ 3.11).
 
@@ -65,7 +65,7 @@ include_drafts = false
 
 ## 3. Stockage des plugins
 
-### 3.1 Choix (PROPOSED — DEC-P05)
+### 3.1 Choix (VALIDATED — DEC-P05)
 
 **SQLite, un fichier par plugin**, exposé au SDK sous forme d'API **document/KV** (pas SQL brut en v1).
 
@@ -79,7 +79,7 @@ include_drafts = false
 
 Justification : un plugin n'a typiquement pas besoin d'un vrai SGBD client-serveur ; SQLite offre transactions et requêtes sans exploitation. Un fichier par plugin simplifie radicalement l'isolation, la sauvegarde, la purge et la portabilité. L'API SDK reste **de haut niveau** (document/KV) pour permettre d'échanger le moteur sans casser les plugins (18) ; un accès SQL direct pour les besoins avancés est une extension possible en v2 (OPEN mineur).
 
-**Lecture par contrats (PROPOSED — DEC-P13)** : le stockage est le fournisseur par défaut d'un contrat technique générique ([11§1.1](11-capability-system.md)) ; l'API de haut niveau ci-dessus est déjà conçue pour que l'implémentation puisse évoluer, voire être remplacée, sans casser les consommateurs.
+**Lecture par contrats (VALIDATED — DEC-P13)** : le stockage est le fournisseur par défaut d'un contrat technique générique ([11§1.1](11-capability-system.md)) ; l'API de haut niveau ci-dessus est déjà conçue pour que l'implémentation puisse évoluer, voire être remplacée, sans casser les consommateurs.
 
 ### 3.2 API SDK (07§3.3)
 
@@ -141,7 +141,7 @@ Contient : PluginRegistry, CapabilityRegistry, AuthorizationRegistry, AuditLog, 
 |---|---|---|---|
 | CFG-001 | Configuration validée par schéma ; invalide ⇒ pas de démarrage | MUST | PROPOSED |
 | CFG-002 | Changement de config invalide à chaud : ancienne config conservée + notification | MUST | PROPOSED |
-| CFG-003 | Secrets hors fichiers de configuration | MUST | PROPOSED (OQ-07) |
+| CFG-003 | Secrets hors fichiers de configuration | MUST | VALIDATED (OQ-07, DEC-V25) |
 | STOR-001 | Accès stockage limité à l'espace du plugin, échappements refusés + journalisés | MUST | PROPOSED |
 | STOR-002 | Accès SQLite mono-processus ; subprocess passe par l'IPC | MUST | PROPOSED |
 | STOR-004 | tmp/ purgeable à tout moment, le plugin ne doit rien y persister d'important | MUST | PROPOSED |

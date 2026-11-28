@@ -1,6 +1,6 @@
 # Diagramme — Flux d'un événement temps réel
 
-Pont EventBus → clients (DEC-T05, PROPOSED) : un événement interne est multiplexé vers toutes les connexions WebSocket autorisées, filtré par les permissions de chaque client côté Core.
+Pont EventBus → clients (DEC-T05, VALIDATED) : un événement interne est multiplexé vers toutes les connexions WebSocket autorisées, filtré par les permissions de chaque client côté Core.
 
 ```mermaid
 sequenceDiagram

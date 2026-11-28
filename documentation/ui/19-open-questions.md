@@ -10,7 +10,7 @@ Statuts : **OPEN** = décision requise avant implémentation de la partie concer
 | UI-OQ-02 | Comptes, sessions, écran de connexion | OPEN (dépend OQ-05 arch.) | Haute | 17 §3, header, permissions de pages |
 | UI-OQ-03 | UX smartphone / sous 1024 px | OPEN | Moyenne | 18 §1 |
 | UI-OQ-04 | Extension SEARCH-002 (groupe de résultats « Écosystème ») | OPEN | Basse | 03 §3 |
-| UI-OQ-05 | Temps réel UI : WebSocket unique vs canaux par vue | OPEN | Moyenne | 02 §5.1, 11 §4 |
+| UI-OQ-05 | Temps réel UI : WebSocket unique vs canaux par vue — **TRANCHÉE (DEC-T05)** | TRANCHÉE | Moyenne | 02 §5.1, 11 §4 |
 | UI-EVOL-01 | Composant Core `NotificationCenter` + persistance des notifications/demandes | Évolution architecture (03, 15) | Haute | 13 |
 | UI-EVOL-02 | Extension du contrat `orbit.ui` : demandes d'action + enregistrement de recherche | Évolution design system / SDK (07, component-api) | Haute | 13, 03 §3 |
 | UI-EVOL-03 | Extension du manifeste : `ui.navigation[].permission` + cible de notification | Évolution architecture (05) | Moyenne | 15 §2, 03 §6 |
@@ -36,6 +36,8 @@ Le design system est desktop-only (LAYOUT-018 : invite d'agrandissement). **Opti
 SEARCH-002 ferme la palette à quatre groupes (Vues, Actions, Objets, Paramètres). UI-DEC-P08 place plugins/outils/capacités/notifications dans « Objets » sans toucher au design system. Si l'usage montre une confusion, proposer l'extension de SEARCH-002 avec un cinquième groupe « Écosystème » via le processus officiel d'évolution du design system (README §8).
 
 ### UI-OQ-05 — Temps réel de l'UI
+
+**Statut : TRANCHÉE** — option (a) retenue via `DEC-T05` (VALIDATED, commanditaire 2026-11-28) : un WebSocket d'administration unique (`/api/core/events`), multiplexé, filtré par permissions côté Core.
 
 Le design system prévoit le rendu temps réel (STREAM-*, CONN-*) mais pas le transport. **Options** : (a) un WebSocket d'administration unique (`/api/core/events`) multiplexant les événements de l'EventBus filtrés par permissions (recommandé : une connexion, filtrage Core, reconnexion unique) ; (b) un canal par vue (plus simple, plus de connexions) ; (c) polling pur (pas de STREAM). **Recommandation** : (a), avec le filtrage par permissions appliqué **côté Core** (l'UI ne reçoit que ce qu'elle a le droit de voir — 17 §1).
 

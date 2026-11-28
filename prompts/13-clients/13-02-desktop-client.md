@@ -10,7 +10,7 @@
 
 ## 1. Rappel du contexte projet
 
-Orbit est un Core Python **headless** (principe P4) : le client desktop est un **client de contrôle local optionnel**, jamais requis pour opérer le Core. Le client desktop utilise **Tauri 2** (DEC-T03, PROPOSED) pour fournir une interface native légère tout en partageant le même code frontend Vue 3 que l'UI web. Ce prompt implémente ce client comme un shell minimal autour de l'UI web, avec des capacités hôte spécifiques.
+Orbit est un Core Python **headless** (principe P4) : le client desktop est un **client de contrôle local optionnel**, jamais requis pour opérer le Core. Le client desktop utilise **Tauri 2** (DEC-T03, VALIDATED) pour fournir une interface native légère tout en partageant le même code frontend Vue 3 que l'UI web. Ce prompt implémente ce client comme un shell minimal autour de l'UI web, avec des capacités hôte spécifiques.
 
 ## 2. Objectif
 

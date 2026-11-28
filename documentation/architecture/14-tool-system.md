@@ -4,9 +4,9 @@
 
 Le système d'outils fournit un **catalogue de fonctions réutilisables** invocables par les plugins (et, via MCP, par les clients extérieurs). Il répond au mandat §12 : outils natifs fournis par le Core, outils fournis par les plugins, activation par plugin, vérification à chaque usage.
 
-Décision structurante (PROPOSED — DEC-P12) : **un outil natif est un outil comme les autres**, fourni par le fournisseur virtuel `core` et enregistré dans le même ToolRegistry. Aucun chemin de code privilégié : les plugins d'Outor — et le Core lui-même pour l'UI — passent par le même contrat. Conséquence : extraire plus tard un outil natif en plugin ne change rien au mécanisme.
+Décision structurante (VALIDATED — DEC-P12) : **un outil natif est un outil comme les autres**, fourni par le fournisseur virtuel `core` et enregistré dans le même ToolRegistry. Aucun chemin de code privilégié : les plugins d'Outor — et le Core lui-même pour l'UI — passent par le même contrat. Conséquence : extraire plus tard un outil natif en plugin ne change rien au mécanisme.
 
-**Lecture par contrats (PROPOSED — DEC-P13)** : chaque outil réalise un contrat technique standardisé ; le fournisseur virtuel `core` n'est pas une exception mais le **cas général** du Core fournisseur par défaut des contrats techniques ([11§1.1](11-capability-system.md)). Un plugin peut fournir un outil réalisant le même contrat qu'un outil natif ; les règles de coexistence et de sélection entre fournisseurs restent à définir (OQ-13).
+**Lecture par contrats (VALIDATED — DEC-P13)** : chaque outil réalise un contrat technique standardisé ; le fournisseur virtuel `core` n'est pas une exception mais le **cas général** du Core fournisseur par défaut des contrats techniques ([11§1.1](11-capability-system.md)). Un plugin peut fournir un outil réalisant le même contrat qu'un outil natif ; la sélection et la substitution relèvent du choix utilisateur par consommation (OQ-13, DEC-V30).
 
 ## 2. Interface commune d'un outil
 
@@ -75,7 +75,7 @@ flowchart LR
 - **TOOL-004 (MUST)** — Un outil de plugin A peut être mis à disposition du plugin B : le fournisseur est `plugin:A`, le consommateur `plugin:B`, la même chaîne d'autorisation que pour toute capacité (11).
 - Les outils natifs suivent la même mécanique avec `provider = core` ; la politique par défaut (12§3) n'auto-autorise que les outils `risk: "safe"` les plus triviaux.
 
-## 6. Outils natifs — périmètre v1 (OPEN — OQ-09)
+## 6. Outils natifs — périmètre v1 (VALIDATED — DEC-V27, ex-OQ-09)
 
 Catégories suggérées par le mandat (non limitatif) :
 
@@ -88,7 +88,7 @@ Catégories suggérées par le mandat (non limitatif) :
 | Système | infos système, dates/conversions | safe |
 | Exécution | exécution de commandes | **dangerous** — interdite par défaut, autorisation explicite + audit systématique + rlimits |
 
-Recommandation : v1 restreinte (fichiers, données, HTTP, dates, infos système) ; l'exécution de commandes et l'accès disque large sont des outils `dangerous` à activer au cas par cas. Le périmètre exact est OQ-09.
+Périmètre v1 (DEC-V27) : niveau moyen — dates, données structurées (JSON/CSV/XML), infos système, HTTP sortant, fichiers (sandboxés sur `data/` et répertoires autorisés), compression. L'exécution de commandes n'est pas incluse en v1 ; elle restera un outil `dangerous` (autorisation explicite + audit) le jour où elle est introduite. Chaque outil dispose de trois niveaux d'autorisation : refusé / approbation utilisateur à chaque accès / auto-accepté (DEC-V27).
 
 Contrainte de neutralité : le Core fournit les outils natifs comme **fournisseur virtuel**, mais leur *implémentation* pourrait résider dans un plugin interne livré avec Orbit — la frontière Core/métier reste nette (ARCH-001, 01§2.2).
 
