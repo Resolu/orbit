@@ -55,7 +55,7 @@ Implémenter la navigation primaire (sidebar avec 5 sections Core fixes + sectio
 - Pas de commit ni de push git automatiques.
 - Règles : CUI-301..318, CUI-1804..1806, SIDEBAR-001..006, NAV-001..003, CRUMB-001..003, TAB-001..004, MENU-001..006, SEARCH-001..004, KEYB-001..004, PLUGIN-NAV-001/002, COMP-NAV-001..003, LAYOUT-014/015, I18N-001, V-05/V-17.
 - La recherche ne filtre ni ne révèle rien sur la base de permissions inexistantes : en l'absence de permissions (phase 05), tout est visible — le mécanisme de filtrage est prévu mais inactif, et le marqué comme tel.
-- Les routes non encore implémentées (tools, capabilities, permissions, api, mcp, monitoring, notifications, settings) rendent un placeholder conforme (état empty, CUI-315) : pas de pages inventées.
+- Les routes non encore implémentées (tools, permissions, api, mcp, monitoring, notifications) rendent un placeholder conforme (état empty, CUI-315) : pas de pages inventées. Les pages capabilities (04-09), logs (04-10) et settings (04-11) sont implémentées.
 
 ## 7. Fichiers et composants concernés
 

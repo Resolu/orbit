@@ -10,3 +10,6 @@ Objectif : l'hôte UI du Core, conforme au design system, avec navigation, dashb
 - `04-06-plugins-pages.md` — Pages de gestion des plugins.
 - `04-07-plugin-view-integration.md` — Intégration des vues fournies par les plugins.
 - `04-08-vertical-slice.md` — Tranche verticale de bout en bout validant le socle UI.
+- `04-09-capabilities-page.md` — Page des capacités (`/capabilities`).
+- `04-10-logs-page.md` — Page des logs (`/logs`).
+- `04-11-settings-page.md` — Page des paramètres (`/settings`).

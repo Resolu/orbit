@@ -55,7 +55,7 @@ Sinon : s'arrêter avec **BLOCKED**.
    - **zone données** (CUI-509, DEC-V17) : tailles affichées avant purge (UX-005), sauvegarde déclenchable, purge = double confirmation (§5.2) ;
    - **état Invalid** (CUI-510) : cause lisible en tête (Alert error, ERR-002) + détail technique en Code Block replié (ERR-003) + actions « Corriger et réessayer » / « Désinstaller » ;
    - **état Failed** (CUI-511) : cause du dernier échec + historique des incidents + actions « Retry activation » / « Stop » / « Disable » ; auto-disable (MON-003) présenté comme décision visible et réversible ;
-   - **onglet logs** : affichage minimal (Log Viewer de 04-02 filtré sur le plugin) + lien croisé vers la page `/logs` — la page Logs complète est post-vertical-slice, prévoir le lien et un rendu minimal conforme (LOG-001..005, CUI-1202/1203 masquage des secrets) ;
+   - **onglet logs** : affichage minimal (Log Viewer de 04-02 filtré sur le plugin) + lien croisé vers la page `/logs` (implémentée en 04-10) ; rendu conforme (LOG-001..005, CUI-1202/1203 masquage des secrets) ;
    - onglets Configuration/Permissions : masqués en v1 ou empty state explicite selon la décision du journal (permissions en phase 05) — à préciser dans le compte rendu.
 5. **Temps réel et objets supprimés** : suivi par le WebSocket de 04-04 (CUI-207, refresh ciblé) ; plugin désinstallé sous les yeux → ligne retirée + toast / bandeau « This plugin is no longer installed » + actions (CUI-208) ; transition d'un plugin visible depuis la liste comme le détail.
 6. **Responsive** (UI 05 §6, LAYOUT-BP-001/002) : compact — colonnes secondary masquées, actions dans le menu `⋯`, détail en tabs, dialogue 360 px ; wide — side panel « À propos » ouvert par défaut.
