@@ -1,0 +1,65 @@
+# 07 — Communication client ↔ Core : REST, WebSocket, événements
+
+## 1. REST pour les opérations (PROPOSED — découle de DEC-P01)
+
+- Toutes les opérations classiques (lecture d'état, actions d'administration, invocation de capacités de plugins) passent par l'API HTTP décrite dans [03 §2](03-backend-and-api.md) : conventions d'erreur (API-ERR-001/002), pagination, versioning (API-VER-001), OpenAPI comme contrat documenté.
+- Les GET sont **idempotents et sans état caché côté client** : ils constituent la source de vérité pour la réconciliation (§4). Règle CUI-207 : les mises à jour d'interface sont ciblées, jamais un re-render global — l'état affiché est reconstruit par GET, jamais déduit d'un historique d'événements.
+
+## 2. WebSocket pour le temps réel (PROPOSED — DEC-T05)
+
+Angle mort identifié par l'audit : le bus d'événements interne (DEC-P04) n'avait aucun transport vers les clients. Proposition, alignée sur l'option (a) d'UI-OQ-05 :
+
+- **Un canal WebSocket unique** `/api/core/events`, multiplexant tous les types d'événements, filtrés **par les permissions du client, côté Core** (le WebSocket n'expose jamais de décisions d'autorisation précalculées — ARCH-004).
+- **Événements transportés** (exemples du besoin, mapping sur l'EventBus typé) : changement d'état d'un plugin (`plugin.<id>.state.changed`, LC-004), santé (`plugin.<id>.health.changed`), notification, changement de permission/configuration (`core.config.changed`), progression d'opération, monitoring, événements de logs.
+- **Enveloppe de message** : type, sujet, horodatage ISO 8601 UTC (TIME-001), `request_id` de corrélation quand applicable. Format à préciser à l'implémentation (TQ-08), cohérent avec le format d'erreur commun.
+- Le canal unique sert **tous les clients** (web, desktop, Android) ; les routes WebSocket de plugins (`register_websocket`, 07§3.4 du SDK) restent distinctes et suivent le routage normal des capacités API.
+- Pas de broker externe en v1 (OQ-06) ; le pont EventBus → WebSocket est un composant du Core, avec backpressure par client (file par connexion, politique de délestage à définir — TQ-08).
+
+**Alternative documentée** : SSE (unidirectionnel, reconnexion native HTTP) — suffisante si aucun canal montant n'est nécessaire ; le WebSocket est retenu car il sert aussi aux interactions temps réel des plugins et offre un duplex pour l'acquittement. Décision réversible à l'implémentation.
+
+## 3. Cycle de vie d'une connexion
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant AG as ApiGateway
+    participant EB as EventBus
+
+    C->>AG: WS CONNECT /api/core/events (jeton)
+    AG->>AG: auth (OQ-05) + résolution des permissions
+    AG-->>C: connecté (état initial non envoyé)
+    loop connexion active
+        EB->>AG: événement (typé, filtré par autorisation)
+        AG-->>C: enveloppe d'événement
+    end
+    Note over C,AG: déconnexion (réseau, mise en veille...)
+    C->>C: CONN-002 : données marquées stale
+    C->>AG: reconnexion + curseur
+    AG-->>C: événements manquants si rejouables, sinon
+    C->>AG: GET de réconciliation (état reconstruit)
+```
+
+- **CONN-001..003** (design system, VALIDATED) : états de connexion visibles, données stale marquées, reconnexion avec réconciliation par GET — ces règles s'appliquent à **tous** les clients, pas seulement à l'UI web.
+- **Heartbeat / ping-pong** de la connexion pour détecter les liaisons mortes (proxies, veille mobile) — détail à l'implémentation (TQ-08).
+
+## 4. Reconnexion et synchronisation
+
+- **Pas de replay infini** (CONN-003) : le bus mémoire de v1 ne persiste pas les événements (OQ-06) ; après reconnexion, le client **réconcilie par GET** plutôt que de rejouer l'historique.
+- Un **curseur d'événements** (séquence monotone) est prévu dans l'enveloppe pour permettre, si la persistance sélective est retenue plus tard (OQ-06 option b), un rejeu borné — sans dépendance de v1 à cette évolution.
+- Conséquence mobile : l'application Android ([06 §3](06-android-client.md)) se reconstruit par GET après chaque reconnexion ; les notifications hors session sont une question séparée (TQ-07).
+
+## 5. Plusieurs clients simultanés (PROPOSED — DEC-T07, OPEN)
+
+Conséquences documentées du multi-clients ; le modèle détaillé reste à trancher (TQ-01) :
+
+| Aspect | Conséquence |
+|---|---|
+| Sessions | Une session par client authentifié ; aucune session partagée entre clients. Sessions HTTP et connexions WebSocket rattachées à la session (durée de vie, expiration, révocation) — modèle à définir (TQ-01, dépend OQ-05). |
+| Authentification | Chaque client a son principal (`http-client:<nom>`, extensible `realm` — OQ-10) et ses propres grants ; le desktop local utilise le jeton loopback. |
+| Autorisations | Vérifiées côté serveur à chaque invocation et à chaque filtrage d'événement ; une révocation affecte immédiatement toutes les sessions du principal (PERM-003, VALIDATED). |
+| Synchronisation des états | Aucun état partagé client-à-client : chaque client reconstruit son état par GET + événements. Une action d'un client est vue par les autres via le canal d'événements. |
+| Notifications | Historique côté Core (notification center, UI-EVOL-01) pour que chaque client puisse rattraper ce qu'il a manqué. |
+| Événements | Diffusion à toutes les connexions autorisées ; filtrage indépendant par client. |
+| Connexions interrompues | Une déconnexion n'affecte pas les autres clients ni l'état du Core ; pas d'effet de bord de session sur session (limite : actions non transactionnelles — la cohérence finale est à la charge du client via réconciliation). |
+
+**Mono-utilisateur** : ce modèle est compatible avec l'hypothèse v1 « un Orbit par utilisateur/machine » (OQ-10) — plusieurs clients, un même utilisateur, une même personnalité d'autorisation déclinée par principal de connexion.

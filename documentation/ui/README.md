@@ -117,5 +117,5 @@ documentation/ui/
 ## 6. Limites de cette documentation
 
 - Mission de **conception et documentation uniquement** : aucun code, aucune maquette fonctionnelle, aucune dépendance. Les wireframes sont descriptifs.
-- Le framework frontend n'est pas choisi (OQ-02 de l'architecture) : cette documentation reste framework-agnostique, comme le design system.
+- Le framework frontend est tranché : **Vue 3 + TypeScript + Vite** (OQ-02 tranchée, décision `DEC-T01` dans [`../technology/10-technology-decisions.md`](../technology/10-technology-decisions.md)) ; cette documentation reste framework-agnostique dans sa spécification, comme le design system.
 - Les valeurs chiffrées hors tokens (délais de rafraîchissement spécifiques, tailles de buffers de pagination par vue) sont des propositions de défaut, ajustables au moment de l'implémentation sans remettre en cause les flux.

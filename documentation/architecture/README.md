@@ -92,6 +92,7 @@ documentation/
 | DEC-V17 | Les données persistantes d'un plugin sont gérées séparément de son dossier | 15 |
 | DEC-V18 | Les plugins peuvent créer leurs propres threads, processus et services internes | 09 |
 | DEC-V19 | Les interfaces graphiques suivent la documentation du design system (`orbit.ui`) ; le manifeste déclare routes et entrées de navigation | 05, 07 |
+| [DEC-T01](../technology/10-technology-decisions.md) | Frontend : **Vue 3 + TypeScript + Vite** pour l'UI d'Orbit — tranchage de l'OQ-02 par le commanditaire ; remplace la recommandation React d'OQ-02 (19) | technology/04, technology/10 |
 
 ### 4.2 Décisions PROPOSED (recommandations à valider)
 
@@ -116,7 +117,6 @@ documentation/
 | ID | Question | Impact |
 |---|---|---|
 | OQ-01 | Version minimale de Python (3.11 vs 3.12) | SDK, typage, gestionnaire de dépendances |
-| OQ-02 | UI Host : framework frontend de l'interface d'Orbit | Contrat `orbit.ui`, empaquetage |
 | OQ-03 | Format de distribution des plugins (dossier brut, archive, dépôt Git) | Installation, signatures |
 | OQ-04 | Signature cryptographique des plugins et provenance | Sécurité, installation |
 | OQ-05 | Authentification et modèle d'utilisateurs de l'API HTTP | API Gateway, sécurité |
@@ -150,5 +150,5 @@ Ces règles sont référencées par identifiant dans toute la documentation :
 ## 6. Limites de cette documentation
 
 - Conçue avant tout code : les interfaces sont des **contrats conceptuels** (pseudo-code), susceptibles d'ajustements lors de l'implémentation, sans changer les responsabilités ni les flux.
-- Le framework frontend n'est pas choisi (OQ-02) : le contrat `orbit.ui` est aligné sur `design-system/plugins/component-api.md` et reste indépendant de l'implémentation.
+- Le framework frontend est tranché : **Vue 3 + TypeScript + Vite** (DEC-T01, [`documentation/technology/`](../technology/README.md)) ; le contrat `orbit.ui` est aligné sur `design-system/plugins/component-api.md` et reste indépendant de l'implémentation.
 - Les performances chiffrées (latences, tailles de buffers) sont des ordres de grandeur de conception, à valider par des tests.

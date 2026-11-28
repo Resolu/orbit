@@ -5,7 +5,7 @@ Chaque question nécessite une décision **avant implémentation** de la partie 
 | ID | Question | Importance | Bloque |
 |---|---|---|---|
 | OQ-01 | Version minimale de Python | Moyenne | SDK, fondations |
-| OQ-02 | Framework frontend de l'UI Host | Haute | UiBridge, intégration design system |
+| OQ-02 | Framework frontend de l'UI Host — **TRANCHÉE (DEC-T01, voir §2)** | Haute | UiBridge, intégration design system |
 | OQ-03 | Format de distribution des plugins | Moyenne | Installation, UX |
 | OQ-04 | Signature cryptographique et provenance | Haute (avant écosystème tiers) | Sécurité, installation |
 | OQ-05 | Authentification et modèle d'utilisateurs de l'API HTTP | Haute | API Gateway, MCP, permissions |
@@ -32,11 +32,13 @@ Chaque question nécessite une décision **avant implémentation** de la partie 
 
 ## OQ-02 — UI Host : framework frontend
 
+**Statut : TRANCHÉE** — décision du commanditaire (`DEC-T01`, journal [`documentation/technology/10-technology-decisions.md`](../technology/10-technology-decisions.md), VALIDATED) : **Vue 3 + TypeScript + Vite**, avec **Tauri 2** comme shell du client desktop (`DEC-T03`, PROPOSED). La recommandation React ci-dessous est supplantée et conservée pour l'historique.
+
 **Pourquoi** : le design system est framework-agnostique mais le contrat `orbit.ui` (composants, tokens, navigation) doit être rendu par une application hôte. C'est la seule partie non-Python d'Orbit.
 
 **Options** : (a) React + TS (écosystème, virtualisation, a11y) ; (b) Vue 3 (simplicité, réactivité) ; (c) Svelte (bundle, perf) ; (d) desktop natif (Tauri) embarquant un des précédents.
 
-**Recommandation (PROPOSED)** : React + TypeScript dans un shell desktop (Tauri ou Electron) — l'écosystème de virtualisation/tableaux (règles DATA-001, TABLE-008) et d'a11y y est le plus riche ; le design system, écrit framework-agnostiquement, s'y transpose sans friction. Découper : le contrat `orbit.ui` reste la frontière, l'UI Host peut évoluer.
+**Recommandation initiale (supplantée)** : React + TypeScript dans un shell desktop (Tauri ou Electron) — l'écosystème de virtualisation/tableaux (règles DATA-001, TABLE-008) et d'a11y y est le plus riche ; le design system, écrit framework-agnostiquement, s'y transpose sans friction. Découper : le contrat `orbit.ui` reste la frontière, l'UI Host peut évoluer.
 
 ## OQ-03 — Format de distribution des plugins
 
