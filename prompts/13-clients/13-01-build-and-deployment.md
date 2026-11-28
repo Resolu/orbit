@@ -99,10 +99,10 @@ Sinon : **BLOCKED**.
 2. **Mise à jour de l'UI web** :
    - La mise à jour consiste à remplacer le répertoire des fichiers statiques.
    - Le Core détecte les changements et recharge les fichiers (ou nécessite un redémarrage, à documenter).
-   - Versionnement par hash de contenu pour l'invalidation de cache (TQ-08).
+   - Versionnement par hash de contenu pour l'invalidation de cache (tranché : DEC-T15).
 
 3. **Sécurité** :
-   - Configurer le Content Security Policy (CSP) pour le service des fichiers statiques (TQ-08).
+   - Configurer le Content Security Policy (CSP) pour le service des fichiers statiques (tranché : DEC-T15 — CSP restrictive, self uniquement).
    - Ne jamais servir de fichiers en dehors du répertoire dédié.
 
 ### 5.5 Scripts d'automatisation
@@ -199,4 +199,4 @@ Le compte rendu doit contenir : statut proposé, résumé des changements, fichi
 - Le build du client desktop (Tauri) nécessite Rust — cette dépendance est optionnelle et documentée comme telle.
 - Le déploiement en production (systemd, supervisord, etc.) est hors périmètre — ce prompt se concentre sur le build et le déploiement local.
 - Le CSP doit être configuré de manière sécurisée mais pas trop restrictive pour permettre le développement local.
-- La question TQ-08 (détails CSP) reste OPEN — implémenter une configuration de base et documenter les ajustements nécessaires.
+- La question TQ-08 (détails CSP) est tranchée (DEC-T15) — implémenter la spécification minimale (CSP self uniquement, ETag/cache standard) ; les valeurs exactes sont fixées en conception technique.

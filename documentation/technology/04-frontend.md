@@ -35,7 +35,7 @@ Le design system étant framework-agnostique (tokens en `tokens.json` → variab
 - Les composants du catalogue (`documentation/design-system/components/`) sont implémentés **en composants Vue natifs** ; **aucune bibliothèque de composants tierce** n'est autorisée (COMP-USE-001, CUI-1601, CUI-003).
 - Icônes : Lucide exclusivement (ICON-001, VALIDATED).
 - Le cadre LAYOUT-010 (header 48 px, sidebar 240/56 px, scroll indépendant par zone) est la structure de l'application.
-- Hypothèse d'intégration des vues plugins dans une SPA Vue : rendu dans le shell natif via le registre de vues UiBridge (modèle déclaratif de `ui/15-plugin-ui-integration.md`), sans iframe ni CDN. Le **mécanisme de rendu des pages de plugins dans l'UI Host** reste une décision à créer (constat d'audit repris en TQ-09) — voir [`documentation/ui/19-open-questions.md`](../ui/19-open-questions.md).
+- Hypothèse d'intégration des vues plugins dans une SPA Vue : rendu dans le shell natif via le registre de vues UiBridge (modèle déclaratif de `ui/15-plugin-ui-integration.md`), sans iframe ni CDN. Le **mécanisme de rendu des pages de plugins dans l'UI Host** est tranché (DEC-T10, tranche TQ-09) : descriptif déclaratif JSON servi via l'API, rendu par le Host avec les composants du design system, isolation CSS (shadow DOM/scoping) ; aucun HTML/JS arbitraire du plugin dans le Host. Voir [`documentation/ui/19-open-questions.md`](../ui/19-open-questions.md).
 
 ## 5. Sous-choix à trancher à l'implémentation (hors statut de cette documentation)
 
@@ -46,4 +46,4 @@ Gestion d'état (Pinia est le choix idiomatique de l'écosystème Vue 3), biblio
 Le design system est **desktop-only** (LAYOUT-018 : trois régimes compact/regular/wide, minimum 1024 × 720 avec invite d'agrandissement). Conséquences :
 
 - L'accès « tablette ou téléphone » du scénario web ([01 §1](01-technology-overview.md)) est **dégradé par construction en v1** : l'UI reste fonctionnelle sur tablette en régime compact, mais aucune UX smartphone n'est livrée.
-- Toute évolution vers un layout mobile minimal relève de l'option (b) d'UI-OQ-03 (v2) et du processus d'évolution du design system — voir TQ-05. L'application Android ([06](06-android-client.md)) est le chemin prévu pour le mobile, pas le responsive de l'UI web.
+- Toute évolution vers un layout mobile minimal relève de l'option (b) d'UI-OQ-03 (v2) et du processus d'évolution du design system — tranché pour la v1 : invite d'agrandissement maintenue (DEC-T12). L'application Android ([06](06-android-client.md)) est le chemin prévu pour le mobile, pas le responsive de l'UI web.

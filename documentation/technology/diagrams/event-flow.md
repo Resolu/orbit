@@ -27,4 +27,4 @@ sequenceDiagram
     Note over W,A: CONN-001..003 : chaque client maintient son état via GET idempotents,<br/>marque les données stale à la déconnexion, réconcilie à la reconnexion
 ```
 
-Le bus est en mémoire et best-effort en v1 (OQ-06) : pas de replay complet ; un curseur d'événements est prévu dans l'enveloppe pour un rejeu borné ultérieur (TQ-06).
+Le bus est en mémoire avec journal borné en v1 (OQ-06 tranchée : DEC-V24) : un curseur d'événements dans l'enveloppe permet un rejeu borné à la reconnexion (tranché : DEC-T13).

@@ -8,7 +8,7 @@ Statuts : **OPEN** = décision requise avant implémentation de la partie concer
 |---|---|---|---|---|
 | UI-OQ-01 | Sélecteur de thème / thème clair | OPEN | Basse | Paramètres > Interface, header |
 | UI-OQ-02 | Comptes, sessions, écran de connexion | OPEN (dépend OQ-05 arch.) | Haute | 17 §3, header, permissions de pages |
-| UI-OQ-03 | UX smartphone / sous 1024 px | OPEN | Moyenne | 18 §1 |
+| UI-OQ-03 | UX smartphone / sous 1024 px — **TRANCHÉE (DEC-T12)** : invite d'agrandissement en v1, layout mobile reporté post-v1 | TRANCHÉE | Moyenne | 18 §1 |
 | UI-OQ-04 | Extension SEARCH-002 (groupe de résultats « Écosystème ») | OPEN | Basse | 03 §3 |
 | UI-OQ-05 | Temps réel UI : WebSocket unique vs canaux par vue — **TRANCHÉE (DEC-T05)** | TRANCHÉE | Moyenne | 02 §5.1, 11 §4 |
 | UI-EVOL-01 | Composant Core `NotificationCenter` + persistance des notifications/demandes | Évolution architecture (03, 15) | Haute | 13 |
@@ -28,6 +28,8 @@ Le design system livre le Dark Hybrid uniquement en v1 (README §7) : la couche 
 Dépend d'OQ-05 de l'architecture (auth de l'API HTTP). En v1 mono-utilisateur local recommandé : pas d'écran de connexion, pas de menu utilisateur ; les actions d'administration sont attribuées au principal `user`. **À décider avant implémentation de 17 §3** : si OQ-05 évolue vers des clés nommées multi-consommateurs ou OAuth, l'UI gagne un écran de connexion, un menu utilisateur et des pages de gestion des principaux — à spécifier dans une itération de cette documentation.
 
 ### UI-OQ-03 — Sous 1024 px (tablette, smartphone)
+
+**Statut : TRANCHÉE** — décision du commanditaire (`DEC-T12`, 2026-11-28, via TQ-05 de [`documentation/technology/11-open-questions.md`](../technology/11-open-questions.md)) : **invite d'agrandissement maintenue en v1** (option a, recommandée et cohérente avec le design system), layout mobile minimal reporté post-v1. LAYOUT-018 reste inchangé.
 
 Le design system est desktop-only (LAYOUT-018 : invite d'agrandissement). **Options** : (a) invite d'agrandissement en v1 (recommandé, cohérent avec le design system) ; (b) layout mobile minimal (dashboard + notifications + demandes d'action) en v2 — utile si les demandes d'action critiques doivent être traitables en mobilité. **Recommandation** : (a) en v1 ; documenter (b) comme besoin v2 si le cas « répondre à une demande d'action loin de son poste » émerge.
 

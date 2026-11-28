@@ -34,7 +34,7 @@ Le client desktop peut offrir, parce qu'il tourne sur la machine hôte, ce qu'un
 
 | Capacité | Mécanisme envisagé | Statut |
 |---|---|---|
-| Démarrer / arrêter le Core | Le desktop lance le Core comme processus enfant (sidecar Tauri) ou interagit avec un service système ; l'API ne peut évidemment pas être utilisée quand le Core est arrêté | **OPEN — TQ-03** |
+| Démarrer / arrêter le Core | Le desktop lance le Core comme processus enfant (sidecar Tauri) avec suivi de l'état du processus et arrêt propre ; l'API ne peut évidemment pas être utilisée quand le Core est arrêté | **VALIDATED — DEC-T11** |
 | Ouvrir le home Orbit, diag local | Accès fichiers via les capacités Tauri, hors API | PROPOSED |
 | Indicateur système / lancement au login | Fonctions Tauri standard | PROPOSED, post-v1 |
 
@@ -42,4 +42,4 @@ Le client desktop peut offrir, parce qu'il tourne sur la machine hôte, ce qu'un
 
 ## 5. Livraison
 
-Assets du frontend embarqués dans le binaire Tauri ; mise à jour de l'application desktop (auto-update) : question ouverte TQ-10. Principes de build : [09](09-build-and-deployment.md).
+Assets du frontend embarqués dans le binaire Tauri ; mise à jour de l'application desktop **manuelle en v1** (téléchargement + réinstallation) ; l'auto-update (canal, signature des binaires) est reporté post-v1 (DEC-T16). Principes de build : [09](09-build-and-deployment.md).

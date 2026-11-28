@@ -33,9 +33,9 @@ Angle mort identifié par l'audit : rien ne disait qui sert les assets du fronte
 
 - **Le Core sert l'UI web** : le build de production du frontend (voir [04](04-frontend.md)) est un répertoire de fichiers statiques que l'ApiGateway expose (ex. `/ui/`), au même titre que ses autres routes. Ceci est une **extension de GLOB-001**, pas une exception : le serveur reste unique et possédé par le Core ; DEC-V07 (les plugins ne servent rien) n'est pas affectée.
 - Le client desktop **embarque ses propres assets** dans le binaire Tauri (voir [05](05-desktop-client.md)) et ne dépend pas de ce service de statique.
-- Conséquences à traiter à l'implémentation : cache headers et versioning d'assets (hash de contenu), CSP adaptée, aucune écriture dans l'arborescence servie pendant l'exécution. Détails : TQ-08.
+- Conséquences à traiter à l'implémentation : cache headers et versioning d'assets (hash de contenu), CSP adaptée, aucune écriture dans l'arborescence servie pendant l'exécution. Détails tranchés : DEC-T15.
 - En développement, le frontend est servi par l'outil de build avec proxy vers l'API du Core (convention déjà posée par `prompts/04-core-ui/04-01-ui-host-scaffold.md` §5.1).
 
 ## 4. MCP sur le même serveur
 
-Le McpGateway est monté sur l'ASGI du serveur central (13§3.1) : un seul processus HTTP (GLOB-001). Le transport **stdio** en v1 et **Streamable HTTP/SSE** post-v1 conservent les statuts de [`documentation/architecture/13-mcp-gateway.md`](../architecture/13-mcp-gateway.md) ; l'accès distant MCP dépend des mêmes arbitrages que l'accès distant HTTP (OQ-05, TQ-02).
+Le McpGateway est monté sur l'ASGI du serveur central (13§3.1) : un seul processus HTTP (GLOB-001). Le transport **stdio** en v1 et **Streamable HTTP/SSE** post-v1 conservent les statuts de [`documentation/architecture/13-mcp-gateway.md`](../architecture/13-mcp-gateway.md) ; l'accès distant MCP suit les mêmes règles que l'accès distant HTTP (OQ-05 tranchée : DEC-V23 ; exposition réseau tranchée : DEC-T09 — LAN sans TLS en v1).

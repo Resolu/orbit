@@ -64,7 +64,7 @@ Chaque question nécessite une décision **avant implémentation** de la partie 
 
 ## OQ-05 — Authentification et utilisateurs de l'API HTTP
 
-**Statut : TRANCHÉE** — décision du commanditaire (`DEC-V23`, 2026-11-28) : en v1, **jeton local** généré au premier lancement (loopback) + **clés d'API nommées** par consommateur, révocables dans l'UI. OAuth2/OIDC post-v1 si exposition réseau. Les détails opérationnels (sessions, durée de vie, TLS) restent gouvernés par TQ-01/TQ-02 (`documentation/technology/11-open-questions.md`). La recommandation ci-dessous est validée telle quelle.
+**Statut : TRANCHÉE** — décision du commanditaire (`DEC-V23`, 2026-11-28) : en v1, **jeton local** généré au premier lancement (loopback) + **clés d'API nommées** par consommateur, révocables dans l'UI. OAuth2/OIDC post-v1 si exposition réseau. Les détails opérationnels (sessions, durée de vie, TLS) sont désormais tranchés (DEC-T08, DEC-T09 — `documentation/technology/11-open-questions.md`). La recommandation ci-dessous est validée telle quelle.
 
 **Pourquoi** : définit les principaux externes (`http-client:*`, `mcp-client:*`), donc les grants ; décide si Orbit est mono-utilisateur local ou exposé.
 
@@ -114,7 +114,7 @@ Chaque question nécessite une décision **avant implémentation** de la partie 
 
 ## OQ-10 — Multi-instance et multi-utilisateur
 
-**Statut : TRANCHÉE** — décision du commanditaire (`DEC-V28`, 2026-11-28) : **un Orbit par utilisateur** en v1, hypothèse documentée explicitement. **Un même utilisateur peut avoir plusieurs accès simultanés** (local ou distant) — chaque accès est un principal avec sa session, conformément à DEC-T07 (détail : TQ-01). L'évolution multi-utilisateurs passe par un champ `realm` dans les ids de principaux sans redéfinition du modèle (12§1). La recommandation (a) ci-dessous est validée, complétée par le multi-accès simultané.
+**Statut : TRANCHÉE** — décision du commanditaire (`DEC-V28`, 2026-11-28) : **un Orbit par utilisateur** en v1, hypothèse documentée explicitement. **Un même utilisateur peut avoir plusieurs accès simultanés** (local ou distant) — chaque accès est un principal avec sa session, conformément à DEC-T07 (modèle de session tranché : DEC-T08, détail TQ-01). L'évolution multi-utilisateurs passe par un champ `realm` dans les ids de principaux sans redéfinition du modèle (12§1). La recommandation (a) ci-dessous est validée, complétée par le multi-accès simultané.
 
 **Pourquoi** : structurel — un Orbit par utilisateur/machine (hypothèse actuelle) ou un service partagé change l'identité des principaux, le stockage des grants et le modèle de déploiement.
 

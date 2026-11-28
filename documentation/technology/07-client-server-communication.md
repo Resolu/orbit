@@ -11,9 +11,9 @@ Angle mort identifié par l'audit : le bus d'événements interne (DEC-P04) n'av
 
 - **Un canal WebSocket unique** `/api/core/events`, multiplexant tous les types d'événements, filtrés **par les permissions du client, côté Core** (le WebSocket n'expose jamais de décisions d'autorisation précalculées — ARCH-004).
 - **Événements transportés** (exemples du besoin, mapping sur l'EventBus typé) : changement d'état d'un plugin (`plugin.<id>.state.changed`, LC-004), santé (`plugin.<id>.health.changed`), notification, changement de permission/configuration (`core.config.changed`), progression d'opération, monitoring, événements de logs.
-- **Enveloppe de message** : type, sujet, horodatage ISO 8601 UTC (TIME-001), `request_id` de corrélation quand applicable. Format à préciser à l'implémentation (TQ-08), cohérent avec le format d'erreur commun.
+- **Enveloppe de message** : type, sujet, horodatage ISO 8601 UTC (TIME-001), `request_id` de corrélation quand applicable. Format tranché en v1 (DEC-T15) : enveloppe JSON `{seq, type, ts, payload}` sur le WebSocket multiplexé, cohérente avec le format d'erreur commun.
 - Le canal unique sert **tous les clients** (web, desktop, Android) ; les routes WebSocket de plugins (`register_websocket`, 07§3.4 du SDK) restent distinctes et suivent le routage normal des capacités API.
-- Pas de broker externe en v1 (OQ-06) ; le pont EventBus → WebSocket est un composant du Core, avec backpressure par client (file par connexion, politique de délestage à définir — TQ-08).
+- Pas de broker externe en v1 (OQ-06) ; le pont EventBus → WebSocket est un composant du Core, avec backpressure par client : tampon d'envoi borné, client lent déconnecté puis resynchronisé (DEC-T15).
 
 **Alternative documentée** : SSE (unidirectionnel, reconnexion native HTTP) — suffisante si aucun canal montant n'est nécessaire ; le WebSocket est retenu car il sert aussi aux interactions temps réel des plugins et offre un duplex pour l'acquittement. Décision réversible à l'implémentation.
 
@@ -40,21 +40,21 @@ sequenceDiagram
 ```
 
 - **CONN-001..003** (design system, VALIDATED) : états de connexion visibles, données stale marquées, reconnexion avec réconciliation par GET — ces règles s'appliquent à **tous** les clients, pas seulement à l'UI web.
-- **Heartbeat / ping-pong** de la connexion pour détecter les liaisons mortes (proxies, veille mobile) — détail à l'implémentation (TQ-08).
+- **Heartbeat / ping-pong** de la connexion (~30 s, DEC-T15) pour détecter les liaisons mortes (proxies, veille mobile).
 
 ## 4. Reconnexion et synchronisation
 
-- **Pas de replay infini** (CONN-003) : le bus mémoire de v1 ne persiste pas les événements (OQ-06) ; après reconnexion, le client **réconcilie par GET** plutôt que de rejouer l'historique.
-- Un **curseur d'événements** (séquence monotone) est prévu dans l'enveloppe pour permettre, si la persistance sélective est retenue plus tard (OQ-06 option b), un rejeu borné — sans dépendance de v1 à cette évolution.
-- Conséquence mobile : l'application Android ([06 §3](06-android-client.md)) se reconstruit par GET après chaque reconnexion ; les notifications hors session sont une question séparée (TQ-07).
+- **Pas de replay infini** (CONN-003) : le rejeu s'appuie sur le **journal borné** des événements en mémoire (DEC-V24) ; au-delà de la borne, le client réconcilie par GET.
+- **Synchronisation tranchée (DEC-T13)** : à la reconnexion, le client transmet son curseur (dernier `seq` reçu) ; le Core rejoue les événements manqués depuis le journal borné ; si le curseur est hors journal, le client rafraîchit son état par GET puis se resynchronise.
+- Conséquence mobile : l'application Android ([06 §3](06-android-client.md)) se reconstruit par GET après chaque reconnexion ; les notifications hors session sont une question séparée (TQ-07, tranchée : aucune en v1 — DEC-T14).
 
-## 5. Plusieurs clients simultanés (VALIDATED — DEC-T07 (modèle) ; détail OPEN — TQ-01)
+## 5. Plusieurs clients simultanés (VALIDATED — DEC-T07 ; modèle de session DEC-T08)
 
-Conséquences documentées du multi-clients ; le modèle détaillé reste à trancher (TQ-01) :
+Conséquences documentées du multi-clients ; le modèle détaillé est tranché (DEC-T08, tranche TQ-01) :
 
 | Aspect | Conséquence |
 |---|---|
-| Sessions | Une session par client authentifié ; aucune session partagée entre clients. Sessions HTTP et connexions WebSocket rattachées à la session (durée de vie, expiration, révocation) — modèle à définir (TQ-01, dépend OQ-05). |
+| Sessions | Une session par accès (principal, DEC-V28) — aucune session partagée entre clients. Sessions HTTP et connexions WebSocket rattachées à la session : expiration glissante (défaut ~7 j d'inactivité), révocation individuelle et par principal, fermeture immédiate des WebSocket à la révocation (DEC-T08). |
 | Authentification | Chaque client a son principal (`http-client:<nom>`, extensible `realm` — OQ-10) et ses propres grants ; le desktop local utilise le jeton loopback. |
 | Autorisations | Vérifiées côté serveur à chaque invocation et à chaque filtrage d'événement ; une révocation affecte immédiatement toutes les sessions du principal (PERM-003, VALIDATED). |
 | Synchronisation des états | Aucun état partagé client-à-client : chaque client reconstruit son état par GET + événements. Une action d'un client est vue par les autres via le canal d'événements. |

@@ -7,14 +7,14 @@ Ce document fixe les **principes** de sécurité du modèle multi-clients. Il co
 | Principe | Détail | Statut |
 |---|---|---|
 | **Bind loopback par défaut** | Le serveur n'écoute que `127.0.0.1` (15§2.1). Le client desktop et l'UI web sur la machine hôte fonctionnent sans aucune configuration. | VALIDATED par défaut de config existante |
-| **Accès réseau = activation explicite** | L'exposition au réseau local (et a fortiori à Internet) est une option de configuration explicite, dédiée, jamais un défaut. Tant qu'elle n'est pas activée, aucun port n'est joignable hors loopback. | PROPOSED — TQ-02 |
-| **HTTPS obligatoire pour le distant** | Toute connexion non-loopback exige TLS. Pour le loopback, HTTP simple reste acceptable en v1 (jeton local). Dépendant d'OQ-05 : authentification et TLS sont conçus ensemble. | PROPOSED — TQ-02 |
+| **Accès réseau = activation explicite** | L'exposition au réseau local (et a fortiori à Internet) est une option de configuration explicite, dédiée, jamais un défaut. Tant qu'elle n'est pas activée, aucun port n'est joignable hors loopback. | **VALIDATED — DEC-T09** |
+| **Exposition v1 : loopback + LAN sans TLS** | En v1, l'accès au réseau local est possible sans TLS (« au plus simple », DEC-T09) : bind configurable, activation explicite, authentification par le modèle DEC-V23 (clés d'API nommées révocables) + sessions (DEC-T08). Le TLS est reporté post-v1 et sera **obligatoire pour tout accès Internet distant**. | **VALIDATED — DEC-T09** |
 
 ## 2. Authentification centralisée par le Core
 
 - Un seul point d'authentification : l'ApiGateway (GLOB-001). Aucun client ne s'authentifie auprès d'un plugin, et un plugin ne fait jamais d'authentification de client final — le principal authentifié est transmis par le Core au handler (PERM-004).
 - Le modèle cible suit la décision OQ-05 (VALIDATED — DEC-V23) : **jeton local** pour les clients de la machine (UI web locale, desktop), **clés/jetons nommés par consommateur, révocables** pour les clients distants ; OAuth2/OIDC seulement si l'exposition réseau le justifie (post-v1).
-- **Sessions** : chaque client authentifié détient une session révocable ; la révocation est immédiatement effective sur les requêtes (PERM-003) et sur les connexions WebSocket (fermeture à la révocation — détail TQ-01).
+- **Sessions** : chaque client authentifié détient une session révocable (DEC-T08 : session serveur par accès, expiration glissante ~7 j d'inactivité) ; la révocation est immédiatement effective sur les requêtes (PERM-003) et sur les connexions WebSocket (fermeture à la révocation).
 
 ## 3. Autorisations et protection des API
 
@@ -33,7 +33,7 @@ Ce document fixe les **principes** de sécurité du modèle multi-clients. Il co
 
 - Authentification **à l'établissement** de la connexion (jeton de session), et ré-application des autorisations au filtrage de chaque événement — une connexion établie n'est pas une autorisation permanente.
 - À la révocation du principal ou de la session : fermeture de la connexion par le Core.
-- Origin / CORS : le frontend servi par le Core est **same-origin** (DEC-T04) ; un client desktop Tauri présente une origine spécifique (asset embarqué) — politique d'origines à définir avec le modèle de sessions (TQ-01, TQ-08).
+- Origin / CORS : le frontend servi par le Core est **same-origin** (DEC-T04) ; un client desktop Tauri présente une origine spécifique (asset embarqué) — politique d'origines tranchée avec le modèle de sessions (DEC-T08 : origine du Core + origine Tauri, liste configurable ; détails d'enveloppe : DEC-T15).
 
 ## 5. Surface d'attaque ajoutée par les clients distants
 

@@ -10,7 +10,7 @@
 
 ## 2. Configuration d'exploitation
 
-- `config/orbit.toml` (DEC-P06) contient la configuration serveur : `host` (défaut `127.0.0.1`), `port` (défaut `8420`, 15§2.1). L'exposition réseau est une modification explicite de cette section (TQ-02).
+- `config/orbit.toml` (DEC-P06) contient la configuration serveur : `host` (défaut `127.0.0.1`), `port` (défaut `8420`, 15§2.1). L'exposition réseau (LAN) est une modification explicite de cette section, sans TLS en v1 (DEC-T09).
 - Le répertoire d'installation est résolu par `ORBIT_HOME`, défaut `~/.orbit` (02§3).
 
 ## 3. Artefacts et chaînes de build
@@ -31,8 +31,8 @@ Invariants de build :
 
 ## 4. Déploiement du frontend par le Core
 
-- Le Core sert les fichiers statiques du build web (DEC-T04) : la mise à jour de l'UI web consiste à remplacer le répertoire servi (versionné par hash de contenu, cache headers) — voir TQ-08 pour les détails (CSP, invalidation).
-- Le client desktop se met à jour par son propre canal (question ouverte TQ-10).
+- Le Core sert les fichiers statiques du build web (DEC-T04) : la mise à jour de l'UI web consiste à remplacer le répertoire servi (versionné par hash de contenu, cache headers) — détails CSP/invalidation tranchés : DEC-T15.
+- Le client desktop se met à jour **manuellement en v1** (téléchargement + réinstallation) ; l'auto-update est reporté post-v1 (DEC-T16).
 
 ## 5. Outillage à ne pas préjuger
 

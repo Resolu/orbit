@@ -9,7 +9,7 @@ Familles de clients, toutes égales devant l'API :
 | Client | Statut | Rôle |
 |---|---|---|
 | **UI web** (Vue 3) | PROPOSED | Contrôle depuis un navigateur : machine hôte, réseau local, accès distant si configuré, tablette/téléphone dans les limites du design system (UI-OQ-03) |
-| **Client desktop** (Tauri 2) | PROPOSED | Contrôle local dédié, installé sur la machine hôte ; capacités hôte spécifiques (démarrage/arrêt du Core — TQ-03) |
+| **Client desktop** (Tauri 2) | PROPOSED | Contrôle local dédié, installé sur la machine hôte ; capacités hôte spécifiques (démarrage/arrêt du Core — tranché : sidecar, DEC-T11) |
 | **Application Android** | OPEN | Contrôle à distance, connexions intermittentes ; aucun développement à ce stade |
 | **Clients MCP** | VALIDATED (DEC-V14/V15) | Exposition/consommation MCP via le McpGateway — hors périmètre de cette documentation |
 | **Consommateurs API** (scripts, curl) | VALIDATED (implicite) | Principaux `http-client:*`, refus par défaut (API-AUTH-001) |
@@ -39,7 +39,7 @@ Voir le diagramme [diagrams/multi-clients.md](diagrams/multi-clients.md). Points
 La documentation d'architecture repose sur « un Orbit par utilisateur/machine » (OQ-10) et un accès loopback. Cette documentation ne remet pas ces hypothèses en cause pour v1, mais les précise :
 
 - **Multi-clients ≠ multi-utilisateurs** : plusieurs clients peuvent se connecter simultanément — chaque accès d'un même utilisateur (local ou distant) est un principal avec sa session (DEC-V28, DEC-T07). L'évolution vers le multi-utilisateurs passe par le champ `realm` des principaux, sans redéfinition du modèle.
-- **L'accès distant exige** que OQ-05 (authentification) et TQ-02 (bind réseau/HTTPS) soient tranchés ; tant qu'ils ne le sont pas, la configuration d'exposition réseau reste un défaut volontairement absent.
+- **L'exposition réseau est une activation explicite** (tranchée : DEC-T09 — loopback par défaut, LAN possible sans TLS en v1, TLS post-v1 obligatoire pour l'accès Internet distant). L'authentification des accès non locaux repose sur DEC-V23 (clés nommées révocables) et le modèle de sessions DEC-T08.
 - Le design system est **desktop-only** (LAYOUT-018) : l'accès depuis tablette/téléphone via navigateur est dégradé par construction en v1 (UI-OQ-03) ; voir [04 §6](04-frontend.md).
 
 ## 5. Cartographie des technologies

@@ -89,8 +89,8 @@ Sinon : **BLOCKED**.
 
 ### 5.4 Capacités hôte (spécifiques desktop)
 
-1. **Démarrer / arrêter le Core** (TQ-03, OPEN) :
-   - **Option 1** : Lancer le Core comme processus enfant via Tauri (sidecar).
+1. **Démarrer / arrêter le Core** (TQ-03, TRANCHÉE — DEC-T11 : sidecar Tauri) :
+   - Lancer le Core comme processus enfant via Tauri (sidecar).
      - Utiliser `std::process::Command` pour démarrer `orbit start`.
      - Gérer le PID et permettre l'arrêt via `kill`.
      - Détecter la sortie du processus.
@@ -124,9 +124,9 @@ Sinon : **BLOCKED**.
    - Elle peut être différente de celle du Core (technology/09 §3).
    - Vérifier la compatibilité : le client doit fonctionner avec les versions du Core dans une plage définie.
 
-3. **Auto-update** (TQ-10, OPEN) :
-   - Implémenter un mécanisme de mise à jour automatique via Tauri si disponible.
-   - Sinon, documenter la mise à jour manuelle.
+3. **Mise à jour** (TQ-10, TRANCHÉE — DEC-T16 : manuelle en v1) :
+   - Mise à jour manuelle en v1 : l'utilisateur télécharge la nouvelle version et la réinstalle.
+   - L'auto-update Tauri (canal, signature des binaires) est reporté post-v1.
 
 ### 5.6 Intégration avec le Core
 
@@ -231,4 +231,4 @@ Le compte rendu doit contenir : statut proposé, résumé des changements, fichi
 - Le côté Rust doit être **strictement limité au shell** — aucune logique Orbit en Rust.
 - La capacité de démarrage du Core (sidecar) peut nécessiter des permissions étendues sur certains systèmes — documenter les limitations.
 - Si Tauri 2 n'est pas stable pour la production, envisager de rester sur Tauri 1 ou d'attendre une version plus mature — documenter la décision.
-- La question TQ-03 (démarrage/arrêt du Core) reste OPEN — implémenter une solution pragmatique (sidecar) et documenter les alternatives.
+- La question TQ-03 (démarrage/arrêt du Core) est tranchée (DEC-T11) : implémenter le sidecar Tauri.

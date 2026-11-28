@@ -93,6 +93,15 @@ documentation/
 | DEC-V18 | Les plugins peuvent créer leurs propres threads, processus et services internes | 09 |
 | DEC-V19 | Les interfaces graphiques suivent la documentation du design system (`orbit.ui`) ; le manifeste déclare routes et entrées de navigation | 05, 07 |
 | [DEC-T01](../technology/10-technology-decisions.md) | Frontend : **Vue 3 + TypeScript + Vite** pour l'UI d'Orbit — tranchage de l'OQ-02 par le commanditaire ; remplace la recommandation React d'OQ-02 (19) | technology/04, technology/10 |
+| [DEC-T08](../technology/10-technology-decisions.md) | Modèle de session : **session serveur par accès** (principal), expiration glissante, révocation individuelle/par principal avec fermeture immédiate des WebSocket ; origines Core + Tauri (tranche TQ-01, complète DEC-T07) | technology/07, technology/08, technology/10 |
+| [DEC-T09](../technology/10-technology-decisions.md) | Exposition réseau v1 : **loopback par défaut + LAN possible sans TLS** (activation explicite `[server]`) ; TLS reporté post-v1 (tranche TQ-02) | technology/08, technology/09, technology/10 |
+| [DEC-T10](../technology/10-technology-decisions.md) | Rendu des pages de plugins dans l'UI Host : **descriptif déclaratif JSON rendu par le Host** avec les composants du design system, isolation CSS (tranche TQ-09) | technology/04, technology/10 |
+| [DEC-T11](../technology/10-technology-decisions.md) | Démarrage/arrêt du Core par le desktop : **sidecar Tauri** (tranche TQ-03) | technology/05, technology/10 |
+| [DEC-T12](../technology/10-technology-decisions.md) | UX sous 1024 px : **invite d'agrandissement en v1**, layout mobile reporté post-v1 (tranche TQ-05 et UI-OQ-03) | technology/04, ui/19, technology/10 |
+| [DEC-T13](../technology/10-technology-decisions.md) | Synchronisation après reconnexion : **curseur + rejeu borné** (journal DEC-V24), rattrapage par GET sinon (tranche TQ-06) | technology/07, technology/10 |
+| [DEC-T14](../technology/10-technology-decisions.md) | Notifications hors session en v1 : **aucune** ; push/webhooks post-v1 (tranche TQ-07) | technology/06, technology/10 |
+| [DEC-T15](../technology/10-technology-decisions.md) | Canal d'événements v1 : **spécification minimale** (enveloppe `{seq, type, ts, payload}`, heartbeat, tampon borné, CSP) sur le WebSocket DEC-T05 ; MQTT réexaminé post-v1 (tranche TQ-08) | technology/07, technology/10 |
+| [DEC-T16](../technology/10-technology-decisions.md) | Mise à jour du desktop en v1 : **manuelle** ; auto-update et signature post-v1 (tranche TQ-10) | technology/05, technology/09, technology/10 |
 | DEC-P01 | Framework web : **FastAPI** (ASGI, sur Starlette/Uvicorn) | 10 |
 | DEC-P02 | Modèle d'exécution interne : **asyncio** (une boucle d'événements pour le Core), handlers de plugins sync ou async, sync exécuté via executor avec timeout | 09 |
 | DEC-P03 | Format de manifeste : **YAML** (`orbit.plugin.yaml`) validé par JSON Schema | 05 |
@@ -126,7 +135,7 @@ Aucune décision en attente de validation : les recommandations `DEC-P01` à `DE
 
 ### 4.3 Questions OPEN (synthèse — détail dans 19)
 
-Aucune question OQ d'architecture n'est ouverte : OQ-02 et OQ-01, OQ-03 à OQ-15 sont tranchées (DEC-T01, DEC-V20 à DEC-V32) ; OQ-12 est **différée** à une conception technique dédiée. Les détails et les points mineurs restent dans [`19-open-questions.md`](19-open-questions.md).
+Aucune question OQ d'architecture n'est ouverte : OQ-02 et OQ-01, OQ-03 à OQ-15 sont tranchées (DEC-T01, DEC-V20 à DEC-V32) ; OQ-12 est **différée** à une conception technique dédiée. Les questions technologiques TQ-01 à TQ-10 sont également tranchées (DEC-T06 et DEC-T08 à DEC-T16, journal [`../technology/11-open-questions.md`](../technology/11-open-questions.md)). Les détails et les points mineurs restent dans [`19-open-questions.md`](19-open-questions.md).
 
 ## 5. Règles d'or transverses
 

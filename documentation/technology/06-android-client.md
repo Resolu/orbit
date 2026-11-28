@@ -16,21 +16,21 @@ Une application Android contrôlera Orbit **à distance** : le Core Python ne to
 
 ## 3. Contraintes à anticiper dès la conception du Core
 
-Ces besoins ne créent pas d'API Android spécifique : ils affinent des besoins déjà présents, et sont tracés comme questions ouvertes.
+Ces besoins ne créent pas d'API Android spécifique : ils affinent des besoins déjà présents, tracés comme questions ouvertes puis **tranchés le 2026-11-28** (DEC-T08 à DEC-T16, journal [10](10-technology-decisions.md)).
 
-| Besoin | Référence | Question |
+| Besoin | Référence | Arbitrage |
 |---|---|---|
-| Authentification d'un client distant | OQ-05, [08](08-security-and-remote-access.md) | TQ-02 — jeton par appareil révocable |
-| Sessions, permissions, refus par défaut | ARCH-004, API-AUTH-001 | TQ-01 — modèle de sessions |
-| Événements temps réel | [07](07-client-server-communication.md) | TQ-05 — cœur du besoin mobile |
-| **Connexions intermittentes / reconnexion** | CONN-001..003 (design system) | Reconnexion automatique + réconciliation d'état par GET (pas de replay infini) |
-| **Synchronisation d'état après reconnexion** | — | TQ-06 : le bus mémoire best-effort (DEC-P04, OQ-06) ne rejoue pas l'historique ; la réconciliation post-reconnexion doit reposer sur des GET idempotents + un curseur d'événements |
-| Notifications poussées hors session | — | TQ-07 : push Android (FCM) ou polling ; les webhooks sortants sont PROPOSED post-v1 (arch. 19) — aucune décision à ce stade |
-| HTTPS obligatoire | [08](08-security-and-remote-access.md) | TQ-02 |
+| Authentification d'un client distant | OQ-05, [08](08-security-and-remote-access.md) | TQ-02 tranchée (DEC-T09) : clés d'API nommées révocables (DEC-V23) ; LAN sans TLS en v1 |
+| Sessions, permissions, refus par défaut | ARCH-004, API-AUTH-001 | TQ-01 tranchée (DEC-T08) : session serveur par accès, révocation immédiate |
+| Événements temps réel | [07](07-client-server-communication.md) | WebSocket multiplexé unique (DEC-T05) ; spécification minimale v1 (DEC-T15) |
+| **Connexions intermittentes / reconnexion** | CONN-001..003 (design system) | Reconnexion automatique + réconciliation d'état par GET au-delà du journal borné |
+| **Synchronisation d'état après reconnexion** | — | TQ-06 tranchée (DEC-T13) : curseur + rejeu borné depuis le journal (DEC-V24), rattrapage par GET si hors journal |
+| Notifications poussées hors session | — | TQ-07 tranchée (DEC-T14) : aucune en v1 ; push Android (FCM), polling et webhooks post-v1 |
+| HTTPS obligatoire | [08](08-security-and-remote-access.md) | TQ-02 tranchée (DEC-T09) : LAN sans TLS en v1 ; TLS obligatoire post-v1 pour l'accès Internet distant |
 | Secrets de l'app (jeton, etc.) | OQ-07 | Keystore Android — homologue du keyring OS |
-| UX mobile des demandes d'action | UI-OQ-03 (layout mobile minimal v2) | Les confirmations de permissions (11§4, 12§3) devront être traitables depuis l'app |
+| UX mobile des demandes d'action | UI-OQ-03 (tranchée : DEC-T12, layout mobile v2) | Les confirmations de permissions (11§4, 12§3) devront être traitables depuis l'app |
 
 ## 4. Impacts sur le Core — résumé
 
 - Aucun impact structurel : les plugins ne voient rien (ARCH-002/003) ; le multi-clients est déjà le modèle ([01 §3 P5](01-technology-overview.md)).
-- Impacts de conception : le canal d'événements doit survivre aux déconnexions (curseur, rejeu borné ou réconciliation), et l'authentification doit couvrir un appareil mobile (TQ-02). Ces deux points sont les raisons principales pour lesquelles l'accès distant est **postérieur au tranchage d'OQ-05**.
+- Impacts de conception : le canal d'événements doit survivre aux déconnexions (curseur + rejeu borné, DEC-T13), et l'authentification doit couvrir un appareil mobile (DEC-T09). L'accès distant reste conditionné au modèle d'authentification de DEC-V23.
