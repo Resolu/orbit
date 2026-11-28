@@ -39,7 +39,7 @@ Si un prérequis manque : s'arrêter avec **BLOCKED**.
 2. **Créer l'arborescence applicative cible**, distincte de la documentation :
    - `core/` — paquet Python du Core (futur `orbit.core`) ;
    - `sdk/` — paquet Python du SDK public (futur `orbit.sdk`), paquet **distinct** du Core (ARCH-002 : le SDK est le seul contrat exposé aux plugins) ;
-   - `ui/` — répertoire séparé de l'UI Host, vide à ce stade (framework décidé en 00-02, OQ-02 ; hors périmètre de la phase 01) ;
+   - `ui/` — répertoire séparé de l'UI Host, vide à ce stade (framework tranché : Vue 3 + TypeScript + Vite, OQ-02 / `DEC-T01` ; hors périmètre de la phase 01) ;
    - `tests/` — structure unit / intégration / e2e conforme à `development-conventions.md` ;
    - `examples/` — exemples et plugins de démonstration futurs (vide).
    La correspondance exacte entre ces répertoires et les noms de paquets importables (ex. `orbit.core`) est fixée par `development-conventions.md` ; en cas de silence, la proposer dans le compte rendu et la faire valider.
@@ -124,5 +124,5 @@ Le compte rendu doit contenir : statut proposé (VALIDATED / PARTIAL / BLOCKED),
 
 - Ne pas pré-installer des dépendances « pour plus tard » (FastAPI, pydantic, watchdog…) : chaque dépendance arrive avec le prompt qui l'utilise et la décision correspondante.
 - La version Python retenue conditionne tout (typage, `tomllib`, asyncio) : si OQ-01 reste ouverte, ne pas démarrer — BLOCKED plutôt qu'un choix silencieux.
-- `ui/` est séparé et vide : ne pas y mettre de squelette Python ni de configuration frontend (décision OQ-02 hors périmètre).
+- `ui/` est séparé et vide : ne pas y mettre de squelette Python ni de configuration frontend (décision OQ-02 tranchée — `DEC-T01`, Vue 3 + TS + Vite — hors périmètre de la phase 01).
 - mypy strict s'applique aux contrats publics seulement ; ne pas sacrifier la lisibilité à un strict absolu sur le code interne non encore écrit.

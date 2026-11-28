@@ -5,21 +5,21 @@
 | **Identifiant** | 04-01 |
 | **Phase** | 04 — Core UI |
 | **Ordre** | 21 / 51 |
-| **Prérequis** | 03-02 VALIDATED · décisions de `prompts/reports/decisions-journal.md` disponibles (notamment OQ-02 : framework frontend) |
+| **Prérequis** | 03-02 VALIDATED · décisions de `prompts/reports/decisions-journal.md` disponibles (OQ-02 framework frontend : **tranchée — Vue 3 + TypeScript + Vite**, `DEC-T01` dans `documentation/technology/10-technology-decisions.md`) |
 | **Statut** | À faire |
 
 ## 1. Rappel du contexte projet
 
-Orbit est un Core Python générique (ARCH-001) dont l'UI est un **Developer Control Center** : thème Dark Hybrid graphite/bleu nuit, densité maîtrisée, design system prescriptif (`TOKEN-*`, `COMP-*`, `PLUGIN-*`, checklist V-01..V-37). Le Core UI est composé d'un **UI Host** (application) et, côté Core, du UiBridge (03-02) qui tient le registre des vues des plugins — l'UI Host n'interprète jamais leur contenu (CUI-002/CUI-1502). Le framework frontend du UI Host est un choix tranché en 00-02 (OQ-02/UI-OQ-02) et consigné dans `prompts/reports/decisions-journal.md` : ce prompt l'applique, il ne le re-décide pas.
+Orbit est un Core Python générique (ARCH-001) dont l'UI est un **Developer Control Center** : thème Dark Hybrid graphite/bleu nuit, densité maîtrisée, design system prescriptif (`TOKEN-*`, `COMP-*`, `PLUGIN-*`, checklist V-01..V-37). Le Core UI est composé d'un **UI Host** (application) et, côté Core, du UiBridge (03-02) qui tient le registre des vues des plugins — l'UI Host n'interprète jamais leur contenu (CUI-002/CUI-1502). Le framework frontend du UI Host est **tranché : Vue 3 + TypeScript + Vite** (OQ-02, décision `DEC-T01` de `documentation/technology/10-technology-decisions.md`, reportée dans le journal d'architecture) : ce prompt l'applique, il ne le re-décide pas.
 
 ## 2. Objectif
 
-Créer l'application **UI Host** dans `ui/` sur le framework décidé en 00-02 : pipeline de build, implémentation des tokens (`tokens.json` → variables CSS `--orbit-*`), cadre global LAYOUT-010 (header 48 px, sidebar 240/56, zone de contenu, scroll indépendant), bandeaux transverses, base accessibilité et invite sous 1024 px — le socle sur lequel 04-02 (composants) et 04-03 (navigation) construisent.
+Créer l'application **UI Host** dans `ui/` sur Vue 3 + TypeScript + Vite (DEC-T01) : pipeline de build, implémentation des tokens (`tokens.json` → variables CSS `--orbit-*`), cadre global LAYOUT-010 (header 48 px, sidebar 240/56, zone de contenu, scroll indépendant), bandeaux transverses, base accessibilité et invite sous 1024 px — le socle sur lequel 04-02 (composants) et 04-03 (navigation) construisent.
 
 ## 3. Prérequis à vérifier
 
 - **03-02 VALIDATED** (l'UI Host consommera les événements de navigation du UiBridge — l'implémentation en est reportée à 04-03/04-07).
-- **Décisions disponibles** : `prompts/reports/decisions-journal.md` contient la décision OQ-02 (framework frontend), UI-OQ-01 (thème) et UI-OQ-03 (sous 1024 px). Si le framework n'est pas tranché : s'arrêter avec **BLOCKED**.
+- **Décisions disponibles** : OQ-02 (framework frontend) est **tranchée — Vue 3 + TypeScript + Vite** (`DEC-T01`, `documentation/technology/10-technology-decisions.md` et journal d'architecture) ; vérifier `prompts/reports/decisions-journal.md` pour UI-OQ-01 (thème) et UI-OQ-03 (sous 1024 px) au moment de l'exécution.
 - Le Core de 01-02 répond sur `/api/core/health` (utile au bandeau d'état, pas au périmètre de ce prompt).
 
 ## 4. Documents à consulter
@@ -31,11 +31,11 @@ Créer l'application **UI Host** dans `ui/` sur le framework décidé en 00-02 :
 5. `documentation/ui/02-global-layout.md` — intégralement (anatomie du cadre, header, bandeaux transverses §2.1, comportements transverses §5, CUI-201..210).
 6. `documentation/ui/18-responsive-and-accessibility.md` — régimes de largeur, CUI-1801..1811 (landmarks, focus, reduced-motion, contrastes).
 7. `documentation/design-system/validation/checklist.md` — V-01..V-37 (points applicables à ce socle).
-8. `prompts/reports/decisions-journal.md` — entrées OQ-02, UI-OQ-01, UI-OQ-03, et toute décision impactant l'UI Host.
+8. `prompts/reports/decisions-journal.md` — entrées OQ-02 (tranchée : `DEC-T01`, voir aussi `documentation/technology/10-technology-decisions.md`), UI-OQ-01, UI-OQ-03, et toute décision impactant l'UI Host.
 
 ## 5. Tâches à réaliser
 
-1. **Scaffolding de l'application** dans `ui/` : projet frontend sur le framework décidé en 00-02 (outil de build, structure de dossiers, lint/format, tests selon les conventions de 01-1 appliquées au frontend), servi en développement avec un proxy vers l'API du Core.
+1. **Scaffolding de l'application** dans `ui/` : projet frontend **Vue 3 + TypeScript + Vite** (DEC-T01 ; outil de build Vite, structure de dossiers, lint/format, tests selon les conventions de 01-1 appliquées au frontend), servi en développement avec un proxy vers l'API du Core.
 2. **Implémentation des tokens** : lecture de `design-system/tokens/tokens.json` comme source machine et génération des variables CSS `--orbit-*` (TOKEN-003) — deux couches primitives/sémantiques, seule la couche sémantique consommable par les composants (TOKEN-001) ; thème Dark Hybrid par défaut, substituable sans renommage (TOKEN-004, UI-OQ-01 : aucun sélecteur de thème en v1) ; les trois densités (compact/default/comfortable, SPACE-006, LAYOUT-014) définies au niveau des tokens.
 3. **Cadre global LAYOUT-010** : shell structurel non substituable — header global 48 px (`layout.header.height`, jamais scrollant), sidebar 240/56 px (`layout.sidebar.width.*`), zone de contenu. **Scroll indépendant par zone** (LAYOUT-017) : le shell ne scrolle jamais, seul le contenu interne des zones le fait ; masques de fondu de continuation (COLOR-005). Densité et état de sidebar persistés par vue (LAYOUT-014).
 4. **Header global** selon UI 02 §2 : gauche (breadcrumb/titre — slot branché en 04-03), droite : déclencheur « Search ⌘K » (SEARCH-001 — commande branchée en 04-03), **indicateur d'état du système** toujours visible même en chargement initial (`unknown` + libellé, CUI-202, AGENT-002), slots activité/notifications (rendus en phases suivantes). ≤ 7 contrôles, aucune action destructive (CUI-201).
@@ -49,7 +49,7 @@ Créer l'application **UI Host** dans `ui/` sur le framework décidé en 00-02 :
 ## 6. Contraintes techniques
 
 - **Interdiction de modifier `documentation/`** (design system inclus) ; toute correction nécessaire est proposée à la validation humaine.
-- Si le framework décidé en 00-02 se révèle inadéquat : ne pas changer seul — expliquer, identifier les conséquences, proposer la correction au commanditaire (décision OQ-02).
+- Si le framework tranché (Vue 3 + TS + Vite, DEC-T01) se révèle inadéquat : ne pas changer seul — expliquer, identifier les conséquences, proposer la correction au commanditaire (décision DEC-T01).
 - Toute modification imprévue d'un composant des phases précédentes (03-02 notamment) : expliquer, identifier les conséquences, proposer la correction, demander validation si une décision VALIDATED est remise en cause.
 - Pas de commit ni de push git automatiques.
 - Règles : TOKEN-001..005, TYPO-SCALE-001, SPACE-001/003/006, RADIUS-001, SHADOW-001/002, LAYOUT-010..018, LAYOUT-BP-001/002, LAYOUT-Z-001, ANIM-001/002/004/005, ICON-001..008, A11Y-001..014, UX-006, CUI-201/202/204/205, EMPTY-001..008, V-01..V-09 et V-19..V-31 (points applicables au socle).
@@ -87,7 +87,7 @@ Le compte rendu doit contenir : statut proposé, résumé, fichiers créés, fra
 
 - **VALIDATED** : socle conforme, tokens complets, cadre et a11y vérifiés, checklist applicable verte.
 - **PARTIAL** : par exemple bandeaux incomplets — restes listés.
-- **BLOCKED** : décision OQ-02 absente du journal, ou prérequis manquant.
+- **BLOCKED** : décision OQ-02 (`DEC-T01`) introuvable ou contredite dans les journaux, ou prérequis manquant.
 
 **Vibe s'arrête ici et attend la validation humaine ; aucun prompt ultérieur ne doit être exécuté sans elle.**
 

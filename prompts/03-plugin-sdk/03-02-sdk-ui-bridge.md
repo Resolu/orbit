@@ -38,7 +38,7 @@ Sinon : s'arrêter avec **BLOCKED**.
 
 ## 5. Tâches à réaliser
 
-1. **Composant Core `UiBridge` (`IUiBridge`)** : une responsabilité (CORE-001) — appliquer le contrat `orbit.ui` pour la navigation déclarée ; il ne rend pas les vues (rôle de l'UI Host, OQ-02). Il tient le **registre des vues** : `view_id` (préfixé `<plugin-id>.<view-id>`), `label`, `icon`, `route`, `section`, `permission`, `title`, `description`, `shortcuts` — uniquement les données de navigation (CUI-1502), jamais de contenu.
+1. **Composant Core `UiBridge` (`IUiBridge`)** : une responsabilité (CORE-001) — appliquer le contrat `orbit.ui` pour la navigation déclarée ; il ne rend pas les vues (rôle de l'UI Host, framework tranché : Vue 3 + TS + Vite, `DEC-T01`). Il tient le **registre des vues** : `view_id` (préfixé `<plugin-id>.<view-id>`), `label`, `icon`, `route`, `section`, `permission`, `title`, `description`, `shortcuts` — uniquement les données de navigation (CUI-1502), jamais de contenu.
 2. **Surface SDK `ctx.ui.register_view(...)`** : disponible sur le PluginContext de 03-01 ; l'appel porte l'identité vérifiée (SDK-001) et traverse le proxy standard (03 §4 : identification → autorisation minimale → encadrement → audit). Valide :
    - **uniquement pendant l'Initialize** (CUI-1501) : toute inscription tardive est rejetée avec une erreur SDK explicite (cas d'échec obligatoire) ;
    - **route sous `/plugins/<plugin-id>/`** (CUI-313) : toute vue sur une racine native (`/dashboard`, `/plugins` racine, `/tools`, …) est rejetée ;
