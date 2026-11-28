@@ -24,6 +24,7 @@ Les fondations (`tokens/README.md`, `foundations/*`, `principles/*`) définissen
 | `components/feedback.md` | Toast, Notification, Alert, Confirmation Dialog, Error State, Loading State, Success State |
 | `components/data-display.md` | Badge, Status Indicator, Tooltip, Avatar, Progress Bar, Progress Ring, Skeleton Loader, Empty State, Timeline, Activity Feed, Log Viewer, Code Block |
 | `components/monitoring.md` | Agent Status, Task Status, Build Status, Execution Timeline, Live Activity Indicator, Connection Status, Event Stream |
+| `components/shared.md` | Shared Components (niveau 3) : Ref Display, Consumer Access List, Request Card (UI-EVOL-04, VALIDATED) |
 
 Composants de fondation réutilisés partout : Status Indicator (COLOR-STATE-001), Tooltip, Skeleton Loader, Empty State.
 

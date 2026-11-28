@@ -10,7 +10,7 @@ Notification
 ├── source                  # "core" ou plugin_id (identité vérifiée, DEC-P08)
 ├── category                # informative | interactive
 ├── level                   # info | success | warning | error   (informatives)
-├── priority                # low | normal | critical             (PROPOSED — UI-DEC-P06)
+├── priority                # low | normal | critical             (UI-DEC-P06, VALIDATED)
 ├── title, body             # texte fourni par l'émetteur — traité comme donnée (SEC-008)
 ├── actions[]               # interactives : id, label, style (primary/danger/neutral)
 ├── request_state           # interactives : pending | accepted | rejected | expired | cancelled

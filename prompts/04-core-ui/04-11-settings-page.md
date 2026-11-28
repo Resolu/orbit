@@ -51,7 +51,7 @@ Sinon : **BLOCKED** — le ConfigurationManager est une dépendance stricte.
    - Bouton **[Sauvegarder]** (Primary) + **[Annuler]** (Secondary) pour les modifications.
 
 3. **Section UI** (préférences d'interface) :
-   - **Thème** : Select (Clair/Sombre/Suivre le système) — PROPOSED (UI-OQ-01, à vérifier dans le journal des décisions).
+   - **Thème** : aucun contrôle de thème en v1 (UI-DEC-V09, TRANCHÉE) — le contrôle apparaîtra dans cette section avec le thème clair post-v1.
    - **Langue** : Select des langues disponibles (I18N-001).
    - **Densité** : Select (Compacte/Par défaut/Confortable) — mappe sur les tokens de spacing.
    - **Notifications** :

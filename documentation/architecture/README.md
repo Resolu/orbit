@@ -102,6 +102,14 @@ documentation/
 | [DEC-T14](../technology/10-technology-decisions.md) | Notifications hors session en v1 : **aucune** ; push/webhooks post-v1 (tranche TQ-07) | technology/06, technology/10 |
 | [DEC-T15](../technology/10-technology-decisions.md) | Canal d'événements v1 : **spécification minimale** (enveloppe `{seq, type, ts, payload}`, heartbeat, tampon borné, CSP) sur le WebSocket DEC-T05 ; MQTT réexaminé post-v1 (tranche TQ-08) | technology/07, technology/10 |
 | [DEC-T16](../technology/10-technology-decisions.md) | Mise à jour du desktop en v1 : **manuelle** ; auto-update et signature post-v1 (tranche TQ-10) | technology/05, technology/09, technology/10 |
+| [UI-DEC-V09](../ui/README.md) | UI v1 : **aucun contrôle de thème** (Dark Hybrid seul) ; contrôle à Paramètres > Interface post-v1 (tranche UI-OQ-01) | ui/16, ui/19 |
+| [UI-DEC-V10](../ui/README.md) | UI v1 : **pas d'écran de connexion** (jeton local, principal `user`) ; pages de gestion des clés d'API nommées (DEC-V23) dans Paramètres > Accès (tranche UI-OQ-02) | ui/14, ui/17, ui/19 |
+| [UI-DEC-V11](../ui/README.md) | Recherche : **5e groupe « Écosystème » en v1** (SEARCH-002 étendu dans le design system) ; révise UI-DEC-P08 (tranche UI-OQ-04) | ui/03, ui/19, design-system/patterns |
+| UI-DEC-P01..P10 | Décisions UX/UI du Core UI **validées d'un bloc** par le commanditaire (P08 révisée par UI-DEC-V11) | ui/README §4.2 |
+| UI-EVOL-01 | **NotificationCenter** : composant du Core (notifications/demandes d'action persistées dans `data/core/orbit.db`) — validé et reporté dans 03 | 03, ui/13, ui/19 |
+| UI-EVOL-02 | Contrat `orbit.ui` étendu : **demandes d'action** (`notify.request`) + **enregistrement de recherche** (`search.register`) — validé, reporté dans 07 §3.10 et `design-system/plugins/component-api.md` | 07, design-system, ui/19 |
+| UI-EVOL-03 | Manifeste : `ui.navigation[].permission` + `ui.notifications[].targets` (ajouts optionnels rétrocompatibles) — validé et reporté dans 05 | 05, ui/19 |
+| UI-EVOL-04/05 | Design system : **Shared Components** au catalogue (`components/shared.md`) et **séquences `g`+touche figées** (KEYB-002) — validés et reportés | design-system, ui/16, ui/18 |
 | DEC-P01 | Framework web : **FastAPI** (ASGI, sur Starlette/Uvicorn) | 10 |
 | DEC-P02 | Modèle d'exécution interne : **asyncio** (une boucle d'événements pour le Core), handlers de plugins sync ou async, sync exécuté via executor avec timeout | 09 |
 | DEC-P03 | Format de manifeste : **YAML** (`orbit.plugin.yaml`) validé par JSON Schema | 05 |
@@ -135,7 +143,7 @@ Aucune décision en attente de validation : les recommandations `DEC-P01` à `DE
 
 ### 4.3 Questions OPEN (synthèse — détail dans 19)
 
-Aucune question OQ d'architecture n'est ouverte : OQ-02 et OQ-01, OQ-03 à OQ-15 sont tranchées (DEC-T01, DEC-V20 à DEC-V32) ; OQ-12 est **différée** à une conception technique dédiée. Les questions technologiques TQ-01 à TQ-10 sont également tranchées (DEC-T06 et DEC-T08 à DEC-T16, journal [`../technology/11-open-questions.md`](../technology/11-open-questions.md)). Les détails et les points mineurs restent dans [`19-open-questions.md`](19-open-questions.md).
+Aucune question OQ d'architecture n'est ouverte : OQ-02 et OQ-01, OQ-03 à OQ-15 sont tranchées (DEC-T01, DEC-V20 à DEC-V32) ; OQ-12 est **différée** à une conception technique dédiée. Les questions technologiques TQ-01 à TQ-10 sont également tranchées (DEC-T06 et DEC-T08 à DEC-T16, journal [`../technology/11-open-questions.md`](../technology/11-open-questions.md)), ainsi que les questions UI (UI-DEC-V09 à V11, UI-DEC-P01..P10, UI-EVOL-01..05 — journal [`../ui/README.md`](../ui/README.md) §4). Les détails et les points mineurs restent dans [`19-open-questions.md`](19-open-questions.md).
 
 ## 5. Règles d'or transverses
 

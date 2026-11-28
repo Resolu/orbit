@@ -9,11 +9,12 @@ L'implémentation concrète dépend du framework d'exécution ; le contrat, lui,
 ```
 orbit.ui
 ├── tokens        // lecture des tokens sémantiques (valeurs résolues du thème courant)
-├── components    // catalogue Core Components (niveau 2)
+├── components    // catalogue Core Components (niveau 2) + Shared Components (niveau 3)
 ├── icons         // rendu d'icônes Lucide + registre déclaré du plugin
-├── notify        // toasts et notifications (files d'attente gérées par l'hôte)
+├── notify        // toasts, notifications et demandes d'action (files gérées par l'hôte)
 ├── dialogs       // confirmations, formulaires modaux, command palette
 ├── navigation    // enregistrement de vues, liens internes, état de navigation
+├── search        // enregistrement d'éléments recherchables dans la palette (CUI-310)
 ├── status        // rendu d'états fonctionnels (Status Indicator, états canoniques)
 └── theme         // écoute des changements de thème/densité (lecture seule)
 ```
@@ -35,6 +36,7 @@ orbit.ui
 
 ### notify
 - `notify.toast({ level: 'success'|'error'|'info'|'warning', message, duration? })` et `notify.push({ title, body, source: pluginId })`.
+- `notify.request({ title, body, actions[], priority: 'low'|'normal'|'critical', expires_at?, context? }) → request_id` — **demandes d'action** (UI-EVOL-02, VALIDATED) : persistées par le NotificationCenter du Core, réponse utilisateur relayée au plugin émetteur via l'EventBus (CUI-1308) ; la modale critique (`critical`, UI-DEC-P05) est rendue par le Core, jamais par le plugin (PLUGIN-ISO-005).
 - L'hôte gère la file, le quota et le centre de notifications ; le plugin ne crée jamais sa propre couche de toast (voir components/feedback.md et patterns/asynchronous-operations.md).
 
 ### dialogs
@@ -47,6 +49,9 @@ orbit.ui
 
 ### status
 - `status.render(state, options)` avec les neuf états canoniques de `tokens/README.md` §2.10. Aucun état custom (COLOR-STATE-003).
+
+### search
+- `search.register({ id, label, icon, target, keywords? })` — **enregistrement de recherche** (UI-EVOL-02, VALIDATED ; CUI-310) : ajoute l'élément au groupe « Écosystème » de la palette (SEARCH-002, cinq groupes). Résolu par le Core, filtré par permissions (CUI-309) ; `target` doit référencer une page déclarée du manifeste (`ui.navigation`), jamais une URL externe arbitraire (UI-DEC-V07). Le désenregistrement suit le cycle de vie du plugin (UI-DEC-V05).
 
 ## 3. Exemple d'intégration type
 

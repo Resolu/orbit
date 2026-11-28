@@ -33,7 +33,7 @@ Une vue de plugin est décrite par :
 | `icon` | Icône Lucide (ICON-001) | Déclarée au manifeste, sans collision de sens (V-37, ICON-008) |
 | `route` | Chemin interne | **Toujours sous `/plugins/<plugin-id>/…`** (CUI-313) |
 | `section` | Regroupement : `default` (section PLUGINS) ou nom de section secondaire (≥ 3 vues, PLUGIN-NAV-002) | Décidé par le Core UI selon le seuil |
-| `permission` (PROPOSED, UI-EVOL-03) | Permission requise pour l'affichage | Vérifiée par le Core à chaque navigation (CUI-317) |
+| `permission` (UI-EVOL-03, VALIDATED) | Permission requise pour l'affichage | Vérifiée par le Core à chaque navigation (CUI-317) |
 | `title`, `description` | Titre de vue et description (breadcrumb, recherche) | TEXT, jamais de HTML |
 | `shortcuts` | Raccourcis proposés (V-36) | Validés contre la liste canonique KEYB-001 — un plugin ne peut pas réattribuer un raccourci |
 

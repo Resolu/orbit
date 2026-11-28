@@ -4,7 +4,7 @@ Chaque composant a une responsabilité unique, une interface interne nommée (`I
 
 ## 1. Cartographie des responsabilités
 
-Le mandat liste 14 responsabilités. Toutes sont couvertes ; trois compléments sont proposés (marqués +) car ils sont nécessaires au mandat mais absents de la liste :
+Le mandat liste 14 responsabilités. Toutes sont couvertes ; quatre compléments sont proposés (marqués +) car ils sont nécessaires au mandat mais absents de la liste (les trois premiers ont été validés ; NotificationCenter l'est via UI-EVOL-01, commanditaire 2026-11-28) :
 
 ```text
 PluginManager ──── facade d'administration
@@ -44,10 +44,11 @@ UiBridge + application du contrat orbit.ui
 | LoggingSystem | `ILoggingSystem` | Configuration centralisée des logs, logs structurés par plugin, corrélation | Être un journal d'audit (rôle distinct, 12§7) |
 | HealthMonitor | `IHealthMonitor` | Health checks, heartbeat, compteurs d'échec, redémarrage/désactivation automatiques | Réparer un plugin |
 | **+ UiBridge** | `IUiBridge` | Appliquer le contrat `orbit.ui` du design system : navigation déclarée, tokens, notifications, dialogs (PLUGIN-API-*) | Rendre les vues (c'est le rôle de l'UI Host, OQ-02) |
+| **+ NotificationCenter** | `INotificationCenter` | Réception des notifications et demandes d'action des plugins (proxy SDK `orbit.ui.notify`, identité vérifiée), persistance dans `data/core/orbit.db` (DEC-P09), diffusion vers l'UI (événements `core.notification.created`, `core.notification.request.resolved`), application des politiques d'affichage/expiration | Répondre lui-même aux demandes (relais au plugin émetteur via EventBus, CUI-1308) ; porter du métier |
 | **+ RuntimeManager** | `IRuntimeManager` | Gérer les processus satellites : spawn, supervision des Host Agents, proxy IPC, arrêt | Résoudre des dépendances (08§5) |
 | **+ AuditLog** | `IAuditLog` | Journal append-only des accès aux capacités et des refus | Filtrer/modifier l'historique |
 
-Justification des ajouts : sans UiBridge, la règle VALIDATED du design system (manifeste déclarant routes/navigation, V-36) n'a pas de réceptacle Core ; sans RuntimeManager, les plugins subprocess (DEC-V03) n'ont pas de propriétaire ; sans AuditLog, l'exigence de journalisation des accès et refus (mandat §10) n'a pas d'emplacement dédié et polluerait LoggingSystem.
+Justification des ajouts : sans UiBridge, la règle VALIDATED du design system (manifeste déclarant routes/navigation, V-36) n'a pas de réceptacle Core ; sans RuntimeManager, les plugins subprocess (DEC-V03) n'ont pas de propriétaire ; sans AuditLog, l'exigence de journalisation des accès et refus (mandat §10) n'a pas d'emplacement dédié et polluerait LoggingSystem ; sans NotificationCenter, les exigences du mandat UI §7.5 (persistance des notifications et demandes d'action, unicité de réponse, survie aux redémarrages — UI-EVOL-01, UI-DEC-P07) n'ont pas de réceptacle Core.
 
 Aucun **Dependency Manager** dédié, conformément à la contrainte : la résolution des dépendances est une étape du pipeline d'installation (08§5) et un comportement du RuntimeManager au spawn (09§4).
 
@@ -146,6 +147,14 @@ class IHealthMonitor:
     def register_target(self, plugin_id: str, policy: HealthPolicy) -> None: ...
     def status(self, plugin_id: str) -> HealthStatus: ...
     def history(self, plugin_id: str) -> list[HealthEvent]: ...
+
+class INotificationCenter:                    # UI-EVOL-01 (VALIDATED) : notifications & demandes d'action
+    def notify(self, source: PrincipalId, notification: Notification) -> NotificationId: ...
+    def request(self, source: PrincipalId, req: ActionRequest) -> RequestId: ...
+    def resolve(self, request_id: RequestId, decision: Decision,
+                *, by: PrincipalId) -> None: ...   # relais au plugin émetteur via EventBus (CUI-1308)
+    def list(self, *, for_ui: PrincipalId, filters: NotificationFilters) -> list[Notification]: ...
+    def mark_read(self, ids: list[NotificationId], *, by: PrincipalId) -> None: ...
 ```
 
 ## 4. Politiques transverses des proxys SDK

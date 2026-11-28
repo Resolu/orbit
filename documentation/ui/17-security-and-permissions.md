@@ -27,8 +27,8 @@ Principe fondateur : **l'interface n'est jamais une frontière de sécurité** (
 
 ## 3. Sessions et authentification
 
-- V1 (OQ-05/OQ-10 recommandations) : Jeton local loopback émis par le Core, clés API nommées pour les consommateurs externes. L'UI utilise le jeton local : **pas d'écran de connexion en v1** (UI-OQ-02).
-- Si l'auth évolue (OQ-05 option c) : l'écran de connexion, la gestion de session (expiration, révocation) et le menu utilisateur deviennent des pages natives à documenter — dépendance ouverte, voir 19.
+- V1 (VALIDATED — DEC-V23, UI-DEC-V10) : jeton local loopback émis par le Core, clés API nommées pour les consommateurs externes, sessions par accès (DEC-T08). L'UI utilise le jeton local : **pas d'écran de connexion en v1** ; gestion des clés d'API dans Paramètres > Accès.
+- Si l'auth évolue (OAuth2/OIDC, post-v1 — DEC-V23) : l'écran de connexion, la gestion de session (expiration, révocation) et le menu utilisateur deviennent des pages natives à documenter — voir 19.
 - **CUI-1704 (MUST)** — Toute action sensible déclenchée depuis l'UI est attribuable (horodatage + principal) dans l'audit ; l'UI affiche ce contexte dans les détails (08 §3).
 
 ## 4. Confirmations pour les actions sensibles

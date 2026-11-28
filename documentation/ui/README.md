@@ -77,8 +77,13 @@ documentation/ui/
 | UI-DEC-V06 | Notifications : centre permanent + toasts + modales pour les demandes d'action ; niveaux Pending/Accepted/Rejected/Expired/Cancelled ; réponses relayées au plugin émetteur, jamais exécutées par le Core | Mandat §7 |
 | UI-DEC-V07 | Une notification ne peut rediriger que vers une page interne validée (plugin actif, page existante, permission OK) ; jamais une URL externe arbitraire | Mandat §7.6 |
 | UI-DEC-V08 | Toute l'interface applique le design system existant (tokens, composants, patterns, WCAG 2.2 AA) ; pas de nouvelle identité visuelle | Mandat §4.3, §9 |
+| UI-DEC-V09 | Thème : **aucun contrôle de thème en v1** (Dark Hybrid uniquement) ; le contrôle apparaîtra dans Paramètres > Interface avec le thème clair post-v1 (tranche UI-OQ-01) | 19 (UI-OQ-01), 16 §4 |
+| UI-DEC-V10 | Comptes/sessions : **pas d'écran de connexion ni de menu utilisateur en v1** (jeton local, principal `user`) ; pages de gestion des clés d'API nommées (DEC-V23) dans Paramètres > Accès (tranche UI-OQ-02) | 19 (UI-OQ-02), 14, 17 |
+| UI-DEC-V11 | Recherche globale : **cinquième groupe « Écosystème » en v1** (extension SEARCH-002 validée et reportée au design system) — révise UI-DEC-P08 ; plugins/outils/capacités/notifications non lues → « Écosystème » (tranche UI-OQ-04) | 19 (UI-OQ-04), 03 §3, design-system/patterns |
 
-### 4.2 Décisions PROPOSED (recommandations à valider)
+### 4.2 Décisions UI-DEC-P (VALIDATED — commanditaire, 2026-11-28)
+
+Les dix recommandations ci-dessous ont été **validées d'un bloc par le commanditaire le 2026-11-28** (alternatives principales écartées). Le détail des alternatives écartées reste consultable dans les documents cités.
 
 | ID | Décision | Alternative principale | Document |
 |---|---|---|---|
@@ -89,19 +94,13 @@ documentation/ui/
 | UI-DEC-P05 | Les demandes d'action critiques (priorité `critical`) sont rendues par modale dédiée + entrée persistante ; elles ne peuvent pas être désactivées silencieusement — la parade est un bandeau inline persistant sur les pages concernées | Toast seul, badge seul | 13 |
 | UI-DEC-P06 | Priorités de notification : `low / normal / critical` (3 niveaux), mappées sur les durées et canaux des toasts (TOAST-002) | 4 niveaux, urgence configurable par plugin | 13 |
 | UI-DEC-P07 | Persistance des notifications et demandes d'action dans la base interne du Core (`data/core/orbit.db`), avec un composant `NotificationCenter` proposé en évolution d'architecture (UI-EVOL-01) | Fichier JSON, registre dédié | 13, 19 |
-| UI-DEC-P08 | La recherche globale réutilise les quatre groupes de SEARCH-002 sans modification du design system : pages natives et pages plugins → « Vues » ; plugins, outils, capacités, notifications non lues → « Objets » | Cinquième groupe « Écosystème » (extension SEARCH-002) | 03, 19 |
+| UI-DEC-P08 | **Révisée par UI-DEC-V11** : la recherche globale obtient un cinquième groupe « Écosystème » (extension SEARCH-002) — plugins, outils, capacités, notifications non lues → « Écosystème » (au lieu de « Objets ») | Mapping dans les quatre groupes existants | 03, 19 |
 | UI-DEC-P09 | Aucune page native ne s'ouvre dans une fenêtre secondaire en v1 ; tout le contenu natif vit dans la zone de contenu du cadre global (LAYOUT-010, LAYOUT-016) | Logs dans une fenêtre détachée | 02 |
 | UI-DEC-P10 | Le filtrage des pages plugins par permission utilise un champ `ui.navigation[].permission` proposé en extension du manifeste v1 (UI-EVOL-03) | Côté SDK uniquement | 15, 19 |
 
 ### 4.3 Questions OPEN (synthèse — détail dans [19](19-open-questions.md))
 
-| ID | Question | Impact |
-|---|---|---|
-| UI-OQ-01 | Sélecteur de thème : le design system ne livre pas de thème clair en v1 (README §7) — proposer un contrôle densité + thème reporté | Header, Paramètres |
-| UI-OQ-02 | Gestion des comptes/sessions : dépend d'OQ-05 (auth API) — pas d'écran de connexion ni de menu utilisateur en v1 | Header, sécurité |
-| UI-OQ-03 | UX en dessous de 1024 px (tablette/smartphone) : le design system est desktop-only ; proposer l'invite d'agrandissement v1, mobile reporté | 18 |
-| UI-OQ-04 | Comportement de recherche à définir si une extension SEARCH-002 (groupe « Écosystème ») est validée | 03 |
-| UI-OQ-05 | Granularité du temps réel UI (WebSocket unique vs canaux par vue) | 02, 11 |
+Aucune question UI-OQ n'est ouverte : UI-OQ-05 tranchée par DEC-T05, UI-OQ-03 par DEC-T12, UI-OQ-01/02/04 par UI-DEC-V09/V10/V11, le tout le 2026-11-28. Les évolutions UI-EVOL-01..05 sont **validées** et reportées dans leurs documents sources (voir [19 §3](19-open-questions.md)).
 
 ## 5. Règles d'or du Core UI (résumé)
 

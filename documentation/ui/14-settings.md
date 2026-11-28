@@ -32,7 +32,7 @@ Page `/settings` : configuration générale d'Orbit Core (`config/orbit.toml`, a
 | **Notifications** | Voir 13 §6 : par plugin, toasts par niveau, priorité minimale, son, demandes d'action | 13 |
 | **Logs** | Niveau global et par plugin, rétention/rotation, rétention de l'audit (PERM-007) | 12 |
 | **Monitoring** | Intervalle de relevé, seuils d'alerte, politique d'alerte (toast/notification) | 11 |
-| **Interface** | Densité (compact/default/comfortable, LAYOUT-014), état sidebar par défaut, polling par défaut des dashboards (DASH-005), (thème : UI-OQ-01) | 02 |
+| **Interface** | Densité (compact/default/comfortable, LAYOUT-014), état sidebar par défaut, polling par défaut des dashboards (DASH-005) — pas de contrôle de thème en v1 (UI-DEC-V09) | 02 |
 | **Stockage** | Emplacements (`data/`, `cache/`), taille utilisée par plugin (lien détail plugin), politique de purge des `tmp/` (STOR-004), sauvegarde globale (15 §4) | 05 |
 
 - **CUI-1401 (MUST)** — Chaque catégorie est un formulaire **généré du schéma de configuration** (arch. 15 §2.2) : même générateur que la configuration des plugins. Validation inline (FORM-003), valeurs invalides bloquent la sauvegarde ; sauvegarde = validation + écriture + notification si changement à chaud (CFG-002 : config invalide à chaud → ancienne config conservée + toast erreur).

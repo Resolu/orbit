@@ -32,7 +32,7 @@ Le cadre de l'application est celui du design system : **LAYOUT-010 (MUST)** —
 
 - **CUI-201 (MUST)** — Le header ne contient jamais d'action destructive et jamais plus de 7 contrôles (UX-013).
 - **CUI-202 (MUST)** — L'indicateur d'état du système est toujours visible, même en chargement initial (AGENT-002) : état `unknown` + libellé tant que le premier relevé n'est pas reçu.
-- **CUI-203 (PROPOSED)** — Aucun sélecteur de thème ni de compte utilisateur dans le header en v1 (thème clair non livré : design system README §7 ; comptes : OQ-05/UI-OQ-02). Un contrôle de **densité** (compact/default/comfortable, LAYOUT-014) est proposé dans Paramètres > Interface.
+- **CUI-203 (VALIDATED — UI-DEC-V09/V10)** — Aucun sélecteur de thème ni de compte utilisateur dans le header en v1 (thème : aucun contrôle en v1, UI-DEC-V09 ; comptes : pas d'écran de connexion en v1, UI-DEC-V10). Un contrôle de **densité** (compact/default/comfortable, LAYOUT-014) est proposé dans Paramètres > Interface.
 
 ### 2.1 Bandeaux transverses
 

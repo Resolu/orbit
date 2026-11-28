@@ -101,5 +101,5 @@ Le compte rendu doit contenir : statut proposé, résumé, liste des composants 
 - Ne pas implémenter « au feeling » : chaque composant a un fichier de spécification à 11 sections ; un écart entre implémentation et spécification est un défaut même si le résultat paraît bon.
 - La matrice d'états (COMP-USE-004) est la source la plus fréquente de rejet : vérifier ligne par ligne pour chaque composant livré.
 - Le Log Viewer et l'Event Stream sont les composants les plus coûteux (virtualisation, throttle, pause) : ne pas les simplifier au point de violer LOG-005/STREAM-002/STREAM-004, mais ne pas sur-dimensionner au-delà des besoins documentés.
-- Les Shared Components (Ref Display, Consumer Access List, Request Card — CUI-1602, UI-EVOL-04) sont PROPOSED : ne pas les implémenter ici sans décision du journal ; les pages concernées arrivent en phases 05+.
+- Les Shared Components (Ref Display, Consumer Access List, Request Card — CUI-1602, UI-EVOL-04 VALIDATED, `components/shared.md`) sont au catalogue : ne pas les implémenter dans cette phase — les pages concernées arrivent en phases 05+.
 - Le catalogue de navigation (Sidebar, Tabs, Breadcrumbs, Menu) est spécifié dans `components/navigation.md` : sa réalisation appartient à 04-03 — éviter de doubler le travail.

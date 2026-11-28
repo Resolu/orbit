@@ -91,7 +91,11 @@ ui:
       icon: git-pull-request     # Icône Lucide (ICON-001)
       section: integrations
       route: /plugins/github-connector/pulls
+      permission: plugin.github-connector.view   # requise pour l'affichage (CUI-318, UI-EVOL-03)
   # ≤ 3 vues : pas de section de navigation dédiée (PLUGIN-NAV-002)
+  notifications:
+    - id: github-connector.review-requested
+      targets: ["/plugins/github-connector/pulls"]   # cibles déclarées uniquement (CUI-1317, UI-EVOL-03)
 
 # ===== Configuration =====
 config:
@@ -127,6 +131,8 @@ recommends:
 | `permissions.recommended` | non | liste de `CapabilityRef` | Suggestions à l'installation ; jamais contraignantes (DEC-V11) |
 | `capabilities[]` | non | voir §4 | Enregistrement dans les registres à l'activation |
 | `ui` | non | routes + navigation | Contrôle par l'UiBridge ; conforme PLUGIN-NAV-001, V-36 |
+| `ui.navigation[].permission` | non | référence de permission | Vue masquée si non satisfaite (CUI-318, UI-DEC-P10 / UI-EVOL-03) ; ajout optionnel rétrocompatible (18 §2) |
+| `ui.notifications[].targets` | non | liste de routes internes validées | Seules cibles utilisables par les notifications du plugin (CUI-1317, UI-EVOL-03) ; le Core refuse une cible non déclarée |
 | `config.schema` | non | chemin de JSON Schema | Validation de la configuration du plugin (15) |
 | `config.defaults` | non | objet | Valeurs par défaut |
 | `recommends.tools` | non | liste de `CapabilityRef` | Affiché à l'activation ; l'utilisateur active ensuite (14§4) |

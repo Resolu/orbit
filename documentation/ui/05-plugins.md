@@ -22,7 +22,7 @@ Les états de l'architecture (06 §1) sont mappés sur les 9 états canoniques d
 | `Degraded` | `running` + Alert warning inline | Degraded — cause | Cercle pulsant + triangle |
 | `UninstalledData` | `offline` | Uninstalled — data kept | Cercle avec slash |
 
-- **CUI-501 (PROPOSED — UI-DEC-P03)** — Mapping ci-dessus. Point ouvert : `Degraded` n'existe pas dans les 9 états canoniques ; le rendu `running` + alerte warning respecte COLOR-STATE-003 tout en restant lisible. L'état d'un objet dont la santé n'est pas encore connue est `unknown` (AGENT-002).
+- **CUI-501 (VALIDATED — UI-DEC-P03)** — Mapping ci-dessus. `Degraded` n'existe pas dans les 9 états canoniques ; le rendu `running` + alerte warning respecte COLOR-STATE-003 tout en restant lisible. L'état d'un objet dont la santé n'est pas encore connue est `unknown` (AGENT-002).
 - **CUI-502 (MUST)** — Une transition en cours est toujours visible : badge d'état + progression persistante dans la zone (ASYNC-005) ; une seule transition à la fois par plugin (LC-001) → les actions concurrentes sont désactivées avec tooltip « Transition in progress ».
 
 ## 2. Wireframe — liste des plugins

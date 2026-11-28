@@ -108,7 +108,7 @@ Le compte rendu doit contenir : statut proposé, résumé, fichiers créés/modi
   le compte rendu (fichiers créés / modifiés / supprimés).
 
 - CUI-1501 interdit l'inscription tardive : s'assurer que le LifecycleManager fournit la borne exacte (fin d'Initialize) et que l'échec hors borne est un rejet explicite, pas un warning.
-- Le champ `permission` (UI-EVOL-03, PROPOSED) ne doit être ni ignoré ni appliqué : le transporter tel quel et le signaler dans le compte rendu.
+- Le champ `permission` (UI-EVOL-03, VALIDATED) doit être ni ignoré ni appliqué à cette phase : le transporter tel quel et le signaler dans le compte rendu (son évaluation arrive en phase 05).
 - La collision de sens d'icônes (ICON-008) est subjective : implémenter au minimum le refus des icônes non déclarées au manifeste et la détection des doublons exacts ; signaler les limites dans le compte rendu.
 - Ne pas pré-implémenter le seuil PLUGIN-NAV-002 côté Core : la répartition direct/sous-section est une décision d'affichage de l'UI Host (04-07) ; le registre stocke la section déclarée.
 - L'événement de navigation publié ici est un contrat consommé par 04-03 (index de recherche) et 04-07 : figer son schéma dès maintenant pour éviter une rupture en phase 04.

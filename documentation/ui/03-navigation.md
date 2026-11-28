@@ -28,7 +28,7 @@ ORBIT (header de sidebar : logo + version du Core)
 └── Paramètres                  ← bas de sidebar
 ```
 
-- **CUI-301 (PROPOSED — UI-DEC-P01)** — La structure ci-dessus est la navigation de référence : 5 sections Core fixes, toujours présentes même sans plugin (CUI-001), puis les sections de plugins, puis Paramètres.
+- **CUI-301 (VALIDATED — UI-DEC-P01)** — La structure ci-dessus est la navigation de référence : 5 sections Core fixes, toujours présentes même sans plugin (CUI-001), puis les sections de plugins, puis Paramètres.
 - **CUI-302 (MUST)** — L'ordre des sections Core est fixe et ne dépend jamais des plugins installés. Les sections de plugins sont triées alphabétiquement par nom affiché du plugin.
 - **CUI-303 (MUST)** — Chaque section Core est un groupe collapsible (SIDEBAR-003) ; l'état replié est mémorisé par utilisateur (LAYOUT-014).
 - **CUI-304 (MUST)** — Les badges de compteur de la sidebar : « Permissions » affiche le nombre de demandes d'accès en attente ; les entrées de plugin affichent le nombre de demandes d'action en attente émises par ce plugin (SIDEBAR-004). Aucun autre compteur (pas de bruit visuel).
@@ -49,23 +49,24 @@ Point d'entrée unique : `Cmd/Ctrl+K`, bouton du header, item « Search » des m
 
 ### 3.1 Index de recherche du Core UI
 
-- **CUI-307 (PROPOSED — UI-DEC-P08)** — Les éléments recherchables natifs se répartissent dans les **quatre groupes existants** de SEARCH-002, sans modifier le design system :
+- **CUI-307 (VALIDATED — UI-DEC-P08, révisée par UI-DEC-V11)** — Les éléments recherchables se répartissent dans les **cinq groupes de SEARCH-002** (extension « Écosystème » validée en v1) :
 
 | Groupe SEARCH-002 | Éléments Core UI indexés |
 |---|---|
 | Vues (navigation) | Pages natives (Dashboard, Plugins, Outils, …) + **pages des plugins enregistrées** (via `orbit.ui.navigation`) |
 | Actions | Commandes globales : « Install plugin », « Activate/deactivate plugin », « Grant permission », « Mark all notifications read », « Export logs » |
-| Objets | Plugins installés (état en sous-ligne), Outils du catalogue, Capacités, **notifications non lues** |
+| Objets | Plugins installés (état en sous-ligne) et autres objets techniques natifs |
+| Écosystème | Outils du catalogue, Capacités, **notifications non lues** + objets métier des plugins (CUI-310) |
 | Paramètres | Catégories et réglages de Paramètres (14) |
 
 - **CUI-308 (MUST)** — L'index de recherche est reconstruit à chaque changement de l'écosystème : activation/désactivation d'un plugin → ses pages entrent/sortent de l'index « Vues » (UI-DEC-V05) ; révocation d'une permission → l'objet reste trouvé mais l'action associée est désactivée.
 - **CUI-309 (MUST)** — La recherche **ne contourne jamais les permissions** : un item est indexé seulement si l'utilisateur peut afficher sa cible ; une action est proposée seulement si l'utilisateur a le droit de l'exécuter. Les vérifications sont refaites par le Core au moment de la navigation/de l'exécution (17 §2) — l'index est un filtre d'affichage, pas une frontière.
-- **CUI-310 (PROPOSED)** — Extensibilité : un plugin peut enregistrer ses propres éléments recherchables (pages déjà couvertes par la navigation ; objets métier optionnels) via une extension du contrat `orbit.ui` (`ui.search.register({ id, label, icon, target, keywords })`) — évolution d'architecture UI-EVOL-02, à valider (19).
+- **CUI-310 (VALIDATED — UI-EVOL-02)** — Extensibilité : un plugin peut enregistrer ses propres éléments recherchables (pages déjà couvertes par la navigation ; objets métier optionnels) via une extension du contrat `orbit.ui` (`ui.search.register({ id, label, icon, target, keywords })`) — validée (19), documentée dans `design-system/plugins/component-api.md` §2.
 - **CUI-311 (MUST)** — Aucun résultat : état empty standard sans bouton d'action (SEARCH-002). Résultat de plugin désactivé : affiché en état disabled avec tooltip « Plugin disabled — activate it to open this page » et action « Activer le plugin » si autorisé.
 
 ## 4. Routage interne
 
-- **CUI-312 (PROPOSED — UI-DEC-P02)** — Convention de routes (l'espace de noms des plugins est celui du manifeste, arch. 05 §2) :
+- **CUI-312 (VALIDATED — UI-DEC-P02)** — Convention de routes (l'espace de noms des plugins est celui du manifeste, arch. 05 §2) :
 
 | Route native | Page |
 |---|---|
@@ -99,7 +100,7 @@ Plugins / github-connector / Permissions
 ## 6. Entrées de navigation et permissions
 
 - **CUI-317 (MUST)** — Une entrée de navigation dont l'accès nécessite une permission non satisfaite est **masquée** de la sidebar et de la recherche (UI-DEC-P04) ; la page directe par URL renvoie l'écran « Not authorized » (17 §2). Le Core revalide à chaque navigation, l'affichage n'est qu'un reflet.
-- **CUI-318 (PROPOSED)** — Le champ de permission d'une vue plugin est déclaré dans le manifeste (`ui.navigation[].permission`, extension proposée du format v1 — UI-EVOL-03) ; en l'absence du champ, la vue est visible dès que le plugin est actif.
+- **CUI-318 (VALIDATED)** — Le champ de permission d'une vue plugin est déclaré dans le manifeste (`ui.navigation[].permission`, extension optionnelle rétrocompatible du format v1 — UI-EVOL-03, VALIDATED) ; en l'absence du champ, la vue est visible dès que le plugin est actif.
 
 ## 7. Registre des règles
 

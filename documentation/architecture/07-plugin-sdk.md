@@ -149,7 +149,12 @@ class PermissionAccess:
 
 ### 3.10 UI (contrat design system)
 
-Le sous-contexte `ctx.ui` est aligné sur `documentation/design-system/plugins/component-api.md` : `tokens`, `components`, `icons`, `notify`, `dialogs`, `navigation`, `status`, `theme`. Le SDK expose le même contrat ; l'implémentation concrète dépend de l'UI Host (OQ-02). Règles applicables : PLUGIN-API-001 à 006, PLUGIN-NAV-001/002, PLUGIN-ISO-001 à 008.
+Le sous-contexte `ctx.ui` est aligné sur `documentation/design-system/plugins/component-api.md` : `tokens`, `components`, `icons`, `notify`, `dialogs`, `navigation`, `search`, `status`, `theme`. Le SDK expose le même contrat ; l'implémentation concrète est celle de l'UI Host (DEC-T10 : descriptif déclaratif rendu par le Host). Extensions validées (UI-EVOL-02, commanditaire 2026-11-28) :
+
+- `ctx.ui.notify.request({ title, body, actions[], priority, expires_at?, context? }) → request_id` — **demandes d'action** persistées par le NotificationCenter (arch. 03, UI-EVOL-01), réponse utilisateur relayée au plugin émetteur via l'EventBus (CUI-1308) ; la modale critique est rendue par le Core, jamais par le plugin (PLUGIN-ISO-005) ;
+- `ctx.ui.search.register({ id, label, icon, target, keywords? })` — **enregistrement de recherche** (CUI-310), résolu par le Core, filtré par permissions (CUI-309) ; cibles limitées aux pages déclarées du manifeste.
+
+Le contrat détaillé est documenté dans `component-api.md` §2 (`notify`, `search`). Règles applicables : PLUGIN-API-001 à 006, PLUGIN-NAV-001/002, PLUGIN-ISO-001 à 008.
 
 ## 4. Cycle de vie côté plugin
 

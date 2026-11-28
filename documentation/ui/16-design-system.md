@@ -24,7 +24,7 @@ Ce document ne **redéfinit** aucun composant : le catalogue du design system (`
 
 ## 2. Composants partagés additionnels (à documenter au format COMP-USE-003)
 
-Trois compositions récurrentes du Core UI ne sont pas encore des composants du catalogue ; elles sont proposées comme **Shared Components** (niveau 3 de l'architecture du design system, `plugins/integration.md` §2), documentées et revues avant implémentation :
+Trois compositions récurrentes du Core UI ne sont pas encore des composants du catalogue ; elles sont promues comme **Shared Components** (niveau 3 de l'architecture du design system, `plugins/integration.md` §2) — validées (UI-EVOL-04, commanditaire 2026-11-28), à documenter au format COMP-USE-003 avant implémentation :
 
 | Composant proposé | Objectif | Base |
 |---|---|---|
@@ -32,7 +32,7 @@ Trois compositions récurrentes du Core UI ne sont pas encore des composants du 
 | **Consumer Access List** | Tableau « consommateur × état d'autorisation × action » réutilisé par Outils (06 §3), Capacités (07 §3) et Permissions (08) | TABLE-*, CUI-104 |
 | **Request Card** | Carte de demande d'action interactive (13 §4) : source, corps texte, Code Block, compte à rebours, actions | NOTIF-*, CONFIRM-*, STREAM-* |
 
-- **CUI-1602 (PROPOSED)** — Ces trois compositions sont documentées (11 sections) et promues en catalogue avant l'implémentation des pages concernées, pour éviter trois implémentations divergentes.
+- **CUI-1602 (VALIDATED — UI-EVOL-04)** — Ces trois compositions sont documentées (11 sections) et promues en catalogue avant l'implémentation des pages concernées, pour éviter trois implémentations divergentes.
 - **CUI-1603 (MUST)** — Aucun composant « page » (Plugin Detail, Grant Editor…) n'est ajouté au catalogue : ce sont des vues, composées de composants.
 
 ## 3. Contrat d'usage par les plugins (résumé opérationnel)
@@ -52,7 +52,7 @@ Détaillé dans `design-system/plugins/` ; rappel des points que le Core UI fait
 
 ## 4. Thème, densité, i18n
 
-- Thème : Dark Hybrid par défaut (TOKEN-004) ; thème clair non livré en v1 — le sélecteur est reporté (UI-OQ-01).
+- Thème : Dark Hybrid par défaut (TOKEN-004) ; thème clair non livré en v1 — aucun contrôle de thème en v1, contrôle reporté à Paramètres > Interface post-v1 (UI-DEC-V09).
 - Densité : trois valeurs tokenisées (SPACE-006), préférence persistée par vue (LAYOUT-014), contrôle dans Paramètres > Interface (CUI-203).
 - Langue de référence de l'interface : **anglais**, chaînes externalisées (I18N-001) ; la documentation reste en français. Les dates/heures suivent TIME-001..004.
 
