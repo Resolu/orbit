@@ -201,7 +201,7 @@ Convention de lecture des prérequis : au-delà des prompts VALIDATED, certains 
 
 | Prompt | Titre | Objectif | Prérequis |
 |---|---|---|---|
-| 04-01 | UI Host et design tokens | Scaffolding de l'UI Host (framework décidé en 00-02), implémentation des tokens, cadre global LAYOUT-010, base a11y | 03-02 · décision OQ-02 (framework frontend) |
+| 04-01 | UI Host et design tokens | Scaffolding de l'UI Host (Vue 3 + TypeScript + Vite, `DEC-T01`), implémentation des tokens, cadre global LAYOUT-010, base a11y | 03-02 · décision OQ-02 (framework frontend — tranchée, `DEC-T01`) |
 | 04-02 | Bibliothèque de composants | Implémentation du catalogue du design system utilisé par le Core UI (buttons, forms, feedback, tables, status, panels) | 04-01 |
 | 04-03 | Navigation et recherche globale | Sidebar (5 sections Core + PLUGINS), routage interne, command palette, breadcrumbs (03) | 04-02 |
 | 04-04 | API d'administration du Core | Endpoints `/api/core/*` (plugins, états, actions) + WebSocket d'événements `/api/core/events` (UI-OQ-05) | 04-01 |
@@ -209,8 +209,11 @@ Convention de lecture des prérequis : au-delà des prompts VALIDATED, certains 
 | 04-06 | Pages Plugins | Liste + détail plugin, transitions, installation, états d'erreur (05) | 04-05 |
 | 04-07 | Intégration des vues de plugins | Rendu des pages plugins, entrées de navigation dynamiques, retrait à la désactivation, écrans de remplacement (15) | 04-06 · décision mécanisme de rendu des pages plugins (bloquante) |
 | 04-08 | Vertical slice — validation de bout en bout | Scénario complet de §6, testé manuellement et par tests E2E | 04-07 |
+| 04-09 | Page Capacités | Page `/capabilities` : inventaire des capacités, distinction découverte/autorisation, filtres, détail par capacité (07, CUI-701..706) | 04-03, 05-04 |
+| 04-10 | Page Logs | Page `/logs` : journal centralisé, recherche, filtrage, export, composant Log Viewer intégré (12, LOG-001..005) | 04-02, 01-05 |
+| 04-11 | Page Paramètres | Page `/settings` : configuration Core, préférences UI, informations système, actions administratives (14) | 04-02, 01-04 |
 
-**Validation nécessaire** : la vertical slice de §6 passe intégralement ; revue visuelle contre la checklist `V-01..V-37`.
+**Validation nécessaire** : la vertical slice de §6 passe intégralement ; revue visuelle contre la checklist `V-01..V-37`. Les pages Capacités, Logs et Paramètres sont fonctionnelles et conformes.
 
 ### Phase 05 — Système de permissions
 
@@ -304,8 +307,20 @@ Convention de lecture des prérequis : au-delà des prompts VALIDATED, certains 
 | 12-01 | Plugin complet d'exemple | Plugin de référence exposant API + outils + vues + événements et consommant des capacités d'autres plugins, via le SDK uniquement | 06-02, 07-01, 08-03, 09-03 |
 | 12-02 | Suite de tests globale | Tests E2E, cycle de vie, permissions, compatibilité, résistance et récupération après erreur | 12-01 |
 | 12-03 | Documentation développeur | Guide de l'auteur de plugin, conventions, récapitulatif des contrats, exemple de mise à jour de plugin | 12-02 |
+| 12-04 | Validation du versionnage et de la compatibilité | Validation SemVer 2.0.0 pour Core/SDK/plugins/capacités, compatibilité Core↔plugins, migrations de manifestes et données (18, COMPAT-001..005) | 12-01, 12-02, 01-04, 02-01 |
 
-**Validation nécessaire** : la suite de tests passe ; un développeur externe peut écrire un plugin en suivant la seule documentation développeur.
+**Validation nécessaire** : la suite de tests passe ; un développeur externe peut écrire un plugin en suivant la seule documentation développeur ; le versionnage et la compatibilité sont conformes.
+
+### Phase 13 — Clients optionnels et déploiement
+
+**Objectif** : implémenter les clients optionnels (desktop) et finaliser l'infrastructure de build/déploiement. Cette phase est **optionnelle** et peut être executée après la validation globale du Core.
+
+| Prompt | Titre | Objectif | Prérequis |
+|---|---|---|---|
+| 13-01 | Infrastructure de build et déploiement | Build du Core (wheel), build de l'UI web, déploiement statique par le Core, préparation des assets desktop (09) | 01-01, 04-01, 04-08, 12-01 |
+| 13-02 | Client desktop Tauri 2 | Client desktop optionnel, même code frontend que l'UI web, connexion loopback, capacités hôte (démarrage Core, accès fichiers) (05) | 04-01, 04-08, 07-01, 13-01, DEC-T03 |
+
+**Validation nécessaire** : infrastructure de build fonctionnelle ; client desktop opérationnel sur au moins une plateforme.
 
 ---
 
@@ -331,6 +346,7 @@ flowchart TB
     P10["Phase 10 — Monitoring"]
     P11["Phase 11 — Sécurité"]
     P12["Phase 12 — Validation globale"]
+    P13["Phase 13 — Clients optionnels\n+ déploiement"]
 
     P00 --> P01 --> P02 --> P03 --> P04 --> P05
     P05 --> P06 --> P07 --> P08
@@ -341,13 +357,15 @@ flowchart TB
     P10 --> P11
     P04 -. "UI des pages" .-> P05
     P05 -.-> P06
+    P12 --> P13
 ```
 
 Points d'attention sur les dépendances :
 
-- Les prompts à interface UI (05-04, 06-03, 07-03, 08-03, 09-03, 10-02) dépendent tous du socle UI (04-01 à 04-04) et des pages Plugins (04-06) pour la cohérence des liens croisés (CUI-106).
+- Les prompts à interface UI (05-04, 06-03, 07-03, 08-03, 09-03, 10-02, 04-09, 04-10, 04-11) dépendent tous du socle UI (04-01 à 04-04) et des pages Plugins (04-06) pour la cohérence des liens croisés (CUI-106).
 - Les phases 05→06→07→08 sont séquentielles car elles construisent sur les mêmes registres (AuthorizationRegistry, CapabilityRegistry) et le même mécanisme de proxys SDK (CORE-006).
 - La phase 11 doit venir après les phases 05–10 : elle audite l'existant plutôt que d'anticiper.
+- La **phase 13 est optionnelle** : elle nécessite la validation complète des phases 00–12 et dépend de décisions technologiques supplémentaires (ex. DEC-T03 pour le client desktop). Elle peut être différée sans impacter le Core.
 
 ---
 
@@ -404,6 +422,9 @@ Règle : un prompt ne passe à VALIDATED qu'après revue humaine explicite. Le f
 | 04-06 | Core UI | À faire | Non validé |
 | 04-07 | Core UI | À faire | Non validé |
 | 04-08 | Core UI | À faire | Non validé |
+| 04-09 | Core UI | À faire | Non validé |
+| 04-10 | Core UI | À faire | Non validé |
+| 04-11 | Core UI | À faire | Non validé |
 | 05-01 | Permissions | À faire | Non validé |
 | 05-02 | Permissions | À faire | Non validé |
 | 05-03 | Permissions | À faire | Non validé |
@@ -427,6 +448,9 @@ Règle : un prompt ne passe à VALIDATED qu'après revue humaine explicite. Le f
 | 12-01 | Validation globale | À faire | Non validé |
 | 12-02 | Validation globale | À faire | Non validé |
 | 12-03 | Validation globale | À faire | Non validé |
+| 12-04 | Validation globale | À faire | Non validé |
+| 13-01 | Clients optionnels | À faire | Non validé |
+| 13-02 | Clients optionnels | À faire | Non validé |
 
 ---
 
