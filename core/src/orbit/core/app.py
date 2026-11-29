@@ -34,6 +34,7 @@ from orbit.core.events.bus import EventBus
 from orbit.core.http.server import CoreHttpServer
 from orbit.core.logging.system import LoggingSystem
 from orbit.core.paths import OrbitPaths
+from orbit.core.plugins.loader.loader import PluginLoader
 from orbit.core.plugins.registry.registry import PluginRegistry
 from orbit.core.services import ServiceRegistry, ServiceState
 from orbit.core.storage.manager import StorageManager
@@ -148,6 +149,11 @@ class OrbitApp:
         return self._registry.get(PluginRegistry)
 
     @property
+    def plugin_loader(self) -> PluginLoader:
+        """The registered PluginLoader (prompt 02-03, arch. 03 §1)."""
+        return self._registry.get(PluginLoader)
+
+    @property
     def http_app(self) -> object:
         """The FastAPI application served by the Core (for tests and tooling)."""
         return self._registry.get(CoreHttpServer).app
@@ -220,10 +226,16 @@ class OrbitApp:
             #    states (DEC-P09), consuming the storage layer only (CORE-003);
             #    its startup resolves the residual transient states left by a
             #    crash (arch. 06 §1.2).
-            # 3. plugin system  — phase 02 (watcher, loader, lifecycle)
+            # 3. plugin-loader — prompt 02-03 (PluginLoader, arch. 03 §1):
+            #    scan of the plugins directory, manifest validation, controlled
+            #    import, single factory call, unload (arch. 06 §3.1/§3.2); it
+            #    never runs the lifecycle transitions (prompt 02-04).
+            # 4. plugin system — phase 02 (watcher, lifecycle)
             storage = StorageManager(self._paths.home)
             self._registry.register(storage)
-            self._registry.register(PluginRegistry(storage))
+            plugin_registry = PluginRegistry(storage)
+            self._registry.register(plugin_registry)
+            self._registry.register(PluginLoader(self._paths.plugins_dir, plugin_registry))
             # None of them may delay the `running` transition (GLOB-004).
             failures = await self._registry.start_all()
         except ConfigurationError as error:

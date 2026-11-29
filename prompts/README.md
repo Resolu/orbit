@@ -414,7 +414,7 @@ Règle : un prompt ne passe à VALIDATED qu'après revue humaine explicite. Le f
 | 01-06 | Fondations | VALIDATED | 2026-11-29 (StorageManager, orbit.db + migrations, KV, 283 tests verts) |
 | 02-01 | Plugin System | VALIDATED | 2026-11-29 (schéma manifeste v1 + 5 contrôles, 396 tests verts) |
 | 02-02 | Plugin System | VALIDATED | 2026-11-29 (PluginRegistry persistant, 15 états, 437 tests verts) |
-| 02-03 | Plugin System | À faire | Non validé |
+| 02-03 | Plugin System | VALIDATED | 2026-11-29 (PluginLoader, import contrôlé, 472 tests verts) |
 | 02-04 | Plugin System | À faire | Non validé |
 | 02-05 | Plugin System | À faire | Non validé |
 | 02-06 | Plugin System | À faire | Non validé |
