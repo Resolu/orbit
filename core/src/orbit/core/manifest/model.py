@@ -170,6 +170,9 @@ class NavigationItem(_FrozenModel):
     section: str | None = None
     route: str
     permission: str | None = None
+    title: str | None = None
+    description: str | None = None
+    shortcuts: tuple[str, ...] = ()
 
 
 class NotificationDeclaration(_FrozenModel):
@@ -183,6 +186,7 @@ class NotificationDeclaration(_FrozenModel):
 class UiDeclaration(_FrozenModel):
     """The ``ui`` section: views exposed by the plugin to the Core UI."""
 
+    version: SemVer | None = None
     entry: str | None = None
     navigation: tuple[NavigationItem, ...] = ()
     notifications: tuple[NotificationDeclaration, ...] = ()
@@ -277,6 +281,9 @@ class PluginManifest(_FrozenModel):
                 section=item.get("section"),
                 route=item["route"],
                 permission=item.get("permission"),
+                title=item.get("title"),
+                description=item.get("description"),
+                shortcuts=tuple(item.get("shortcuts", ())),
             )
             for item in ui.get("navigation", [])
         )
@@ -321,6 +328,7 @@ class PluginManifest(_FrozenModel):
             recommended_permissions=tuple(permissions.get("recommended", [])),
             capabilities=capabilities,
             ui=UiDeclaration(
+                version=SemVer.parse(ui["version"]) if ui.get("version") else None,
                 entry=ui.get("entry"),
                 navigation=navigation,
                 notifications=notifications,

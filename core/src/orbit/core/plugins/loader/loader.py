@@ -63,6 +63,7 @@ from orbit.core.plugins.loader.loaded import (
 )
 from orbit.core.plugins.registry.registry import PluginRegistry
 from orbit.core.services import Service
+from orbit.core.ui.version import ORBIT_UI_MAJOR, ORBIT_UI_VERSION
 
 #: The keyword-named sibling module, reachable only dynamically.
 _import_api: Final[Any] = importlib.import_module("orbit.core.plugins.loader.import")
@@ -290,6 +291,21 @@ class PluginLoader(Service):
                 )
             )
         validated = validation.manifest
+        declared_ui_version = validated.ui.version if validated.ui is not None else None
+        if declared_ui_version is not None and declared_ui_version.major != ORBIT_UI_MAJOR:
+            raise PluginLoadError(
+                LoadFailureCause.create(
+                    LoadFailureKind.UI_COMPATIBILITY,
+                    f"Plugin {plugin_id!r} requires orbit.ui {declared_ui_version}, but "
+                    f"this Core provides orbit.ui {ORBIT_UI_VERSION}; incompatible "
+                    "major versions are refused (PLUGIN-API-003)",
+                    details={
+                        "plugin_id": plugin_id,
+                        "required": str(declared_ui_version),
+                        "provided": ORBIT_UI_VERSION,
+                    },
+                )
+            )
         if (validated.id, str(validated.version)) != (manifest.id, str(manifest.version)):
             raise PluginLoadError(
                 LoadFailureCause.create(

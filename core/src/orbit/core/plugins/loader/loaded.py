@@ -57,6 +57,8 @@ class LoadFailureKind(StrEnum):
     UNSUPPORTED_MODE = "unsupported-mode"
     #: The plugin is already loaded with a living instance (PLUGIN-CLS-001).
     ALREADY_LOADED = "already-loaded"
+    #: The manifest requests an incompatible major of orbit.ui.
+    UI_COMPATIBILITY = "ui-compatibility"
 
 
 class LoadFailureCause(BaseModel):

@@ -41,10 +41,14 @@ class ContextState:
     are performed **at every call** (ARCH-004: no cached decision).
     """
 
-    __slots__ = ("identity", "invalidated", "stopped")
+    __slots__ = ("identity", "initializing", "invalidated", "stopped")
 
     def __init__(self, identity: Identity) -> None:
         self.identity = identity
+        # The Core closes this gate immediately after on_initialize returns.
+        # Keeping it in the shared state makes a captured ctx.ui proxy observe
+        # the same lifecycle boundary as the live context (CUI-1501).
+        self.initializing = True
         self.invalidated = False
         self.stopped = False
 
@@ -62,3 +66,7 @@ class ContextState:
     def invalidate(self) -> None:
         """Destroy step (idempotent): every later SDK operation fails."""
         self.invalidated = True
+
+    def end_initialize(self) -> None:
+        """Close the Initialize-only registration window (Core-side)."""
+        self.initializing = False

@@ -20,6 +20,7 @@ __all__ = [
     "PluginUnloadedError",
     "QuotaExceeded",
     "SdkError",
+    "UiRegistrationError",
 ]
 
 
@@ -87,3 +88,7 @@ class QuotaExceeded(SdkError):
     (05/06); the canonical error exists in SDK 1.0 so plugins can already
     handle it.
     """
+
+
+class UiRegistrationError(SdkError):
+    """A view did not satisfy the ``orbit.ui`` registration contract."""

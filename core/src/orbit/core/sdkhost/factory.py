@@ -23,7 +23,9 @@ from orbit.core.sdkhost.providers import (
     SdkLoggerProvider,
     SdkResourceProvider,
     SdkStorageProvider,
+    SdkUiProvider,
 )
+from orbit.core.ui.bridge import UiBridge
 from orbit.sdk._host import SdkProviders
 
 if TYPE_CHECKING:
@@ -47,12 +49,21 @@ class SdkContextFactory:
         configuration: ConfigurationManager | None = None,
         storage: StorageManager | None = None,
         logging_system: LoggingSystem | None = None,
+        ui_bridge: UiBridge | None = None,
     ) -> None:
         self._event_bus = event_bus
         self._configuration = configuration
         self._storage = storage
         self._logging_system = logging_system
         self._storage_provider = SdkStorageProvider(storage)
+        self._ui_bridge = ui_bridge
+        if self._ui_bridge is None and event_bus is not None:
+            self._ui_bridge = UiBridge(event_bus)
+
+    @property
+    def ui_bridge(self) -> UiBridge | None:
+        """The Core navigation registry used by this factory."""
+        return self._ui_bridge
 
     def create_providers(
         self, *, plugin_id: str, manifest: PluginManifest, folder: Path
@@ -70,6 +81,10 @@ class SdkContextFactory:
             candidate = folder / manifest.config_schema_path
             if candidate.is_file():
                 schema_path = candidate
+        ui_provider = None
+        if self._ui_bridge is not None:
+            self._ui_bridge.prepare_plugin(plugin_id, manifest)
+            ui_provider = SdkUiProvider(self._ui_bridge)
         return SdkProviders(
             logger=SdkLoggerProvider(self._logging_system),
             config=SdkConfigProvider(
@@ -83,4 +98,11 @@ class SdkContextFactory:
             events=SdkEventProvider(self._event_bus),
             resources=SdkResourceProvider(folder),
             lifecycle=SdkLifecycleProvider(self._event_bus),
+            ui=ui_provider,
         )
+
+    def reconcile_ui(self, plugin_id: str) -> None:
+        """Run the manifest ↔ registration check after ``on_initialize``."""
+        if self._ui_bridge is None:
+            return
+        self._ui_bridge.reconcile(plugin_id)

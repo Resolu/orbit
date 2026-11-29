@@ -47,12 +47,14 @@ from orbit.sdk.lifecycle import LifecycleAccess, TaskInventory, ThreadHandle
 from orbit.sdk.logger import Logger
 from orbit.sdk.resources import I18n, ResourceReader
 from orbit.sdk.storage import BlobStore, Page, PluginStorage, TmpSpace
+from orbit.sdk.ui import UI_VERSION, NavigationView, UiAccess, UiRegistrationError
 from orbit.sdk.version import SDK_VERSION
 
 __version__ = SDK_VERSION
 
 __all__ = [
     "SDK_VERSION",
+    "UI_VERSION",
     "BlobStore",
     "CapabilityNotFound",
     "CapabilityUnavailable",
@@ -63,6 +65,7 @@ __all__ = [
     "I18n",
     "LifecycleAccess",
     "Logger",
+    "NavigationView",
     "OperationTimeout",
     "OrbitPlugin",
     "Page",
@@ -78,6 +81,8 @@ __all__ = [
     "TaskInventory",
     "ThreadHandle",
     "TmpSpace",
+    "UiAccess",
+    "UiRegistrationError",
     "Unsubscribe",
     "__version__",
 ]

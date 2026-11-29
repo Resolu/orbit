@@ -42,6 +42,7 @@ from orbit.core.events.patterns import parse_event_type, parse_pattern
 from orbit.core.logging.context import bind_context, plugin_logger
 from orbit.core.storage.errors import StorageIsolationError
 from orbit.core.storage.kv import DocumentStore, KvPage
+from orbit.core.ui.bridge import IUiBridge, UiBridgeError
 from orbit.sdk._host import (
     ConfigProvider,
     EventProvider,
@@ -49,6 +50,7 @@ from orbit.sdk._host import (
     LoggerProvider,
     ResourceProvider,
     StorageProvider,
+    UiProvider,
 )
 from orbit.sdk.contracts import ConfigChange, Event, StateChange, Unsubscribe
 from orbit.sdk.errors import (
@@ -56,7 +58,9 @@ from orbit.sdk.errors import (
     CapabilityUnavailable,
     PermissionDenied,
     SdkError,
+    UiRegistrationError,
 )
+from orbit.sdk.ui import NavigationView
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -74,6 +78,7 @@ __all__ = [
     "SdkLoggerProvider",
     "SdkResourceProvider",
     "SdkStorageProvider",
+    "SdkUiProvider",
 ]
 
 logger = logging.getLogger("orbit.core.sdkhost")
@@ -742,3 +747,30 @@ class SdkLifecycleProvider(LifecycleProvider):
             handler,
             consumer=f"plugin.{plugin_id}",
         )
+
+
+# --------------------------------------------------------------------------
+# UI navigation (prompt 03-02, CUI-1501..1503)
+# --------------------------------------------------------------------------
+
+
+class SdkUiProvider(UiProvider):
+    """Adapter keeping Core ``UiBridge`` errors behind the SDK boundary."""
+
+    def __init__(self, bridge: IUiBridge) -> None:
+        self._bridge = bridge
+
+    def register_view(self, plugin_id: str, view: NavigationView) -> str:
+        try:
+            return self._bridge.register_view(plugin_id, view)
+        except UiBridgeError as error:
+            logger.warning(
+                "UI registration refused for plugin %r: %s (CUI-1503)", plugin_id, error
+            )
+            raise UiRegistrationError(str(error)) from error
+
+    def unregister_view(self, plugin_id: str, view_id: str) -> None:
+        # Undo callbacks are Core-owned and therefore do not expose a Core
+        # exception to plugin code.  The lifecycle compensation isolates any
+        # unexpected failure through ActivationLedger.
+        self._bridge.unregister_view(plugin_id, view_id)

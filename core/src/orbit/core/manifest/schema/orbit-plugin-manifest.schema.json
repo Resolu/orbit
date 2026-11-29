@@ -230,6 +230,10 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "version": {
+          "$ref": "#/$defs/semver",
+          "description": "SemVer of the orbit.ui contract expected by the plugin (PLUGIN-API-003)."
+        },
         "entry": {
           "type": "string",
           "pattern": "^orbit://\\S+$",
@@ -275,6 +279,24 @@
                 "pattern": "^[a-z][a-z0-9._@-]*$",
                 "maxLength": 200,
                 "description": "Permission required to display the view (CUI-318, UI-EVOL-03)."
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "shortcuts": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 50
+                },
+                "uniqueItems": true
               }
             }
           }

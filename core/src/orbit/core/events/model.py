@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, RootModel, model_validator
 
@@ -45,6 +45,7 @@ __all__ = [
     "PluginStoppedData",
     "PluginStoppingData",
     "ToolInvokedData",
+    "UiNavigationChangedData",
     "UnknownEventTypeError",
     "build_core_catalogue",
 ]
@@ -205,6 +206,29 @@ class PluginEventData(RootModel[dict[str, Any]]):
         return self
 
 
+class UiNavigationChangedData(BaseModel):
+    """Stable navigation mutation consumed by UI Host 04-03/04-07.
+
+    The payload contains navigation metadata only (CUI-1502), including the
+    complete view on removal so a consumer can update without a second Core
+    lookup. ``permission`` is transported but deliberately not evaluated in
+    this phase (CUI-318/UI-EVOL-03).
+    """
+
+    operation: Literal["added", "removed"]
+    plugin_id: str
+    view_id: str
+    label: str
+    icon: str
+    route: str
+    section: str
+    permission: str | None = None
+    title: str | None = None
+    description: str | None = None
+    shortcuts: tuple[str, ...] = ()
+    ui_version: str
+
+
 class EventTypeCatalogue:
     """Typed catalogue mapping event types to their payload schema.
 
@@ -274,6 +298,7 @@ def build_core_catalogue() -> EventTypeCatalogue:
     catalogue.register("core.config.changed", ConfigChangedData)
     catalogue.register("core.config.invalid", ConfigInvalidData)
     catalogue.register("tool.invoked", ToolInvokedData)
+    catalogue.register("ui.navigation.changed", UiNavigationChangedData)
     # Plugin event namespace (prompt 03-01): one pattern per allowed depth
     # (a single-segment wildcard never crosses segment boundaries, arch. 03 §5.3).
     catalogue.register("event.*.*", PluginEventData)

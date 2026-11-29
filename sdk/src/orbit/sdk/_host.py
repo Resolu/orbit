@@ -40,6 +40,7 @@ __all__ = [
     "ResourceProvider",
     "SdkProviders",
     "StorageProvider",
+    "UiProvider",
 ]
 
 
@@ -212,6 +213,20 @@ class LifecycleProvider:
         raise NotImplementedError
 
 
+class UiProvider:
+    """Host-side navigation registration (prompt 03-02, CUI-1502)."""
+
+    @abstractmethod
+    def register_view(self, plugin_id: str, view: Any) -> str:
+        """Register navigation metadata and return its confirmed id."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def unregister_view(self, plugin_id: str, view_id: str) -> None:
+        """Withdraw one view during Core compensation/Stop."""
+        raise NotImplementedError
+
+
 @dataclass(frozen=True, slots=True)
 class SdkProviders:
     """Bundle of host-side providers handed to a :class:`PluginContext`.
@@ -226,3 +241,4 @@ class SdkProviders:
     events: EventProvider | None = None
     resources: ResourceProvider | None = None
     lifecycle: LifecycleProvider | None = None
+    ui: UiProvider | None = None

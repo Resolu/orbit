@@ -88,7 +88,7 @@ class TestIdentitySdk001:
 class TestSurfacesNotExposed:
     @pytest.mark.parametrize(
         "surface",
-        ["api", "tools", "mcp", "capabilities", "permissions", "secrets", "ui"],
+        ["api", "tools", "mcp", "capabilities", "permissions", "secrets"],
     )
     def test_absent_surfaces_raise(self, surface: str) -> None:
         context = make_context()
@@ -97,7 +97,7 @@ class TestSurfacesNotExposed:
 
     def test_exposed_services_only(self) -> None:
         context = make_context()
-        for service in ("logger", "config", "storage", "resources", "events", "lifecycle"):
+        for service in ("logger", "config", "storage", "resources", "events", "lifecycle", "ui"):
             assert getattr(context, service) is not None
 
 

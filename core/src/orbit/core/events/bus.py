@@ -42,6 +42,8 @@ import uuid
 from abc import abstractmethod
 from collections import deque
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from concurrent.futures import Future
+from concurrent.futures import TimeoutError as FutureTimeoutError
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
@@ -73,6 +75,12 @@ DEFAULT_SUBSCRIBER_QUEUE_SIZE: int = 256
 
 #: Number of last events kept in the diagnostic journal (arch. 03 §5.2).
 DEFAULT_DIAGNOSTIC_BUFFER_SIZE: int = 1000
+
+#: Upper bound for a worker thread waiting for its publication to be accepted
+#: by the Core loop.  The loop itself never waits: subscribers are still fed
+#: through their bounded queues (CORE-005).  A stopped or wedged Core loop must
+#: fail a registration explicitly instead of leaving a plugin hook thread hung.
+THREADSAFE_PUBLISH_TIMEOUT_SECONDS: float = 5.0
 
 SyncEventHandler = Callable[[OrbitEvent], None]
 AsyncEventHandler = Callable[[OrbitEvent], Awaitable[None]]
@@ -120,6 +128,16 @@ class IEventBus:
         producer: EventProducer,
     ) -> OrbitEvent:
         """Validate, stamp and dispatch an event; returns the stamped event."""
+
+    @abstractmethod
+    def publish_threadsafe(
+        self,
+        event_type: str,
+        data: Mapping[str, Any],
+        *,
+        producer: EventProducer,
+    ) -> OrbitEvent:
+        """Publish from a worker thread without mutating loop-bound queues."""
 
     @abstractmethod
     def subscribe(self, pattern: str, handler: EventHandler, *, consumer: str) -> Unsubscribe:
@@ -182,11 +200,13 @@ class EventBus(IEventBus, Service):
         self._journal: deque[OrbitEvent] = deque(maxlen=diagnostic_buffer_size)
         self._subscribers: list[_Subscriber] = []
         self._dropped_total = 0
+        self._loop: asyncio.AbstractEventLoop | None = None
 
     # ------------------------------------------------------------ lifecycle ---
 
     async def start(self) -> None:
         """Start the bus (no background work: drains are per-subscription)."""
+        self._loop = asyncio.get_running_loop()
         self._dropped_total = 0
         self._set_state(ServiceState.RUNNING)
         logger.info(
@@ -213,6 +233,7 @@ class EventBus(IEventBus, Service):
                 subscriber.drain_task.cancel()
         self._subscribers.clear()
         self._set_state(ServiceState.STOPPED)
+        self._loop = None
 
     # ------------------------------------------------------------- producers ---
 
@@ -271,6 +292,61 @@ class EventBus(IEventBus, Service):
             producer.identifier,
         )
         return event
+
+    def publish_threadsafe(
+        self,
+        event_type: str,
+        data: Mapping[str, Any],
+        *,
+        producer: EventProducer,
+    ) -> OrbitEvent:
+        """Publish synchronously from a worker thread on the bus' loop.
+
+        Lifecycle hooks are synchronous and run through ``asyncio.to_thread``.
+        The normal :meth:`publish` path intentionally remains a fast, same-loop
+        operation, but Pydantic validation and ``asyncio.Queue`` mutations must
+        not be performed by that worker.  Marshal the complete publication to
+        the loop and wait for its result so callers retain synchronous error and
+        ordering semantics.
+        """
+        loop = self._loop
+        if loop is None or loop.is_closed() or not loop.is_running():
+            raise EventBusNotRunningError(
+                "The event bus has no running Core loop for thread-safe publication"
+            )
+        try:
+            current_loop = asyncio.get_running_loop()
+        except RuntimeError:
+            current_loop = None
+        if current_loop is loop:
+            return self.publish(event_type, data, producer=producer)
+
+        result: Future[OrbitEvent] = Future()
+
+        def publish_on_loop() -> None:
+            if result.cancelled():
+                return
+            try:
+                result.set_result(self.publish(event_type, data, producer=producer))
+            except BaseException as error:
+                result.set_exception(error)
+
+        try:
+            loop.call_soon_threadsafe(publish_on_loop)
+        except RuntimeError as error:
+            msg = "The event bus loop is not available for thread-safe publication"
+            raise EventBusNotRunningError(msg) from error
+        try:
+            return result.result(timeout=THREADSAFE_PUBLISH_TIMEOUT_SECONDS)
+        except FutureTimeoutError as error:
+            # ``cancel`` makes a callback which has not started a no-op.  If
+            # it already started, it will have completed the future before
+            # this exception can be observed, so a failed caller never leaves
+            # an unobserved late publication behind.
+            result.cancel()
+            raise EventBusNotRunningError(
+                "Timed out waiting for the Core loop to accept a thread-safe event publication"
+            ) from error
 
     def _enqueue(self, subscriber: _Subscriber, event: OrbitEvent) -> None:
         while True:

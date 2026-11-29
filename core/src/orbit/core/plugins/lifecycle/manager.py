@@ -195,6 +195,7 @@ class PluginLifecycleContext(SdkPluginContext):
             plugin_version=version,
             instance_id=uuid.uuid4().hex,
             providers=providers if providers is not None else SdkProviders(),
+            registration_recorder=self.register,
         )
         self._ledger = ledger
 
@@ -552,7 +553,19 @@ class LifecycleManager(Service):
             await self._run_hook(
                 plugin_id, loaded.instance, "on_initialize", context, timeouts.initialize
             )
+            # CUI-1501: the SDK registration window closes exactly at the
+            # Initialize/Start boundary.  The reconciliation runs after the
+            # boundary so a late callback cannot make the manifest appear
+            # coherent.
+            context._end_initialize()
             self._reconcile_declared_capabilities(manifest, ledger)
+            if manifest.ui is not None and manifest.ui.navigation:
+                if self._context_factory is None or self._context_factory.ui_bridge is None:
+                    raise LifecycleReconciliationGap(
+                        "MANIFEST-001 reconciliation failed: plugin declares UI views but "
+                        "the Core UiBridge is not wired"
+                    )
+                self._context_factory.reconcile_ui(plugin_id)
 
             assert_transition(PluginState.LOADING, PluginState.STARTING)
             self._apply_state(plugin_id, PluginState.STARTING)

@@ -35,6 +35,7 @@ from orbit.sdk.lifecycle import LifecycleAccess
 from orbit.sdk.logger import Logger
 from orbit.sdk.resources import ResourceReader
 from orbit.sdk.storage import PluginStorage
+from orbit.sdk.ui import UiAccess
 from orbit.sdk.version import SDK_VERSION
 
 __all__ = ["PluginContext"]
@@ -59,6 +60,7 @@ class PluginContext:
         "_resources",
         "_state",
         "_storage",
+        "_ui",
     )
 
     def __init__(
@@ -69,6 +71,7 @@ class PluginContext:
         instance_id: str,
         providers: SdkProviders,
         operation_timeout: float = 10.0,
+        registration_recorder: Any = None,
     ) -> None:
         """Build one activation context (Core-side; SDK 1.0, SemVer DEC-P10).
 
@@ -102,6 +105,7 @@ class PluginContext:
         self._resources = ResourceReader(state, providers.resources, timeout=operation_timeout)
         self._events = EventBusAccess(state, providers.events)
         self._lifecycle = LifecycleAccess(state, providers.lifecycle)
+        self._ui = UiAccess(state, providers.ui, registration_recorder)
 
     # ------------------------------------------------------- identity (SDK-001) ---
 
@@ -162,6 +166,11 @@ class PluginContext:
         PLUGIN-CLS-004)."""
         return self._lifecycle
 
+    @property
+    def ui(self) -> UiAccess:
+        """Navigation-only access to the Core ``orbit.ui`` contract."""
+        return self._ui
+
     # -------------------------------------------------- internals (Core-side) ---
 
     def __setattr__(self, name: str, value: Any) -> None:
@@ -221,3 +230,7 @@ class PluginContext:
         """Destroy step (SDK-002, arch. 06 §3.1): every later SDK operation
         raises :class:`~orbit.sdk.errors.PluginUnloadedError`."""
         self._state.invalidate()
+
+    def _end_initialize(self) -> None:
+        """Core-side lifecycle boundary after ``on_initialize``."""
+        self._state.end_initialize()

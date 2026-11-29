@@ -13,6 +13,7 @@ from orbit.core.sdkhost.providers import (
     SdkLoggerProvider,
     SdkResourceProvider,
     SdkStorageProvider,
+    SdkUiProvider,
 )
 
 __all__ = [
@@ -23,4 +24,5 @@ __all__ = [
     "SdkLoggerProvider",
     "SdkResourceProvider",
     "SdkStorageProvider",
+    "SdkUiProvider",
 ]
