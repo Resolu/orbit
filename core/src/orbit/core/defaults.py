@@ -49,11 +49,20 @@ DEFAULT_LOG_LEVEL: str = "info"
 #: Default log retention (days).
 DEFAULT_LOG_RETENTION_DAYS: int = 14
 
+#: Default rotation threshold of the active log file (bytes). Size-based
+#: rotation choice documented in prompt 01-05 §5.4 (deterministic disk bounds).
+DEFAULT_LOG_MAX_BYTES: int = 10 * 1024 * 1024
+
+#: Default number of rotated log files kept alongside the active one.
+DEFAULT_LOG_BACKUP_COUNT: int = 5
+
 __all__ = [
     "DEFAULT_EVENTS_SUBSCRIBER_BUFFER",
     "DEFAULT_HOST",
     "DEFAULT_HTTP_START_TIMEOUT_SECONDS",
+    "DEFAULT_LOG_BACKUP_COUNT",
     "DEFAULT_LOG_LEVEL",
+    "DEFAULT_LOG_MAX_BYTES",
     "DEFAULT_LOG_RETENTION_DAYS",
     "DEFAULT_PLUGINS_AUTO_ACTIVATE",
     "DEFAULT_PLUGINS_STOP_TIMEOUT_SECONDS",

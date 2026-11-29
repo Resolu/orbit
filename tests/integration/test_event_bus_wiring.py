@@ -137,4 +137,6 @@ async def test_bus_stops_before_the_http_server(make_app) -> None:
     await app.stop()
     # Reverse-order stop: the components registered after the server stop
     # first; since 01-04 the configuration manager stops before the bus.
-    assert stop_order == ["configuration_manager", "event_bus", "http-server"]
+    # Since 01-05 the LoggingSystem is registered (and started) first, so it
+    # stops last and keeps logging during the whole shutdown (arch. 02 §4.1).
+    assert stop_order == ["configuration_manager", "event_bus", "http-server", "logging"]

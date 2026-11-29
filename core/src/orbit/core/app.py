@@ -32,6 +32,7 @@ from orbit.core.defaults import (
 )
 from orbit.core.events.bus import EventBus
 from orbit.core.http.server import CoreHttpServer
+from orbit.core.logging.system import LoggingSystem
 from orbit.core.paths import OrbitPaths
 from orbit.core.services import ServiceRegistry, ServiceState
 
@@ -130,6 +131,11 @@ class OrbitApp:
         return self._registry.get(ConfigurationManager)
 
     @property
+    def logging_system(self) -> LoggingSystem:
+        """The registered LoggingSystem (prompt 01-05, arch. 03 §6)."""
+        return self._registry.get(LoggingSystem)
+
+    @property
     def http_app(self) -> object:
         """The FastAPI application served by the Core (for tests and tooling)."""
         return self._registry.get(CoreHttpServer).app
@@ -143,14 +149,16 @@ class OrbitApp:
         return self._registry.states()
 
     async def start(self) -> None:
-        """Run the startup sequence (prompts 01-02 §5.5 and 01-04 §5.7).
+        """Run the startup sequence (prompts 01-02 §5.5, 01-04 §5.7, 01-05 §5.9).
 
         Sequence: path resolution/directories → configuration load/validation
         (CFG-001: an invalid configuration aborts the startup here, before any
-        component is constructed) → HTTP server + event bus + configuration
-        manager registered and started → later components (logging, storage,
-        plugin system). Orbit turns ``running`` as soon as the HTTP server is
-        up, without waiting for the components that do not exist yet.
+        component is constructed) → LoggingSystem (prompt 01-05, registered
+        and started **first**: every subsequent log flows through it) → HTTP
+        server + event bus + configuration manager → later components
+        (storage, plugin system). Orbit turns ``running`` as soon as the HTTP
+        server is up, without waiting for the components that do not exist
+        yet.
 
         Raises:
             OrbitPathError: If the Orbit directories cannot be prepared.
@@ -166,6 +174,15 @@ class OrbitApp:
             config_manager = ConfigurationManager(self._paths, overrides=self._overrides)
             config_manager.load()
             config = config_manager.get_global()
+            # --- Logging first (prompt 01-05, arch. 02 §4.1: the LoggingSystem
+            # --- is initialised before the other components so that every
+            # --- startup/shutdown log of 01-02+ flows through it). The config
+            # --- is already loaded and validated at this point (CFG-001).
+            logging_system = LoggingSystem(
+                self._paths,
+                level=config.logs.level,
+                retention_days=config.logs.retention_days,
+            )
             event_bus = EventBus(subscriber_queue_size=config.events.subscriber_buffer)
             config_manager.set_event_bus(event_bus)
             server = CoreHttpServer(
@@ -174,16 +191,15 @@ class OrbitApp:
                 port=config.server.port,
                 start_timeout=self._http_start_timeout,
             )
+            self._registry.register(logging_system)  # prompt 01-05 (arch. 03 §6)
             self._registry.register(server)
             self._registry.register(event_bus)  # prompt 01-03 (DEC-P04)
             self._registry.register(config_manager)  # prompt 01-04 (DEC-P06)
             # --- Component anchor points (registered here by later prompts,
             # --- in the documented startup order of arch. 02 §4.1) ---------
-            # 1. logging        — prompt 01-05 (LoggingSystem)
-            # 2. storage        — prompt 01-06 (StorageManager, DEC-P05)
-            # 3. plugin system  — phase 02 (watcher, loader, lifecycle)
-            # Each of them will register before `start_all` and start with it;
-            # none of them may delay the `running` transition (GLOB-004).
+            # 1. storage        — prompt 01-06 (StorageManager, DEC-P05)
+            # 2. plugin system  — phase 02 (watcher, loader, lifecycle)
+            # None of them may delay the `running` transition (GLOB-004).
             failures = await self._registry.start_all()
         except ConfigurationError as error:
             await self._shutdown_after_failed_start()
