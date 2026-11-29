@@ -5,10 +5,10 @@ HTTP API, MCP, tools, monitoring, UI bridge). All business logic lives in
 plugins (ARCH-001). Plugins never import core internals: they use the public
 SDK package ``orbit.sdk`` (ARCH-002).
 
-This module currently exposes the shared environment-variable names and
-default paths only. Actual resolution of ``ORBIT_HOME`` (environment lookup,
-platform defaults, Windows handling) is implemented by the bootstrap
-(prompt 01-02), not here.
+This module exposes the shared environment-variable names and default paths.
+``ORBIT_HOME``/``ORBIT_PLUGINS_DIR`` resolution is implemented in
+:mod:`orbit.core.paths` and the application bootstrap (lifecycle, service
+registry, HTTP server) in :mod:`orbit.core.app` (prompt 01-02).
 """
 
 from __future__ import annotations
