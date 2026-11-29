@@ -1,0 +1,133 @@
+"""Integration tests: the event bus is wired to the Core service registry
+(prompt 01-03, task 8) and starts/stops with the Core (prompt 01-02 anchor).
+
+Scenarios:
+- `OrbitApp` registers the event bus as a component; it reaches `running`;
+- publish/subscribe work through the registry while the Core is running;
+- a Core shutdown stops the bus first (reverse order), pending events are
+  abandoned with a logged count (best-effort, arch. 03 §5.2);
+- publish after shutdown raises an explicit error.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from orbit.core.app import OrbitApp
+from orbit.core.events.bus import EventBus, EventBusNotRunningError
+from orbit.core.paths import resolve_orbit_paths
+from orbit.core.services import ServiceState
+
+
+@pytest.fixture
+def orbit_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    home = tmp_path / "orbit-home"
+    monkeypatch.setenv("ORBIT_HOME", str(home))
+    monkeypatch.delenv("ORBIT_PLUGINS_DIR", raising=False)
+    return home
+
+
+@pytest.fixture
+def port() -> int:
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+@pytest.fixture
+def make_app(orbit_home: Path, port: int) -> Callable[[], OrbitApp]:
+    def _make() -> OrbitApp:
+        return OrbitApp(resolve_orbit_paths(), port=port, stop_timeout_seconds=2.0)
+
+    return _make
+
+
+async def test_bus_is_registered_and_running_with_the_core(make_app) -> None:
+    app = make_app()
+    await app.start()
+    try:
+        bus = app.registry.get(EventBus)
+        assert bus.state is ServiceState.RUNNING
+        assert app.component_states()["event_bus"] == ServiceState.RUNNING.value
+    finally:
+        await app.stop()
+
+
+async def test_publish_subscribe_through_the_running_core(make_app) -> None:
+    app = make_app()
+    await app.start()
+    try:
+        bus = app.registry.get(EventBus)
+        received: list[object] = []
+        done = asyncio.Event()
+
+        async def handler(event: object) -> None:
+            received.append(event)
+            done.set()
+
+        bus.subscribe("core.config.changed", handler, consumer="core.test")
+        producer = bus.create_producer("core.test")
+        event = bus.publish(
+            "core.config.changed", {"changed_keys": ["server.port"]}, producer=producer
+        )
+        await asyncio.wait_for(done.wait(), timeout=2.0)
+        assert received == [event]
+        assert received[0].data == {"changed_keys": ["server.port"]}  # type: ignore[attr-defined]
+    finally:
+        await app.stop()
+
+
+async def test_core_shutdown_stops_bus_and_abandons_pending_events(make_app, caplog) -> None:
+    app = make_app()
+    await app.start()
+    bus = app.registry.get(EventBus)
+    release = asyncio.Event()
+
+    async def slow_handler(event: object) -> None:
+        await release.wait()
+
+    bus.subscribe("core.config.changed", slow_handler, consumer="slow")
+    producer = bus.create_producer("core.test")
+    bus.publish("core.config.changed", {"changed_keys": ["a"]}, producer=producer)
+    await asyncio.sleep(0.05)
+    bus.publish("core.config.changed", {"changed_keys": ["b"]}, producer=producer)
+    bus.publish("core.config.changed", {"changed_keys": ["c"]}, producer=producer)
+
+    with caplog.at_level(logging.INFO, logger="orbit.core.events"):
+        await app.stop()
+    release.set()
+
+    assert bus.state is ServiceState.STOPPED
+    assert any(
+        "pending" in record.getMessage() and "abandoned" in record.getMessage()
+        for record in caplog.records
+    )
+    with pytest.raises(EventBusNotRunningError):
+        bus.publish("core.config.changed", {"changed_keys": ["d"]}, producer=producer)
+
+
+async def test_bus_stops_before_the_http_server(make_app) -> None:
+    """Reverse-order stop: the event bus (registered after the server) stops first."""
+    app = make_app()
+    await app.start()
+
+    stop_order: list[str] = []
+    from orbit.core.services import Service
+
+    for service in app.registry._services:
+        original_stop = service.stop
+
+        async def wrapped(service: Service = service, original_stop=original_stop) -> None:
+            await original_stop()
+            stop_order.append(service.name)
+
+        service.stop = wrapped  # type: ignore[method-assign]
+    await app.stop()
+    assert stop_order == ["event_bus", "http-server"]

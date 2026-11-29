@@ -20,6 +20,7 @@ from orbit.core.defaults import (
     DEFAULT_PORT,
     DEFAULT_STOP_TIMEOUT_SECONDS,
 )
+from orbit.core.events.bus import EventBus
 from orbit.core.http.server import CoreHttpServer
 from orbit.core.paths import OrbitPaths
 from orbit.core.services import ServiceRegistry, ServiceState
@@ -153,6 +154,7 @@ class OrbitApp:
                 start_timeout=self._http_start_timeout,
             )
             self._registry.register(server)
+            self._registry.register(EventBus())  # prompt 01-03 (DEC-P04)
             # --- Component anchor points (registered here by later prompts,
             # --- in the documented startup order of arch. 02 §4.1) ---------
             # 1. configuration  — prompt 01-04 (ConfigurationManager, DEC-P06)

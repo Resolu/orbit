@@ -1,0 +1,190 @@
+"""Event model and typed event-type catalogue (prompt 01-03, arch. 03 §5.3).
+
+An :class:`OrbitEvent` carries two sections:
+
+- ``meta`` — stamped by the bus itself: unique event id, UTC ISO 8601
+  timestamp (TIME-001) and the **verified producer** identifier. The producer
+  is handed to publishers as an opaque :class:`EventProducer` created by the
+  bus; callers never write the field, which is the in-process groundwork for
+  the SDK identity injection (DEC-P08, phase 03).
+- ``data`` — payload validated at publication time against the schema of the
+  event type, then stored as a JSON-ready dict (DEC-T15 envelope).
+
+Event types are declared in an :class:`EventTypeCatalogue`: a concrete type
+(ex. ``core.config.changed``) or a parameterised pattern (ex.
+``plugin.*.state.changed``) maps to a pydantic payload model. Publishing an
+unregistered type is an explicit error.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict
+
+from orbit.core.events.patterns import (
+    EventPattern,
+    parse_event_type,
+    parse_pattern,
+    pattern_matches,
+)
+
+__all__ = [
+    "ConfigChangedData",
+    "DuplicateEventTypeError",
+    "EventMeta",
+    "EventProducer",
+    "EventTypeCatalogue",
+    "OrbitEvent",
+    "PluginStateChangedData",
+    "ToolInvokedData",
+    "UnknownEventTypeError",
+    "build_core_catalogue",
+]
+
+
+class DuplicateEventTypeError(ValueError):
+    """Raised when an event type is declared twice in the catalogue."""
+
+
+class UnknownEventTypeError(LookupError):
+    """Raised when publishing an event type that is not in the catalogue."""
+
+
+class EventProducer:
+    """Opaque handle identifying a verified producer of events.
+
+    Only the bus hands these handles out (:meth:`EventBus.create_producer`);
+    the producer stamped into :attr:`OrbitEvent.meta` always comes from the
+    handle passed at publication, never from a caller-writable field. This is
+    the in-process equivalent of the SDK identity injection planned for phase
+    03 (DEC-P08): it protects against error and imprudence, not against
+    malicious in-process code (ARCH-007).
+    """
+
+    __slots__ = ("_identifier",)
+
+    def __init__(self, identifier: str) -> None:
+        self._identifier = identifier
+
+    @property
+    def identifier(self) -> str:
+        return self._identifier
+
+    def __repr__(self) -> str:  # pragma: no cover - debugging helper
+        return f"EventProducer({self._identifier!r})"
+
+
+class EventMeta(BaseModel):
+    """Metadata stamped by the bus (arch. 03 §5.3)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    #: Unique event identifier (UUID4 hex).
+    event_id: str
+    #: UTC timestamp (TIME-001); serialised as ISO 8601 in JSON.
+    timestamp: datetime
+    #: Verified producer identifier, taken from the :class:`EventProducer`.
+    producer: str
+
+
+class OrbitEvent(BaseModel):
+    """A single event flowing through the bus: ``meta`` + validated ``data``."""
+
+    model_config = ConfigDict(frozen=True)
+
+    #: Concrete event type, ex. ``plugin.a.state.changed``.
+    type: str
+    meta: EventMeta
+    #: Validated payload, JSON-ready (model dump of the type's schema).
+    data: dict[str, Any]
+
+
+# --------------------------------------------------------------------------
+# Payload schemas of the event types declared by the Core. Kept minimal for
+# v1; later prompts (01-04, 02-04, 06-01) refine their own payloads.
+# --------------------------------------------------------------------------
+
+
+class PluginStateChangedData(BaseModel):
+    """Payload of ``plugin.<id>.state.changed`` (arch. 03 §2)."""
+
+    plugin_id: str
+    old_state: str | None = None
+    new_state: str
+
+
+class ConfigChangedData(BaseModel):
+    """Payload of ``core.config.changed`` (arch. 03 §2)."""
+
+    changed_keys: tuple[str, ...] = ()
+
+
+class ToolInvokedData(BaseModel):
+    """Payload of ``tool.invoked`` (arch. 03 §2; emitted from phase 06)."""
+
+    tool_id: str
+    caller: str
+
+
+class EventTypeCatalogue:
+    """Typed catalogue mapping event types to their payload schema.
+
+    A declaration is either a concrete type (``core.config.changed``) or a
+    parameterised pattern (``plugin.*.state.changed``). Resolution prefers an
+    exact registration over a pattern, then the first registered matching
+    pattern.
+    """
+
+    def __init__(self) -> None:
+        self._exact: dict[str, type[BaseModel]] = {}
+        self._patterns: list[tuple[EventPattern, type[BaseModel]]] = []
+
+    def register(self, event_type_pattern: str, payload_model: type[BaseModel]) -> None:
+        """Declare ``event_type_pattern`` with ``payload_model`` as its schema.
+
+        Raises:
+            MalformedEventPatternError: If the declaration is malformed.
+            DuplicateEventTypeError: If the exact declaration already exists.
+        """
+        pattern = parse_pattern(event_type_pattern)
+        if pattern.segments and "*" not in pattern.segments:
+            if pattern.raw in self._exact:
+                msg = f"Event type {pattern.raw!r} is already declared"
+                raise DuplicateEventTypeError(msg)
+            self._exact[pattern.raw] = payload_model
+            return
+        self._patterns.append((pattern, payload_model))
+
+    def declarations(self) -> tuple[str, ...]:
+        """Raw declarations of the catalogue: exact types first, then patterns."""
+        exact = tuple(self._exact)
+        patterns = tuple(pattern.raw for pattern, _model in self._patterns)
+        return exact + patterns
+
+    def resolve(self, event_type: str) -> type[BaseModel]:
+        """Return the payload model of ``event_type``.
+
+        Raises:
+            MalformedEventPatternError: If the event type is malformed.
+            UnknownEventTypeError: If the type is not declared.
+        """
+        segments = parse_event_type(event_type)
+        exact = self._exact.get(event_type)
+        if exact is not None:
+            return exact
+        for pattern, payload_model in self._patterns:
+            if pattern_matches(pattern, segments):
+                return payload_model
+        msg = f"Event type {event_type!r} is not declared in the catalogue"
+        raise UnknownEventTypeError(msg)
+
+
+def build_core_catalogue() -> EventTypeCatalogue:
+    """Build the catalogue pre-declared with the Core's event types."""
+    catalogue = EventTypeCatalogue()
+    catalogue.register("plugin.*.state.changed", PluginStateChangedData)
+    catalogue.register("core.config.changed", ConfigChangedData)
+    catalogue.register("tool.invoked", ToolInvokedData)
+    return catalogue
