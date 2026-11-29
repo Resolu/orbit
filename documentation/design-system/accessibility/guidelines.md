@@ -26,7 +26,7 @@ Cible : **WCAG 2.2 niveau AA**, intégrée dès la conception, non négociable e
 ## 4. Interactions et mouvement
 
 - **A11Y-013 (MUST)** — Zones tactiles/clic ≥ 24 × 24 px (WCAG 2.2, target size minimum) ; les Icon Buttons utilisent `layout.control.height.md` (32 px).
-- **A11Y-014 (MUST)** — prefers-reduced-motion : voir ANIM-007. Obligatoire et vérifié en revue.
+- **A11Y-014 (MUST)** — prefers-reduced-motion : voir ANIM-002. Obligatoire et vérifié en revue.
 - **A11Y-015 (MUST)** — Aucune limite de temps automatique sans possibilité de prolonger/désactiver (toasts persistants tant que l'utilisateur n'a pas vu l'erreur critique).
 - **A11Y-016 (MUST)** — Drag-and-drop : alternative clavier obligatoire (UX-011).
 

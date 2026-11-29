@@ -29,7 +29,7 @@
 }
 ```
 
-**Granularité des grants (question ouverte — OQ-14)** : dans le modèle par contrats d'interface ([11§1.1](11-capability-system.md), DEC-P13), le consommateur s'adresse à un contrat sans connaître le fournisseur. La grant pourrait donc porter sur le **contrat** (couvrant toute capacité compatible), sur la **capacité concrète** résolue par le Core, ou sur les deux. Ce choix n'est pas tranché à ce stade. Quelle que soit l'option retenue : les permissions restent **centralisées**, vérifiées à chaque invocation sur la capacité effectivement invoquée (ARCH-004, PERM-003), et la découverte d'une fonctionnalité ne vaut jamais autorisation (ARCH-004).
+**Granularité des grants (TRANCHÉE — DEC-V31, tranche OQ-14)** : dans le modèle par contrats d'interface ([11§1.1](11-capability-system.md), DEC-P13), le consommateur s'adresse à un contrat sans connaître le fournisseur. La grant porte sur le **contrat** (couvrant toute capacité compatible), avec **notification/confirmation utilisateur à la substitution de fournisseur** ; la vérification reste effectuée, à chaque invocation, sur la capacité concrète invoquée (CAP-009, PERM-003). Les permissions restent **centralisées** et la découverte d'une fonctionnalité ne vaut jamais autorisation (ARCH-004). Le mécanisme technique de résolution multi-fournisseurs reste en conception (DEC-V30, voir OQ-12).
 
 ## 2. Exigences VALIDATED et leur couverture
 
@@ -54,6 +54,7 @@
 | Plugin → capacité d'un autre plugin | Refus | oui (pré-autorisation possible par politique) |
 | Plugin → publication d'événements dans son espace `plugin.<son-id>.*` | **Autorisé** (son propre espace) | oui |
 | Plugin → abonnement à des événements d'autrui | Refus | oui |
+| Plugin → abonnement aux événements du NotificationCenter (`core.notification.*`) | Refus | oui (03 §7bis) |
 | Plugin → consommation MCP externe | Refus (demande explicite) | oui |
 | Client HTTP externe → API d'un plugin | Refus | oui |
 | Client MCP → outils exposés | Refus, sauf approbation par outil | oui |
@@ -125,5 +126,5 @@ Pour protéger le processus partagé d'un consommateur défaillant :
 | PERM-004 | Identité injectée par le proxy, jamais auto-déclarée | MUST | PROPOSED |
 | PERM-005 | Révocation immédiate, effective à la prochaine invocation | MUST | VALIDATED |
 | PERM-006 | Grants suspendues (pas supprimées) à la désinstallation | MUST | PROPOSED |
-| PERM-007 | Audit append-only, distinct des logs | MUST | PROPOSED |
+| PERM-007 | Audit append-only, distinct des logs | MUST | VALIDATED |
 | PERM-008 | Les permissions ne sont pas une sandbox (limites documentées) | MUST | VALIDATED |

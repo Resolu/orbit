@@ -20,7 +20,7 @@ Hiérarchie d'actions standard. Le composant `Button` unique porte les variantes
 - **BTN-002 (MUST)** — Les trois tailles sont exclusivement `layout.control.height.sm/md/lg` ; aucune hauteur codée en dur (SPACE-006, A11Y-013).
 - **BTN-003 (MUST)** — Ghost n'a ni bordure ni fond au repos ; Tertiary est rendu comme un lien `color.text.link` sans fond. Un bouton sans libellé et sans être Icon Button est interdit (ICON-006).
 - **BTN-004 (MUST)** — La variante Danger est réservée aux actions destructives ou irréversibles et déclenche systématiquement une Confirmation Dialog (UX-005). Un Danger n'est jamais utilisé pour un simple stop.
-- **BTN-005 (MUST)** — Loading : icône remplacée par un spinner Lucide `loader-circle` 14 px, `spin` (patron ANIM-011 : `spin`, 1 s/tour), libellé conservé à l'identique, bouton désactivé pour les clics mais conservant le focus. Le libellé ne devient jamais « Loading ».
+- **BTN-005 (MUST)** — Loading : icône remplacée par un spinner Lucide `loader-circle` 14 px, `spin` (patron `spin`, 1 s/tour — boucle réservée aux indicateurs, ANIM-012), libellé conservé à l'identique, bouton désactivé pour les clics mais conservant le focus. Le libellé ne devient jamais « Loading ».
 - **BTN-006 (MUST)** — `Enter` et `Space` activent ; focus ring conforme A11Y-005 ; bouton désactivé exposé via `disabled`/`aria-disabled` et exclu du focus.
 - **BTN-007 (SHOULD)** — Ordre standard des groupes d'action : Primary à droite, Danger séparé et à gauche du Primary par `space.6` (UX-009).
 

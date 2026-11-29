@@ -61,6 +61,6 @@ Détaillé dans `design-system/plugins/` ; rappel des points que le Core UI fait
 | ID | Titre | Niveau |
 |---|---|---|
 | CUI-1601 | Composants du catalogue exclusivement ; évolution via le processus du design system | MUST |
-| CUI-1602 | Ref Display, Consumer Access List, Request Card : Shared Components à promouvoir | PROPOSED |
+| CUI-1602 | Ref Display, Consumer Access List, Request Card : Shared Components à promouvoir | VALIDATED |
 | CUI-1603 | Pas de composant « page » dans le catalogue | MUST |
 | CUI-1604 | Le Core UI fait appliquer le contrat plugin à la réception | MUST |

@@ -96,7 +96,7 @@ session = await ctx.mcp.connect_external(McpServerSpec(
     name="github-mcp",
     transport="stdio",              # ou "http"
     command=["npx", "-y", "@modelcontextprotocol/server-github"],
-    env={"GITHUB_TOKEN": ctx.secrets.get("github_token")},   # OQ-07
+    env={"GITHUB_TOKEN": ctx.secrets.get("github_token")},   # DEC-V25
 ))
 tools = await session.list_tools()
 result = await session.call_tool("create_issue", {...})
@@ -106,7 +106,7 @@ Points de conception :
 
 - **MCP-CONS-001 (MUST)** — La connexion à un serveur externe nécessite l'autorisation `mcp:consume:external` (ou `mcp:consume:<serveur>`), vérifiée à chaque connexion **et** à chaque appel si la politique l'exige.
 - **MCP-CONS-002 (MUST)** — Le processus du serveur MCP externe appartient à la **session du plugin consommateur** : arrêté au Stop du plugin, jamais partagé entre plugins (chaque plugin a ses propres connexions et secrets).
-- **MCP-CONS-003 (SHOULD)** — Les secrets ne transitent pas par le manifeste ni la configuration : `ctx.secrets` (OQ-07).
+- **MCP-CONS-003 (SHOULD)** — Les secrets ne transitent pas par le manifeste ni la configuration : `ctx.secrets` (DEC-V25).
 - **MCP-CONS-004 (MUST)** — Un serveur MCP externe est du **code tiers non approuvé** : lancé dans un processus séparé, avec rlimits (16§6) ; son comportement est considéré comme non fiable (17§5).
 
 ## 5. Plugins ↔ plugins via MCP

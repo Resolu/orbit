@@ -29,7 +29,7 @@ Le choix est **déclaratif** (`runtime.mode` du manifeste, 05) et **préparé à
 |---|---|
 | Exceptions cloisonnées par garde-fou proxy (GLOB-003) | Un plugin peut lever dans un thread non gardé (rattrapé au niveau thread) |
 | Timeouts sur toutes les entrées encadrées | Un calcul CPU sync dans la boucle n'est pas interrompible proprement (détection a posteriori) |
-| Inventaire des threads/tâches (07§4) | Un plugin peut créer des threads hors SDK (indétectable a priori) |
+| Inventaire des threads/tâches (07§4) | Un plugin peut créer des threads hors SDK (indétectable a priori ; les plugins peuvent créer leurs propres threads, processus et services internes — DEC-V18) |
 | — | Crash natif (C extension) = crash du processus Orbit |
 | — | Fuite mémoire d'un plugin = fuite d'Orbit |
 

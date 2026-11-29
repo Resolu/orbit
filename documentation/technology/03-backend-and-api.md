@@ -10,7 +10,7 @@ Le choix détaillé est porté par [`documentation/architecture/10-api-gateway.m
 - **Alternatives** : Litestar, Starlette seul, Flask — voir la comparaison en 10§2.2. Aucune ne domine FastAPI sur l'ensemble des critères.
 - **Serveur ASGI** : Uvicorn ; workers multiples possibles pour l'HTTP, l'état du Core restant mono-processus (02§2).
 
-Statut : **PROPOSED** — l'ApiGateway est structuré de façon à rendre ce choix substituable, mais FastAPI est la recommandation.
+Statut : **VALIDATED** (DEC-P01 — validée en bloc par le commanditaire le 2026-11-28, journal d'architecture README §4.2, conformément à ARCH-008). L'ApiGateway est structuré de façon à rendre ce choix substituable.
 
 ## 2. API commune à tous les clients
 

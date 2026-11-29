@@ -47,7 +47,7 @@ Base : TABLE-*, CUI-104.
 4. **Dimensions** : largeur du conteneur ; zone actions en bas ; compte à rebours en `mono.md`.
 5. **Espacements** : `space.3` entre corps et actions ; `space.2` entre actions.
 6. **Couleurs** : fond `surface.primary`, bordure selon priorité (warning pour `critical`) ; états `color.state.*`.
-7. **Typographie** : titre `type.heading.sm`, corps `type.body.md`, payload technique en Code Block replié (CODE-001..003).
+7. **Typographie** : titre `type.title.sm`, corps `type.body.md`, payload technique en Code Block replié (CODE-001..003).
 8. **États** : pending (actions actives, compte à rebours), answered (décision affichée, `answered_at/by`), expired (disabled + libellé), cancelled.
 9. **Interactions** : la décision est relayée au plugin émetteur via l'EventBus (CUI-1308), jamais exécutée par le Core (UI-DEC-V06) ; pas de fermeture muette d'une demande `critical` (UI-DEC-P05) ; réponse unique garantie par le NotificationCenter (CUI-1311).
 10. **Comportement responsive** : en `< 1024 px`, non concerné en v1 (LAYOUT-018, DEC-T12) ; la carte reste lisible en densité compacte.

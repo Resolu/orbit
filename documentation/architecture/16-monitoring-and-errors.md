@@ -13,7 +13,7 @@ Détection des exceptions · gestion des erreurs de chargement · détection des
 | Exception Python dans un handler | Rattrapée par le garde-fou du proxy (GLOB-003), convertie en erreur structurée | Renvoyée via IPC en erreur structurée | Proxys SDK |
 | Erreur de chargement (import, validation) | État `InstalledInvalid`/`Failed` + cause | idem | PluginLoader |
 | Blocage (handler qui ne rend jamais la main) | **Détectable si async** (timeout sur awaitable) ; **partiellement** si sync CPU dans un thread (timeout → abandon du thread, non récupérable) ; **indétectable** si la boucle elle-même est bloquée | **Détection complète** : absence de heartbeat + timeout RPC | HealthMonitor, RuntimeManager |
-| Lag de la boucle asyncio (plugin sync trop long) | Mesure du décalage entre échéances planifiées et exécution réelle (heartbeat interne de la boucle) ; au-delà d'un seuil → incident + plugin suspect identifié par corrélation (dernier handler actif) | — | HealthMonitor |
+| Lag de la boucle asyncio (plugin sync trop long) | Mesure du décalage entre échéances planifiées et exécution réelle (heartbeat interne de la boucle) ; au-delà d'un seuil → incident + plugin suspect identifié par corrélation (dernier handler actif) (DEC-P11) | — | HealthMonitor |
 | Crash natif / OOM killer | **Crash du processus Orbit** (non interceptable) ; mitigation : journal avant-crash (core dump, WAL) + redémarrage externe recommandé (systemd/watchdog) | Process terminé → détecté par le RuntimeManager → incident | RuntimeManager, exploitation |
 | Fuite mémoire | Croissance RSS du processus global ; attribution **impossible** en in-process (suspect par élimination) ; recommandation subprocess | RSS du processus par plugin, mesurable, **alerte + restart automatique** possible | HealthMonitor |
 | Plugin dégradé (auto-déclaré) | `set_health()` du plugin (07§4) → état `Degraded` | idem via IPC | HealthMonitor |
@@ -103,5 +103,6 @@ En in-process, aucune limite par plugin n'est possible : c'est un argument de ch
 | MON-001 | Redémarrage = stop forcé + start, jamais un reset silencieux | MUST | PROPOSED |
 | MON-002 | Pas de redémarrage pendant une transition | MUST | PROPOSED |
 | MON-003 | Désactivation automatique visible et réversible | MUST | PROPOSED |
+| MON-004 | Backoff exponentiel plafonné ; après plafond → alerte | SHOULD | PROPOSED |
 | MON-005 | La supervision in-process est best-effort et documentée comme telle | MUST | VALIDATED |
 | MON-006 | Tout timeout a une conséquence explicite (incident ou réponse d'erreur) | MUST | PROPOSED |

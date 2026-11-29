@@ -17,7 +17,7 @@ Toast, Notification, Alert, Confirmation Dialog, Error State, Loading State, Suc
 **11 Erreurs à éviter** — Incorrect : toast pour une opération ≥ 2 s sans état persistant ailleurs (UX-008) ; correct : toast + progression dans le panneau d'activités. Incorrect : toast de niveau success pour signaler un échec partiel.
 
 - **TOAST-001 (MUST)** — Position : bas-droit, décalage `space.4`, empilement vertical de 3 maximum (le plus ancien non critique est remplacé), `z.toast`.
-- **TOAST-002 (MUST)** — Durée : 5 s par défaut (valeur locale), compte à rebours suspendu au hover ; l'erreur critique est persistante tant que l'utilisateur ne l'a pas fermée (A11Y-015).
+- **TOAST-002 (MUST)** — Durée : 5 s par défaut (valeur locale), 8 s minimum pour les toasts d'erreur (ERR-005, ASYNC-005), compte à rebours suspendu au hover ; l'erreur critique est persistante tant que l'utilisateur ne l'a pas fermée (A11Y-015).
 - **TOAST-003 (MUST)** — Triade `color.feedback.*` (fg/border) sur fond `color.surface.secondary` + `shadow.md` (COLOR-003, SHADOW-002) ; icône de niveau obligatoire (`circle-check`, `triangle-alert`, `circle-alert`, `info`).
 - **TOAST-004 (MUST)** — Annonces : `aria-live="polite"` par défaut, `role="alert"` pour error (A11Y-010) ; bouton close toujours présent ; `Escape` ferme le toast focusé.
 - **TOAST-005 (MUST)** — Une opération longue (≥ 2 s) ne se contente jamais d'un toast : état persistant dans un lieu prévisible (UX-008).

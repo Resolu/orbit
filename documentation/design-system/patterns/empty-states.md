@@ -12,11 +12,11 @@ Définition opérationnelle des huit états d'interface exigés par UX-006. Tout
 
 Deux mécanismes, choisis par règle mesurable :
 
-- **EMPTY-002 (MUST)** — Skeleton Loader si la structure finale est prévisible (table, liste, cards connues) et le chargement attendu < 2 s. Spinner + message textuel (« Loading builds… », `type.body.md`, `text.secondary`) si le chargement dépasse 2 s attendues ou si la structure est imprévisible. Skeleton : blocs `surface.hover` arrondis `radius.md`, shimmer autorisé (COLOR-005, ANIM-012), silhouettes aux dimensions exactes du contenu final (mêmes tokens `layout.row.*`), 3 à 5 items maximum. Le squelette qui « saute » au chargement réel est un défaut : hauteurs identiques.
+- **EMPTY-002 (MUST)** — Skeleton Loader si la structure finale est prévisible (table, liste, cards connues) et le chargement attendu < 2 s. Spinner + message textuel (« Loading builds… », `type.body.md`, `text.secondary`) si le chargement dépasse 2 s attendues ou si la structure est imprévisible. Skeleton : blocs `surface.hover` arrondis `radius.sm` (SKEL-001), shimmer autorisé (COLOR-005, ANIM-012), silhouettes aux dimensions exactes du contenu final (mêmes tokens `layout.row.*`), 3 à 5 items maximum. Le squelette qui « saute » au chargement réel est un défaut : hauteurs identiques.
 
 ### 2.2 Empty
 
-- **EMPTY-003 (MUST)** — Un état empty est composé de : icône Lucide (`type` 24 px ou 20 px, `color.graphite.500`, centrée), titre (`type.title.md`, `text.primary`), description en une phrase (`type.body.sm`, `text.secondary`) expliquant pourquoi c'est vide, et action de sortie si elle existe (un seul bouton, primaire si l'action est la raison d'être de la vue, sinon Secondary). Espacement vertical : `space.8` au-dessus, `space.2` entre éléments, centré dans la zone. Textes types : « No agents yet » / « Create your first agent to get started » / bouton « Create agent ». Pas d'emoji (ICON-007), pas d'illustration décorative hors icône standard.
+- **EMPTY-003 (MUST)** — Un état empty est composé de : icône Lucide (`type` 24 px ou 20 px, `color.text.muted`, centrée), titre (`type.title.md`, `text.primary`), description en une phrase (`type.body.sm`, `text.secondary`) expliquant pourquoi c'est vide, et action de sortie si elle existe (un seul bouton, primaire si l'action est la raison d'être de la vue, sinon Secondary). Espacement vertical : `space.8` au-dessus, `space.2` entre éléments, centré dans la zone. Textes types : « No agents yet » / « Create your first agent to get started » / bouton « Create agent ». Pas d'emoji (ICON-007), pas d'illustration décorative hors icône standard.
 
 ### 2.3 Error
 

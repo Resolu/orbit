@@ -11,7 +11,7 @@ Notification
 ├── category                # informative | interactive
 ├── level                   # info | success | warning | error   (informatives)
 ├── priority                # low | normal | critical             (UI-DEC-P06, VALIDATED)
-├── title, body             # texte fourni par l'émetteur — traité comme donnée (SEC-008)
+├── title, body             # texte fourni par l'émetteur — traité comme donnée (SEC-006)
 ├── actions[]               # interactives : id, label, style (primary/danger/neutral)
 ├── request_state           # interactives : pending | accepted | rejected | expired | cancelled
 ├── expires_at              # optionnel
@@ -21,7 +21,7 @@ Notification
 ```
 
 - **CUI-1301 (MUST)** — L'origine (`source`) est toujours affichée : nom du plugin + icône, ou « Orbit Core » (mandat §7.1). Une notification sans source vérifiable est rejetée à l'émission (identité injectée par le proxy, l'émetteur ne peut pas mentir — SDK-001).
-- **CUI-1302 (MUST)** — Le contenu (`title`, `body`) est rendu **en texte pur** (I18N-002) : jamais de HTML/Markdown exécutable, jamais d'URL cliquable non validée par le Core (SEC-008).
+- **CUI-1302 (MUST)** — Le contenu (`title`, `body`) est rendu **en texte pur** (I18N-002) : jamais de HTML/Markdown exécutable, jamais d'URL cliquable non validée par le Core (SEC-006).
 
 ## 2. Centre de notifications
 

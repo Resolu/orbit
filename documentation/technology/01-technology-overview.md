@@ -8,8 +8,8 @@ Familles de clients, toutes égales devant l'API :
 
 | Client | Statut | Rôle |
 |---|---|---|
-| **UI web** (Vue 3) | PROPOSED | Contrôle depuis un navigateur : machine hôte, réseau local, accès distant si configuré, tablette/téléphone dans les limites du design system (UI-OQ-03) |
-| **Client desktop** (Tauri 2) | PROPOSED | Contrôle local dédié, installé sur la machine hôte ; capacités hôte spécifiques (démarrage/arrêt du Core — tranché : sidecar, DEC-T11) |
+| **UI web** (Vue 3) | VALIDATED (DEC-T01) | Contrôle depuis un navigateur : machine hôte, réseau local, accès distant si configuré, tablette/téléphone dans les limites du design system (UI-OQ-03) |
+| **Client desktop** (Tauri 2) | VALIDATED (DEC-T03) | Contrôle local dédié, installé sur la machine hôte ; capacités hôte spécifiques (démarrage/arrêt du Core — tranché : sidecar, DEC-T11) |
 | **Application Android** | OPEN | Contrôle à distance, connexions intermittentes ; aucun développement à ce stade |
 | **Clients MCP** | VALIDATED (DEC-V14/V15) | Exposition/consommation MCP via le McpGateway — hors périmètre de cette documentation |
 | **Consommateurs API** (scripts, curl) | VALIDATED (implicite) | Principaux `http-client:*`, refus par défaut (API-AUTH-001) |

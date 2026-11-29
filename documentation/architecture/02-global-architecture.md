@@ -106,7 +106,7 @@ flowchart TB
 │       ├── github-connector/     # Données persistantes du plugin (DEC-V17)
 │       │   ├── storage.db        # SQLite du plugin
 │       │   ├── config.toml       # Configuration du plugin
-│       │   ├── secrets.enc       # Secrets chiffrés (OQ-07)
+│       │   ├── secrets.enc       # Secrets chiffrés (DEC-V25)
 │       │   └── tmp/              # Données temporaires (purgeables)
 │       └── jira-sync/
 │           └── ...
@@ -164,7 +164,7 @@ sequenceDiagram
     participant P as Plugin (in-process)
 
     Client->>AG: GET /api/plugins/github-connector/v1/pulls
-    AG->>AG: auth externe (OQ-05) + résolution de la route
+    AG->>AG: auth externe (DEC-V23) + résolution de la route
     AG->>AR: autorisé ? (consommateur= externe:*, fournisseur=github-connector, capacité=api)
     AR-->>AG: oui (décision journalisée)
     AG->>Proxy: invocation handler(params, request-context)
@@ -184,7 +184,7 @@ Voir [11-capability-system.md](11-capability-system.md) pour la séquence compl�
 
 | Domaine | Choix PROPOSED | Statut | Détail |
 |---|---|---|---|
-| Runtime | Python (version : OQ-01), asyncio | DEC-P02 | 09 |
+| Runtime | Python 3.12 (DEC-V20), asyncio | DEC-P02 | 09 |
 | Framework web | FastAPI / Uvicorn | DEC-P01 | 10 |
 | Manifeste | YAML + JSON Schema | DEC-P03 | 05 |
 | Config | TOML + validation pydantic | DEC-P06 | 15 |

@@ -30,7 +30,7 @@ Rôle de ce document : consigner **quelles technologies portent les mécanismes*
 | Technologie | Rôle | Statut |
 |---|---|---|
 | **pydantic** | Validation des schémas (config, contrats de capacités API, entrées des routes) | VALIDATED (implicite dans DEC-P01/DEC-P06) |
-| **SDK MCP officiel Python (`mcp`)** | Passerelle MCP, montée sur l'ASGI du serveur central | PROPOSED (13§3.1) ; transports : stdio v1, Streamable HTTP/SSE post-v1 (dépend OQ-05) |
+| **SDK MCP officiel Python (`mcp`)** | Passerelle MCP, montée sur l'ASGI du serveur central | Recommandation (13 §3.1), décision d'implémentation en 08-01 ; transports : stdio v1, Streamable HTTP/SSE post-v1 (dépend OQ-05) |
 | **logging stdlib + handlers structurés** | Journalisation, masquage des secrets | PROPOSED (03§6) |
 
 ## 5. Ce que le Core n'embarque pas

@@ -78,12 +78,12 @@ Composants du domaine opérationnel : agents, tâches, builds, exécutions, conn
 **4-5 Dimensions/Espacements** — Hérite du conteneur : inset (LOG-001) ou surface (FEED-001). Lignes 28 px. Toolbar de filtres : 36 px.
 **6-7 Couleurs/Typographie** — Comme le composant hôte ; type d'événement en Badge (BADGE-001) ; timestamps en mono `tabular-nums`.
 **8 États** — Connexion : Connection Status dans la toolbar (CONN-001) ; vide : Empty State ; débit élevé : indicateur « n ev/s » en `type.mono.sm` dans la toolbar.
-**9 Interactions** — Pause/reprise du flux (bouton pause dans la toolbar, LIVE-002) ; filtre par type (Select ou Button Group Segmented, BTN-013) ; recherche (SEARCH-001) ; virtualisation obligatoire (TABLE-008).
+**9 Interactions** — Pause/reprise du flux (bouton pause dans la toolbar, LIVE-002) ; filtre par type (Select ou Button Group Segmented, BTN-013) ; recherche (SEARCH-001) ; virtualisation obligatoire (DATA-001).
 **10 Responsive** — Compact : filtres réduits à un Select.
 **11 Erreurs à éviter** — Incorrect : re-render complet à chaque événement à 100 ev/s (jank, ANIM-005) ; correct : batching + virtualisation (STREAM-002). Incorrect : animation de l'ensemble de la liste à chaque arrivée ; correct : ANIM-011.
 
 - **STREAM-001 (MUST)** — Un flux temps réel est rendu par Log Viewer (brut) ou Activity Feed (structuré) ; pas de conteneur nouveau (COMP-USE-001).
-- **STREAM-002 (MUST)** — Throttling de rendu : les événements sont groupés par lots de 100 ms maximum (valeur locale), la liste est virtualisée au-delà de 500 items (TABLE-008, ANIM-011).
+- **STREAM-002 (MUST)** — Throttling de rendu : les événements sont groupés par lots de 100 ms maximum (valeur locale), la liste est virtualisée au-delà de 500 items — seuil dérogatoire au seuil général DATA-001 (> 200 lignes), justifié par le débit temps réel (ANIM-011).
 - **STREAM-003 (MUST)** — Contrôles obligatoires dans la toolbar : pause/reprise (LIVE-002), filtre par type, Connection Status (CONN-001) ; auto-scroll suspendu à la remontée utilisateur (FEED-002).
 - **STREAM-004 (MUST)** — Pause = le flux continue d'arriver en mémoire (compteur « n en attente » affiché) et se rejoue à la reprise ; les événements ne sont jamais perdus silencieusement.
 - **STREAM-005 (SHOULD)** — Débit élevé : compteur « n ev/s » en `type.mono.sm` dans la toolbar pour rendre le détail perceptible (VIS-003).
@@ -92,7 +92,7 @@ Composants du domaine opérationnel : agents, tâches, builds, exécutions, conn
 
 - Promu dans tokens/README.md depuis la v1.0 : `layout.exec.node.size` = 12 px (nœud d'Execution Timeline et de Timeline ; le point inline de statut reste `radius.full` + 8 px, documenté dans data-display.md).
 - `stream.render.batch.ms` = 100 ms — paramètre de throttling du rendu (candidat à promotion en token technique).
-- `stream.virtualize.threshold` = 500 items — seuil partagé avec LOG-005 et TABLE-008 (candidat à promotion).
+- `stream.virtualize.threshold` = 500 items — seuil partagé avec LOG-005 (candidat à promotion) ; le seuil général des tables et listes reste 200 lignes (DATA-001).
 - Couleurs de coloration syntaxique (data-display.md CODE-003) : si réutilisées au-delà du Code Block, promouvoir en tokens sémantiques `color.code.*`.
 
 ## Registre des règles

@@ -76,7 +76,7 @@ Ne jamais consulter un seul fichier isolément : les composants supposent les fo
 
 ## 6. Registre central des règles
 
-Index complet des 434 règles du système (397 règles + 37 points de checklist V-xx). Pour le détail et la justification d'une règle, ouvrir le fichier indiqué.
+Index complet des 436 règles du système (399 règles + 37 points de checklist V-xx). Pour le détail et la justification d'une règle, ouvrir le fichier indiqué.
 
 
 ### Principes — Identité (`principles/identity.md`)
@@ -240,8 +240,8 @@ Index complet des 434 règles du système (397 règles + 37 points de checklist 
 |---|---|---|
 | ANIM-004 | Patrons nommés fermés | MUST |
 | ANIM-005 | Propriétés animables limitées | MUST |
-| ANIM-006 | Feedback ≤ 200 ms | MUST |
-| ANIM-007 | prefers-reduced-motion | MUST |
+| ANIM-006 | Renvoi : voir UX-002 | MUST |
+| ANIM-007 | Renvoi : voir ANIM-002 | MUST |
 | ANIM-008 | État permanent lisible statiquement | MUST |
 | ANIM-009 | Effets interdits | MUST |
 | ANIM-010 | Pas d'animation bloquante | MUST |
@@ -472,6 +472,13 @@ Index complet des 434 règles du système (397 règles + 37 points de checklist 
 | STREAM-004 | Pause sans perte d'événements | MUST |
 | STREAM-005 | Compteur de débit affiché | SHOULD |
 
+### Composants — Shared Components (`components/shared.md`)
+
+| ID | Titre | Niveau |
+|---|---|---|
+| SHARED-001 | Consommation identique aux composants du catalogue (COMP-USE-001/002) | MUST |
+| SHARED-002 | Une seule implémentation par composition, documentée ici | MUST |
+
 ### Patterns — Layouts et navigation (`patterns/layouts.md`)
 
 | ID | Titre | Niveau |
@@ -561,7 +568,7 @@ Index complet des 434 règles du système (397 règles + 37 points de checklist 
 | KEYB-003 | Raccourcis affichés dans menus et tooltips, aide `?` complète | MUST |
 | KEYB-004 | Navigation clavier complète, Escape en cascade | MUST |
 | SEARCH-001 | Palette unique, niveau 4, 640 px, Escape/clic extérieur | MUST |
-| SEARCH-002 | Fuzzy, quatre groupes ordonnés, 5 résultats par groupe | MUST |
+| SEARCH-002 | Fuzzy, cinq groupes ordonnés, 5 résultats par groupe | MUST |
 | SEARCH-003 | Palette intégralement clavier, sélection et requête conservées | MUST |
 | SEARCH-004 | Navigation directe + mise en évidence de la cible | MUST |
 

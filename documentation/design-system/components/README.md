@@ -28,6 +28,8 @@ Les fondations (`tokens/README.md`, `foundations/*`, `principles/*`) définissen
 
 Composants de fondation réutilisés partout : Status Indicator (COLOR-STATE-001), Tooltip, Skeleton Loader, Empty State.
 
+Compositions documentées qui ne sont pas des composants du catalogue : chips de filtres actifs (DATA-003, DATA-006) et bouton flottant « Resume follow » (DATA-005) — compositions de composants existants, décrites dans `patterns/data-density.md` §4.
+
 ## 3. Matrice états × composants de base
 
 Légende : M = obligatoire (MUST), O = optionnel selon variante, — = non applicable.

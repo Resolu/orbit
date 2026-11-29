@@ -368,8 +368,6 @@ Le dépôt ne contenant pas encore d'implémentation frontend, la convention sui
 | COLOR-STATE-003 | Pas d'état ni de couleur d'état locale à un plugin | MUST |
 | TYPO-SCALE-001 | Échelle typographique fermée | MUST |
 | TYPO-SCALE-002 | micro interdit en lecture continue | MUST |
-
-Règles d'espacement : voir `foundations/spacing.md` (SPACE-001 à SPACE-006).
 | RADIUS-001 | Échelle de rayons fermée, rayon interne cohérent | MUST |
 | RADIUS-002 | radius.full fonctionnel uniquement | MAY |
 | SHADOW-001 | Pas d'ombre sous le niveau 2 | MUST |
@@ -380,3 +378,5 @@ Règles d'espacement : voir `foundations/spacing.md` (SPACE-001 à SPACE-006).
 | LAYOUT-BP-001 | Validation aux trois régimes de largeur | MUST |
 | LAYOUT-BP-002 | Colonnes primary/secondary, pas de scroll horizontal par défaut | MUST |
 | LAYOUT-Z-001 | Z-index par couches nommées uniquement | MUST |
+
+Règles d'espacement : voir `foundations/spacing.md` (SPACE-001 à SPACE-006).

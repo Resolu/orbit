@@ -58,7 +58,7 @@ Conforme à SIDEBAR-001 à SIDEBAR-006 (largeurs 240/56, items 36 px, groupes co
 - Chaque vue suit l'anatomie standard de LAYOUT-010–018 : header de vue (titre + filtres + actions, DASH-001), contenu principal unique (DASH-004), side panel optionnel.
 - **CUI-204 (MUST)** — Le scroll est indépendant par zone (LAYOUT-017) ; les tableaux appliquent TABLE-001 à TABLE-008 (densités, colonnes primary/secondary, virtualisation > 200 lignes).
 - **CUI-205 (MUST)** — Toute vue native est validée aux trois régimes compact / regular / wide (LAYOUT-BP-001) ; en dessous de 1024 × 720, l'invite d'agrandissement est affichée (LAYOUT-018).
-- **CUI-206 (PROPOSED)** — Aucune page native ne s'ouvre en fenêtre secondaire en v1 (LAYOUT-016) ; les logs consultables en parallèle passent par la possibilité d'ouvrir deux vues en split (voir 12 §5) — sinon la fenêtre secondaire reste une évolution post-v1.
+- **CUI-206 (PROPOSED)** — Aucune page native ne s'ouvre en fenêtre secondaire en v1 (LAYOUT-016) ; la fenêtre secondaire reste une évolution post-v1.
 
 ## 5. États et comportements transverses
 
@@ -91,7 +91,7 @@ Toutes les pages implémentent les huit états d'interface (UX-006, EMPTY-001..0
 |---|---|---|
 | CUI-201 | Header : pas d'action destructive, ≤ 7 contrôles | MUST |
 | CUI-202 | Indicateur d'état du système toujours visible | MUST |
-| CUI-203 | Pas de sélecteur de thème ni de compte en v1 ; densité dans Paramètres | PROPOSED |
+| CUI-203 | Pas de sélecteur de thème ni de compte en v1 ; densité dans Paramètres | VALIDATED |
 | CUI-204 | Scroll indépendant, tables conformes TABLE-* | MUST |
 | CUI-205 | Validation aux trois régimes ; invite < 1024 px | MUST |
 | CUI-206 | Pas de fenêtre secondaire native en v1 | PROPOSED |
