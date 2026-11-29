@@ -40,6 +40,7 @@ from orbit.core.plugins.lifecycle.manager import LifecycleManager
 from orbit.core.plugins.loader.loader import PluginLoader
 from orbit.core.plugins.manager.manager import PluginManager
 from orbit.core.plugins.registry.registry import PluginRegistry
+from orbit.core.sdkhost.factory import SdkContextFactory
 from orbit.core.services import ServiceRegistry, ServiceState
 from orbit.core.storage.manager import StorageManager
 
@@ -276,8 +277,20 @@ class OrbitApp:
             self._registry.register(plugin_registry)
             loader = PluginLoader(self._paths.plugins_dir, plugin_registry)
             self._registry.register(loader)
+            # Prompt 03-01: the SdkContextFactory assembles the orbit.sdk
+            # providers of every activation (ARCH-002 — the Core imports the
+            # SDK, never the opposite).
             lifecycle = LifecycleManager(
-                plugin_registry, loader, event_bus, configuration=config_manager
+                plugin_registry,
+                loader,
+                event_bus,
+                configuration=config_manager,
+                context_factory=SdkContextFactory(
+                    event_bus=event_bus,
+                    configuration=config_manager,
+                    storage=storage,
+                    logging_system=logging_system,
+                ),
             )
             self._registry.register(lifecycle)
             pipeline = InstallationPipeline(

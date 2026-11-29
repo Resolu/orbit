@@ -12,9 +12,10 @@ content of the plugins (arch. 03 §1).
 
 Sequences implemented (arch. 06 §3.3/§3.4, §3.1):
 
-- **Activate**: Load (via the PluginLoader, prompt 02-03) → minimal plugin
-  context (identity only; the full SDK proxies arrive in phase 03) →
-  ``on_initialize`` with timeout → MANIFEST-001 reconciliation of the
+- **Activate**: Load (via the PluginLoader, prompt 02-03) → plugin context
+  (the ``orbit.sdk.PluginContext`` contract, prompt 03-01, providers wired
+  by the SdkContextFactory) → ``on_initialize`` with timeout →
+  MANIFEST-001 reconciliation of the
   declared capabilities against the effective registrations →
   ``on_start`` with timeout → ``Active`` + ``plugin.started``. Any failure
   at any point triggers the **Core-side compensation** (undo of the
@@ -49,6 +50,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Final
@@ -68,7 +70,10 @@ from orbit.core.plugins.registry.registry import (
     PluginRegistry,
 )
 from orbit.core.plugins.registry.states import PluginState
+from orbit.core.sdkhost.factory import SdkContextFactory
 from orbit.core.services import Service, ServiceState
+from orbit.sdk._host import SdkProviders
+from orbit.sdk.context import PluginContext as SdkPluginContext
 
 __all__ = [
     "IllegalTransitionError",
@@ -149,41 +154,55 @@ class PluginUnloadedError(LifecycleError):
     operation fails with ``PluginUnloaded``)."""
 
 
-# --- Minimal plugin context (identity only until the SDK, phase 03) ------------
+# --- Plugin context (the orbit.sdk contract, prompt 03-01, ARCH-002) ---------
 
 
-class PluginLifecycleContext:
-    """The minimal context handed to the lifecycle hooks (prompt 02-04 task 6).
+class PluginLifecycleContext(SdkPluginContext):
+    """The context handed to the lifecycle hooks: the public
+    :class:`orbit.sdk.PluginContext` contract (prompt 03-01) plus the
+    Core-side generic reversible-registration mechanism (prompt 02-04
+    task 5).
 
-    It carries the plugin **identity** only — the full SDK proxies
-    (``ctx.config``, ``ctx.storage``, ``ctx.ui``...) arrive with the SDK in
-    phase 03 (ARCH-002). It exposes the generic reversible-registration
-    mechanism (:meth:`register`) through which the later phases' registries
-    will record their inscriptions, and it can be **invalidated** by the
-    Destroy step: afterwards every operation raises
-    :class:`PluginUnloadedError` (arch. 06 §3.1).
+    The identity (``plugin_id``, ``plugin_version``, ``instance_id``,
+    ``sdk_version``) and the six v1 services (``logger``, ``config``,
+    ``storage``, ``resources``, ``events``, ``lifecycle``) come from the SDK
+    contract; the service providers are assembled by the
+    :class:`~orbit.core.sdkhost.factory.SdkContextFactory` when one is wired
+    (otherwise the services raise ``CapabilityUnavailable``). The
+    ``register``/``registrations`` methods are the plugin-facing end of the
+    generic reversible-registration mechanism — Core-side bookkeeping, kept
+    here (and not in the SDK) because it manipulates the activation ledger.
 
-    A hook whose timeout fired but whose thread still runs cannot leak a late
-    registration: it is refused (closed ledger or invalidated context).
+    The context is **created at Initialize** and **invalidated at Destroy**
+    (SDK-002, arch. 06 §3.1): afterwards every SDK service call raises
+    :class:`orbit.sdk.PluginUnloadedError` and no further registration is
+    possible. A hook whose timeout fired but whose thread still runs cannot
+    leak a late registration (closed ledger or invalidated context).
     """
 
-    def __init__(self, ledger: ActivationLedger, *, plugin_id: str, version: str) -> None:
+    __slots__ = ("_ledger",)
+
+    def __init__(
+        self,
+        ledger: ActivationLedger,
+        *,
+        plugin_id: str,
+        version: str,
+        providers: SdkProviders | None = None,
+    ) -> None:
+        super().__init__(
+            plugin_id=plugin_id,
+            plugin_version=version,
+            instance_id=uuid.uuid4().hex,
+            providers=providers if providers is not None else SdkProviders(),
+        )
         self._ledger = ledger
-        self._plugin_id = plugin_id
-        self._version = version
-        self._invalidated = False
-
-    # --- identity (DEC-P08 groundwork; the full identity token is phase 03) --
-
-    @property
-    def plugin_id(self) -> str:
-        """Immutable plugin identifier (manifest ``id``)."""
-        return self._plugin_id
 
     @property
     def version(self) -> str:
-        """Plugin version (SemVer string)."""
-        return self._version
+        """Plugin version (SemVer string) — the phase-02 name of the
+        ``plugin_version`` identity field (kept for compatibility)."""
+        return self.plugin_version
 
     # --- generic reversible registration (prompt 02-04 task 5) ---------------
 
@@ -204,9 +223,9 @@ class PluginLifecycleContext:
             DuplicateRegistrationError: ``key`` is already registered.
             ActivationLedgerError: Invalid key or undo callback.
         """
-        if self._invalidated:
+        if self._state.invalidated:
             msg = (
-                f"The plugin context of {self._plugin_id!r} is invalidated "
+                f"The plugin context of {self.plugin_id!r} is invalidated "
                 "(PluginUnloaded): no further registration is possible"
             )
             raise PluginUnloadedError(msg)
@@ -218,9 +237,9 @@ class PluginLifecycleContext:
         Used by hooks (and tests) to observe the LC-006 withdrawal: during a
         stop, the registrations are gone **before** ``on_stop`` runs.
         """
-        if self._invalidated:
+        if self._state.invalidated:
             msg = (
-                f"The plugin context of {self._plugin_id!r} is invalidated "
+                f"The plugin context of {self.plugin_id!r} is invalidated "
                 "(PluginUnloaded): no registration is visible anymore"
             )
             raise PluginUnloadedError(msg)
@@ -229,8 +248,9 @@ class PluginLifecycleContext:
     # --- internals (LifecycleManager only) -----------------------------------
 
     def _invalidate(self) -> None:
-        """Destroy step: any further context operation fails (arch. 06 §3.1)."""
-        self._invalidated = True
+        """Destroy step: every further context/SDK operation fails
+        (arch. 06 §3.1, SDK-002)."""
+        self._state.invalidate()
 
 
 # --- Transition handle ----------------------------------------------------------
@@ -342,6 +362,7 @@ class LifecycleManager(Service):
         *,
         timeout_policy: TimeoutPolicy | None = None,
         configuration: ConfigurationManager | None = None,
+        context_factory: SdkContextFactory | None = None,
     ) -> None:
         """Wire the manager.
 
@@ -355,6 +376,11 @@ class LifecycleManager(Service):
             configuration: Optional ConfigurationManager (prompt 01-04);
                 when wired, the global ``[plugins] stop_timeout_seconds`` and
                 the per-plugin reserved override keys refine the timeouts.
+            context_factory: Optional SdkContextFactory (prompt 03-01) —
+                assembles the ``orbit.sdk`` service providers of each
+                activation (ARCH-002). When ``None``, the hooks receive a
+                context whose services raise ``CapabilityUnavailable`` (the
+                identity and the registration mechanism stay functional).
         """
         super().__init__(
             name=_SERVICE_NAME,
@@ -365,6 +391,7 @@ class LifecycleManager(Service):
         self._event_bus = event_bus
         self._timeout_policy = timeout_policy if timeout_policy is not None else TimeoutPolicy()
         self._configuration = configuration
+        self._context_factory = context_factory
         self._producer = event_bus.create_producer("lifecycle-manager")
         self._transitions: dict[str, TransitionHandle] = {}
         self._ledgers: dict[str, ActivationLedger] = {}
@@ -508,7 +535,18 @@ class LifecycleManager(Service):
 
             manifest, folder = self._resolve_manifest(record)
             loaded = self._loader.load(manifest, folder)
-            context = PluginLifecycleContext(ledger, plugin_id=plugin_id, version=loaded.version)
+            # Prompt 03-01: the hooks receive the orbit.sdk.PluginContext
+            # contract; the providers are assembled Core-side (ARCH-002).
+            providers = (
+                self._context_factory.create_providers(
+                    plugin_id=plugin_id, manifest=manifest, folder=folder
+                )
+                if self._context_factory is not None
+                else None
+            )
+            context = PluginLifecycleContext(
+                ledger, plugin_id=plugin_id, version=loaded.version, providers=providers
+            )
             self._contexts[plugin_id] = context
 
             await self._run_hook(
@@ -558,6 +596,13 @@ class LifecycleManager(Service):
                 graceful = False
                 failure = error
                 self._journal_forced_stop(plugin_id, error)
+
+        # Prompt 03-01: release the SDK resources after the plugin had its
+        # documented on_stop opportunity. In a forced stop this is the
+        # backstop that cancels inventoried tasks, signals inventoried
+        # threads and withdraws forgotten SDK subscriptions before Destroy.
+        if context is not None:
+            await context._teardown()
 
         # Destroy: the context is invalidated — any later SDK-style operation
         # fails with PluginUnloaded (arch. 06 §3.1).
@@ -694,6 +739,7 @@ class LifecycleManager(Service):
             ledger.undo_all()
         if context is not None:
             self._contexts.pop(plugin_id, None)
+            await context._teardown()
             context._invalidate()
         if loaded is not None:
             try:

@@ -1,0 +1,223 @@
+"""PluginContext — the identity and service hub handed to every plugin
+(prompt 03-01, arch. 07 §2, SDK-001/002, DEC-P08).
+
+The context is **created by the Core** (the LifecycleManager, at the
+Initialize step) and **invalidated at Destroy** (SDK-002): afterwards every
+service call raises :class:`~orbit.sdk.errors.PluginUnloadedError` — no
+ghost effect, including through proxies captured by the plugin.
+
+Identity (SDK-001, DEC-P08): ``plugin_id``, ``plugin_version``,
+``instance_id`` (unique per activation) and ``sdk_version`` are emitted by
+the Core, carried by a frozen value object and exposed as read-only
+properties — a plugin cannot rewrite them. The Core re-verifies the
+identity on every proxied operation (arch. 03 §4); in-process bypasses of
+Python's attribute model are out of scope (ARCH-007: permissions are not a
+sandbox).
+
+Surfaces deliberately **NOT exposed** in SDK 1.0 (prompt 03-01 task 12):
+``ctx.api``, ``ctx.tools``, ``ctx.mcp``, ``ctx.capabilities``,
+``ctx.permissions``, ``ctx.secrets`` (OQ-07: absence is a decision, not an
+omission) - they arrive in phases 05-08 as backward-compatible MINOR
+additions (DEC-P10, arch. 18 §2.1; see ``sdk/CHANGELOG.md``).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from typing import Any
+
+from orbit.sdk._host import SdkProviders
+from orbit.sdk._state import ContextState, Identity
+from orbit.sdk.config import PluginConfig
+from orbit.sdk.events import EventBusAccess
+from orbit.sdk.lifecycle import LifecycleAccess
+from orbit.sdk.logger import Logger
+from orbit.sdk.resources import ResourceReader
+from orbit.sdk.storage import PluginStorage
+from orbit.sdk.version import SDK_VERSION
+
+__all__ = ["PluginContext"]
+
+
+class PluginContext:
+    """The public contract between a plugin and the Core (arch. 07 §2).
+
+    Constructed by the Core only — never by a plugin. Attributes are
+    read-only; the service sub-contexts (``logger``, ``config``, ``storage``,
+    ``resources``, ``events``, ``lifecycle``) are the only way a plugin
+    reaches the Core (ARCH-002).
+    """
+
+    __slots__ = (
+        "_config",
+        "_events",
+        "_lifecycle",
+        "_logger",
+        "_operation_timeout",
+        "_providers",
+        "_resources",
+        "_state",
+        "_storage",
+    )
+
+    def __init__(
+        self,
+        *,
+        plugin_id: str,
+        plugin_version: str,
+        instance_id: str,
+        providers: SdkProviders,
+        operation_timeout: float = 10.0,
+    ) -> None:
+        """Build one activation context (Core-side; SDK 1.0, SemVer DEC-P10).
+
+        Args:
+            plugin_id: Immutable plugin identifier (manifest ``id``).
+            plugin_version: Plugin SemVer (manifest ``version``).
+            instance_id: Unique identifier of this activation (Core-emitted).
+            providers: Host-side providers wiring the services (ARCH-002);
+                a ``None`` provider yields a service raising
+                :class:`~orbit.sdk.errors.CapabilityUnavailable`.
+            operation_timeout: Default timeout of the guarded operations
+                (GLOB-003; SDK-003).
+        """
+        if operation_timeout <= 0:
+            msg = f"The operation timeout must be > 0, got {operation_timeout}"
+            raise ValueError(msg)
+        state = ContextState(
+            Identity(
+                plugin_id=plugin_id,
+                plugin_version=plugin_version,
+                instance_id=instance_id,
+                sdk_version=SDK_VERSION,
+            )
+        )
+        self._state = state
+        self._providers = providers
+        self._operation_timeout = operation_timeout
+        self._logger = Logger(state, providers.logger)
+        self._config = PluginConfig(state, providers.config, timeout=operation_timeout)
+        self._storage = PluginStorage(state, providers.storage, timeout=operation_timeout)
+        self._resources = ResourceReader(state, providers.resources, timeout=operation_timeout)
+        self._events = EventBusAccess(state, providers.events)
+        self._lifecycle = LifecycleAccess(state, providers.lifecycle)
+
+    # ------------------------------------------------------- identity (SDK-001) ---
+
+    @property
+    def plugin_id(self) -> str:
+        """Immutable plugin identifier (manifest ``id``) — read-only (SDK-001)."""
+        return self._state.identity.plugin_id
+
+    @property
+    def plugin_version(self) -> str:
+        """Plugin SemVer (manifest ``version``) — read-only (SDK-001)."""
+        return self._state.identity.plugin_version
+
+    @property
+    def instance_id(self) -> str:
+        """Unique identifier of this activation — read-only (SDK-001)."""
+        return self._state.identity.instance_id
+
+    @property
+    def sdk_version(self) -> str:
+        """SemVer of the ``orbit.sdk`` contract in use — read-only (SDK-005)."""
+        return self._state.identity.sdk_version
+
+    # ------------------------------------------------------------ services ---
+
+    @property
+    def logger(self) -> Logger:
+        """Correlated logger: ``plugin_id``/``invocation_id`` are injected by
+        the proxy and cannot be forged (arch. 03 §6)."""
+        return self._logger
+
+    @property
+    def config(self) -> PluginConfig:
+        """Merged, schema-validated configuration (arch. 07 §3.2, arch. 15 §2)."""
+        return self._config
+
+    @property
+    def storage(self) -> PluginStorage:
+        """Isolated document/KV store (arch. 07 §3.3, arch. 15 §3, STOR-001)."""
+        return self._storage
+
+    @property
+    def resources(self) -> ResourceReader:
+        """Sandboxed reader of the plugin ``assets/`` folder, with the i18n
+        catalogue (STRUCT-003, I18N-001)."""
+        return self._resources
+
+    @property
+    def events(self) -> EventBusAccess:
+        """Publication/subscription through the Core bus (arch. 07 §3.6,
+        CORE-005). Authorization perimeter: **temporary** — the plugin
+        namespace ``event.<id>.*`` only, until the phase 05 PermissionManager."""
+        return self._events
+
+    @property
+    def lifecycle(self) -> LifecycleAccess:
+        """Inventoried task/thread helpers and health reporting (arch. 07 §4,
+        PLUGIN-CLS-004)."""
+        return self._lifecycle
+
+    # -------------------------------------------------- internals (Core-side) ---
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        """Allow the **first** assignment only (the Core-side construction,
+        including in Core-side subclasses); reject every later write of any
+        attribute (SDK-001)."""
+        slots: set[str] = set()
+        for klass in type(self).__mro__:
+            slots.update(getattr(klass, "__slots__", ()))
+        if name in slots and not hasattr(self, name):
+            object.__setattr__(self, name, value)
+            return
+        msg = (
+            f"{type(self).__name__} is frozen: attribute {name!r} cannot be "
+            "written by plugin code (SDK-001)"
+        )
+        raise AttributeError(msg)
+
+    def __delattr__(self, name: str) -> None:
+        msg = (
+            f"{type(self).__name__} is frozen: attribute {name!r} cannot be "
+            "deleted by plugin code (SDK-001)"
+        )
+        raise AttributeError(msg)
+
+    def new_invocation_id(self) -> str:
+        """Return a fresh correlation identifier for one proxied operation
+        (arch. 03 §6: Core-stamped, never plugin-declared)."""
+        return uuid.uuid4().hex
+
+    async def _teardown(self) -> None:
+        """Stop step (Core-side, LC-006/SDK-002 groundwork, idempotent):
+        cancel the inventoried ``cancel_on_stop`` tasks, signal and join the
+        inventoried threads, withdraw every SDK-side subscription
+        (``on_change``, ``subscribe``, ``on_state_change``) and release the
+        host-side per-plugin resources (config watcher, storage connection).
+
+        Runs after the plugin ``on_stop`` hook (or after a forced-stop
+        timeout); the Destroy step (:meth:`_invalidate`) follows it.
+        """
+        if self._state.stopped:
+            return
+        self._state.stopped = True
+        # Tasks are scheduled immediately but only start on the next loop
+        # turn. Give non-cancelled tasks that turn before the Stop inventory
+        # is shut down; cancel-on-stop tasks are then cancelled as usual.
+        await asyncio.sleep(0)
+        self._lifecycle._shutdown_inventory()
+        self._events._withdraw_subscriptions()
+        self._config._withdraw_subscriptions()
+        if self._providers.config is not None:
+            self._providers.config.stop(self._state.identity.plugin_id)
+        if self._providers.storage is not None:
+            self._providers.storage.stop(self._state.identity.plugin_id)
+
+    def _invalidate(self) -> None:
+        """Destroy step (SDK-002, arch. 06 §3.1): every later SDK operation
+        raises :class:`~orbit.sdk.errors.PluginUnloadedError`."""
+        self._state.invalidate()

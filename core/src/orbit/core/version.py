@@ -15,8 +15,10 @@ from __future__ import annotations
 #: Version of the Orbit Core (the product itself).
 ORBIT_CORE_VERSION: str = "0.1.0"
 
-#: Version of the Orbit SDK contract shipped by the Core (``orbit.sdk``).
-ORBIT_SDK_VERSION: str = "0.1.0"
+#: Version of the Orbit SDK contract shipped by the Core (``orbit.sdk``) —
+#: SDK 1.0.0 since prompt 03-01 (SemVer initial contract, DEC-P10/SDK-005);
+#: kept in sync with ``sdk/pyproject.toml``.
+ORBIT_SDK_VERSION: str = "1.0.0"
 
 __all__ = [
     "ORBIT_CORE_VERSION",

@@ -1,0 +1,86 @@
+"""SdkContextFactory — the Core-side construction of ``orbit.sdk`` contexts
+(prompt 03-01, ARCH-002: the Core imports the SDK, never the opposite).
+
+The factory assembles, for one activation, the provider bundle that wires
+the SDK services onto the Core components (EventBus 01-03,
+ConfigurationManager 01-04, LoggingSystem 01-05, StorageManager 01-06). The
+LifecycleManager (02-04) calls it at the Initialize step; a ``None`` factory
+(the default when the bootstrap does not wire one) yields a context whose
+services raise :class:`~orbit.sdk.errors.CapabilityUnavailable` — the
+identity and the generic registration mechanism stay fully functional.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from orbit.core.sdkhost.providers import (
+    SdkConfigProvider,
+    SdkEventProvider,
+    SdkLifecycleProvider,
+    SdkLoggerProvider,
+    SdkResourceProvider,
+    SdkStorageProvider,
+)
+from orbit.sdk._host import SdkProviders
+
+if TYPE_CHECKING:
+    from orbit.core.config.manager import ConfigurationManager
+    from orbit.core.events.bus import EventBus
+    from orbit.core.logging.system import LoggingSystem
+    from orbit.core.manifest.model import PluginManifest
+    from orbit.core.storage.manager import StorageManager
+
+__all__ = ["SdkContextFactory"]
+
+
+class SdkContextFactory:
+    """Builds the :class:`~orbit.sdk._host.SdkProviders` bundle of one
+    activation from the Core components available to it."""
+
+    def __init__(
+        self,
+        *,
+        event_bus: EventBus | None = None,
+        configuration: ConfigurationManager | None = None,
+        storage: StorageManager | None = None,
+        logging_system: LoggingSystem | None = None,
+    ) -> None:
+        self._event_bus = event_bus
+        self._configuration = configuration
+        self._storage = storage
+        self._logging_system = logging_system
+        self._storage_provider = SdkStorageProvider(storage)
+
+    def create_providers(
+        self, *, plugin_id: str, manifest: PluginManifest, folder: Path
+    ) -> SdkProviders:
+        """Assemble the providers of one activation (identity comes from the
+        LifecycleManager; the config metadata comes from the manifest).
+
+        Args:
+            plugin_id: Immutable plugin identifier (manifest ``id``).
+            manifest: The validated manifest of this activation.
+            folder: The plugin source folder (``assets/`` lives inside).
+        """
+        schema_path: Path | None = None
+        if manifest.config_schema_path:
+            candidate = folder / manifest.config_schema_path
+            if candidate.is_file():
+                schema_path = candidate
+        return SdkProviders(
+            logger=SdkLoggerProvider(self._logging_system),
+            config=SdkConfigProvider(
+                self._configuration,
+                defaults=manifest.config_defaults or {},
+                schema_path=schema_path,
+                plugin_id=plugin_id,
+                host_loop=asyncio.get_running_loop(),
+            ),
+            storage=self._storage_provider,
+            events=SdkEventProvider(self._event_bus),
+            resources=SdkResourceProvider(folder),
+            lifecycle=SdkLifecycleProvider(self._event_bus),
+        )

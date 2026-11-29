@@ -1,0 +1,228 @@
+"""Host-side provider contracts of ``orbit.sdk`` — **private** module.
+
+The SDK never imports the Core (ARCH-002): the *Core* constructs every
+:class:`~orbit.sdk.PluginContext` and hands it a bundle of **providers**
+implementing the protocols below on top of its internal components
+(EventBus, ConfigurationManager, StorageManager, LoggingSystem). A plugin
+only sees the public service proxies built over these protocols.
+
+Rules applied here:
+
+- a provider protocol is a **contract**, not an implementation: the SDK
+  knows no Core type, only the plain data types of :mod:`orbit.sdk.contracts`
+  and :mod:`orbit.sdk.storage`;
+- a ``None`` provider means "not wired in this deployment": the
+  corresponding service raises
+  :class:`~orbit.sdk.errors.CapabilityUnavailable` instead of failing
+  obscurely;
+- the authorization checks (event namespace, path sandboxes) live in the
+  provider — Core-side (arch. 03 §4, ARCH-004: verified at every
+  invocation, never cached).
+"""
+
+from __future__ import annotations
+
+import logging
+from abc import abstractmethod
+from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from orbit.sdk.contracts import ConfigChange, Event, StateChange, Unsubscribe
+
+__all__ = [
+    "ConfigProvider",
+    "EventProvider",
+    "LifecycleProvider",
+    "LoggerProvider",
+    "ResourceProvider",
+    "SdkProviders",
+    "StorageProvider",
+]
+
+
+class LoggerProvider:
+    """Host-side logger source (arch. 03 §6, arch. 07 §3.1)."""
+
+    @abstractmethod
+    def get_logger(self, plugin_id: str) -> logging.Logger:
+        """Return the hierarchical logger of the plugin (``orbit.plugins.<id>``)."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def correlation_scope(
+        self, plugin_id: str, invocation_id: str
+    ) -> AbstractContextManager[Any]:
+        """Bind the Core-controlled correlation fields for the dynamic extent.
+
+        The plugin cannot forge these fields: they are set by the proxy from
+        the verified identity (arch. 03 §6).
+        """
+        raise NotImplementedError
+
+
+class ConfigProvider:
+    """Host-side configuration source (arch. 07 §3.2, arch. 15 §2)."""
+
+    @abstractmethod
+    def merged_values(self, plugin_id: str) -> Mapping[str, Any]:
+        """Return the merged, schema-validated configuration of the plugin."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def subscribe_changes(
+        self, plugin_id: str, callback: Callable[[ConfigChange], None]
+    ) -> Unsubscribe:
+        """Call ``callback`` on every validated hot change (CFG-002)."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def stop(self, plugin_id: str) -> None:
+        """Release the watcher/subscriptions of the plugin (idempotent)."""
+        raise NotImplementedError
+
+
+class StorageProvider:
+    """Host-side document/KV store of a plugin (arch. 07 §3.3, arch. 15 §3)."""
+
+    @abstractmethod
+    def get(self, plugin_id: str, collection: str, key: str) -> dict[str, Any] | None:
+        raise NotImplementedError
+
+    @abstractmethod
+    def set(
+        self, plugin_id: str, collection: str, key: str, document: Mapping[str, Any]
+    ) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    def delete(self, plugin_id: str, collection: str, key: str) -> bool:
+        raise NotImplementedError
+
+    @abstractmethod
+    def query(
+        self,
+        plugin_id: str,
+        collection: str,
+        filter: Mapping[str, Any] | None,
+        *,
+        limit: int,
+        cursor: str | None,
+    ) -> tuple[tuple[dict[str, Any], ...], str | None]:
+        """Return ``(items, next_cursor)`` for one page of the collection."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def transaction(self, plugin_id: str) -> AbstractContextManager[None]:
+        """Atomic local transaction (STOR-002); nesting refused."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def blob_put(self, plugin_id: str, name: str, data: bytes | Path) -> str:
+        """Store a blob, return its reference (STOR-003)."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def blob_get(self, plugin_id: str, ref: str) -> bytes:
+        raise NotImplementedError
+
+    @abstractmethod
+    def blob_path(self, plugin_id: str, ref: str) -> Path:
+        """Read-only, sandboxed path of a stored blob (STOR-001)."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def tmp_write(self, plugin_id: str, name: str, data: bytes) -> Path:
+        """Write a temporary file (``data/plugins/<id>/tmp/``)."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def tmp_read(self, plugin_id: str, name: str) -> bytes:
+        raise NotImplementedError
+
+    @abstractmethod
+    def tmp_path(self, plugin_id: str, name: str) -> Path:
+        raise NotImplementedError
+
+    @abstractmethod
+    def tmp_clear(self, plugin_id: str) -> None:
+        """Purge the tmp space (STOR-004)."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def stop(self, plugin_id: str) -> None:
+        """Close the plugin store connection (idempotent; STOR-002)."""
+        raise NotImplementedError
+
+
+class EventProvider:
+    """Host-side publication/subscription with Core-side authorization
+    (arch. 07 §3.6, CORE-005, ARCH-004)."""
+
+    @abstractmethod
+    def publish(self, plugin_id: str, event_type: str, data: Mapping[str, Any]) -> Event:
+        """Publish ``event_type`` in the plugin namespace; returns the stamped event."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def subscribe(
+        self,
+        plugin_id: str,
+        pattern: str,
+        dispatcher: Callable[[Event], Any],
+        *,
+        buffered: bool,
+    ) -> Unsubscribe:
+        """Subscribe; ``dispatcher`` receives Core-stamped :class:`Event` objects."""
+        raise NotImplementedError
+
+
+class ResourceProvider:
+    """Host-side, sandboxed reader of the plugin ``assets/`` folder
+    (arch. 07 §3, arch. 04 §4, STRUCT-003)."""
+
+    @abstractmethod
+    def read_bytes(self, plugin_id: str, relative: str) -> bytes:
+        raise NotImplementedError
+
+    @abstractmethod
+    def read_text(self, plugin_id: str, relative: str, encoding: str) -> str:
+        raise NotImplementedError
+
+    @abstractmethod
+    def exists(self, plugin_id: str, relative: str) -> bool:
+        raise NotImplementedError
+
+    @abstractmethod
+    def stamp(self, plugin_id: str, relative: str) -> int | None:
+        """Cheap change stamp (mtime ns) of an asset, ``None`` when absent."""
+        raise NotImplementedError
+
+
+class LifecycleProvider:
+    """Host-side state-change source (arch. 07 §4, LC-004)."""
+
+    @abstractmethod
+    def subscribe_state(
+        self, plugin_id: str, dispatcher: Callable[[StateChange], None]
+    ) -> Unsubscribe:
+        """Call ``dispatcher`` on every state change of the plugin."""
+        raise NotImplementedError
+
+
+@dataclass(frozen=True, slots=True)
+class SdkProviders:
+    """Bundle of host-side providers handed to a :class:`PluginContext`.
+
+    A ``None`` field means the service is not wired in this deployment: the
+    service proxy raises :class:`~orbit.sdk.errors.CapabilityUnavailable`.
+    """
+
+    logger: LoggerProvider | None = None
+    config: ConfigProvider | None = None
+    storage: StorageProvider | None = None
+    events: EventProvider | None = None
+    resources: ResourceProvider | None = None
+    lifecycle: LifecycleProvider | None = None

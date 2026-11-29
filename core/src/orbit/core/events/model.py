@@ -18,10 +18,11 @@ unregistered type is an explicit error.
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, RootModel, model_validator
 
 from orbit.core.events.patterns import (
     EventPattern,
@@ -188,6 +189,22 @@ class ToolInvokedData(BaseModel):
     caller: str
 
 
+
+class PluginEventData(RootModel[dict[str, Any]]):
+    """Permissive payload of the plugin event types (``event.*``), prompt
+    03-01: the payload must be a **JSON-ready** mapping (declared schemas for
+    plugin events arrive with the permission model in phase 05)."""
+
+    @model_validator(mode="after")
+    def _json_ready(self) -> PluginEventData:
+        try:
+            json.dumps(self.root)
+        except (TypeError, ValueError) as error:
+            msg = f"The event payload must be JSON-ready: {error}"
+            raise ValueError(msg) from error
+        return self
+
+
 class EventTypeCatalogue:
     """Typed catalogue mapping event types to their payload schema.
 
@@ -242,7 +259,13 @@ class EventTypeCatalogue:
 
 
 def build_core_catalogue() -> EventTypeCatalogue:
-    """Build the catalogue pre-declared with the Core's event types."""
+    """Build the catalogue pre-declared with the Core's event types.
+
+    The ``event.*`` patterns (added in prompt 03-01) declare the plugin
+    event namespace consumed by the SDK (``orbit.sdk`` publication): any
+    JSON-ready payload is accepted for plugin events; the TEMPORARY
+    authorization check (namespace) lives in the SDK host provider.
+    """
     catalogue = EventTypeCatalogue()
     catalogue.register("plugin.*.state.changed", PluginStateChangedData)
     catalogue.register("plugin.*.started", PluginStartedData)
@@ -251,4 +274,10 @@ def build_core_catalogue() -> EventTypeCatalogue:
     catalogue.register("core.config.changed", ConfigChangedData)
     catalogue.register("core.config.invalid", ConfigInvalidData)
     catalogue.register("tool.invoked", ToolInvokedData)
+    # Plugin event namespace (prompt 03-01): one pattern per allowed depth
+    # (a single-segment wildcard never crosses segment boundaries, arch. 03 §5.3).
+    catalogue.register("event.*.*", PluginEventData)
+    catalogue.register("event.*.*.*", PluginEventData)
+    catalogue.register("event.*.*.*.*", PluginEventData)
+    catalogue.register("event.*.*.*.*.*", PluginEventData)
     return catalogue
