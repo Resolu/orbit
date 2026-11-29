@@ -15,11 +15,13 @@ venv/
 .coverage.*
 htmlcov/
 
-# Runtime state — never committed (lives under ORBIT_HOME)
-data/
-logs/
-backups/
-config/
+# Runtime state — never committed (lives under ORBIT_HOME).
+# Anchored to the repository root: the source package core/src/orbit/core/
+# config/ must stay committable, unlike the runtime config/ directory.
+/data/
+/logs/
+/backups/
+/config/
 
 # OS / editor
 .DS_Store

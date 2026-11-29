@@ -6,7 +6,7 @@
 | **Phase** | 01 — Fondations |
 | **Ordre** | 7 / 51 |
 | **Prérequis** | 00-03 VALIDATED · 01-02 VALIDATED · 01-03 VALIDATED · décisions de `prompts/reports/decisions-journal.md` disponibles (DEC-P06) |
-| **Statut** | À faire |
+| **Statut** | VALIDATED |
 
 ## 1. Rappel du contexte projet
 

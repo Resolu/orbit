@@ -20,7 +20,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from orbit.core.app import OrbitApp, OrbitStartupError
-from orbit.core.defaults import DEFAULT_STOP_TIMEOUT_SECONDS
+from orbit.core.defaults import DEFAULT_PLUGINS_STOP_TIMEOUT_SECONDS
 from orbit.core.paths import OrbitPathError, OrbitPaths, resolve_orbit_paths
 
 logger = logging.getLogger("orbit.core.cli")
@@ -121,7 +121,9 @@ def _install_signal_handler(
         signal.signal(sig, lambda *_args: loop.call_soon_threadsafe(stop_event.set))
 
 
-def _cmd_stop(stop_wait_timeout: float = DEFAULT_STOP_TIMEOUT_SECONDS + _STOP_GRACE_SECONDS) -> int:
+def _cmd_stop(
+    stop_wait_timeout: float = DEFAULT_PLUGINS_STOP_TIMEOUT_SECONDS + _STOP_GRACE_SECONDS,
+) -> int:
     _configure_logging()
     try:
         paths = resolve_orbit_paths()

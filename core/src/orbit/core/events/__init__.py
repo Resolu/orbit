@@ -24,7 +24,9 @@ from orbit.core.events.bus import (
     Unsubscribe,
 )
 from orbit.core.events.model import (
+    ConfigChange,
     ConfigChangedData,
+    ConfigInvalidData,
     DuplicateEventTypeError,
     EventMeta,
     EventProducer,
@@ -47,7 +49,9 @@ __all__ = [
     "DEFAULT_DIAGNOSTIC_BUFFER_SIZE",
     "DEFAULT_SUBSCRIBER_QUEUE_SIZE",
     "AsyncEventHandler",
+    "ConfigChange",
     "ConfigChangedData",
+    "ConfigInvalidData",
     "DuplicateEventTypeError",
     "EventBus",
     "EventBusError",

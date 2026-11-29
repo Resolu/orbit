@@ -49,8 +49,10 @@ def make_app(orbit_home: Path, port: int) -> Callable[..., OrbitApp]:
     def _make(**kwargs: object) -> OrbitApp:
         paths = resolve_orbit_paths()
         typed_kwargs = {
-            "port": port,
-            "stop_timeout_seconds": 2.0,
+            "overrides": {
+                "server": {"port": port},
+                "plugins": {"stop_timeout_seconds": 2.0},
+            },
             **kwargs,  # type: ignore[arg-type]
         }
         return OrbitApp(paths, **typed_kwargs)  # type: ignore[arg-type]
@@ -144,7 +146,7 @@ async def test_stop_timeout_forces_stop_without_hanging(
     make_app: Callable[..., OrbitApp],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    app = make_app(stop_timeout_seconds=0.1)
+    app = make_app(overrides={"plugins": {"stop_timeout_seconds": 0.1}})
     app.registry.register(SlowStopService())
     await app.start()
 
@@ -164,7 +166,7 @@ async def test_occupied_port_fails_startup_explicitly(
         blocker.listen(1)
         occupied_port = int(blocker.getsockname()[1])
         monkeypatch.setenv("ORBIT_HOME", str(orbit_home))
-        app = OrbitApp(resolve_orbit_paths(), port=occupied_port)
+        app = OrbitApp(resolve_orbit_paths(), overrides={"server": {"port": occupied_port}})
 
         with pytest.raises(OrbitStartupError, match="HTTP server"):
             await app.start()
@@ -178,7 +180,7 @@ async def test_occupied_port_fails_startup_explicitly(
 )
 async def test_sigterm_triggers_graceful_stop(orbit_home: Path, port: int) -> None:
     paths = resolve_orbit_paths()
-    app = OrbitApp(paths, port=port)
+    app = OrbitApp(paths, overrides={"server": {"port": port}})
 
     async def scenario() -> AppState:
         loop = asyncio.get_running_loop()
@@ -202,7 +204,7 @@ async def test_startup_failure_on_unwritable_home(
     orbit_home.chmod(stat.S_IRUSR | stat.S_IXUSR)
     monkeypatch.setenv("ORBIT_HOME", str(orbit_home))
     paths = resolve_orbit_paths()
-    app = OrbitApp(paths, port=port)
+    app = OrbitApp(paths, overrides={"server": {"port": port}})
     try:
         with pytest.raises(Exception, match="not writable"):
             await app.start()

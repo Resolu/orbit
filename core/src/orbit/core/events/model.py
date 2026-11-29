@@ -31,7 +31,9 @@ from orbit.core.events.patterns import (
 )
 
 __all__ = [
+    "ConfigChange",
     "ConfigChangedData",
+    "ConfigInvalidData",
     "DuplicateEventTypeError",
     "EventMeta",
     "EventProducer",
@@ -115,10 +117,41 @@ class PluginStateChangedData(BaseModel):
     new_state: str
 
 
+class ConfigChange(BaseModel):
+    """One changed value in a ``core.config.changed`` payload (prompt 01-04).
+
+    ``old``/``new`` are JSON-ready values (``None`` when the key did not
+    exist or was removed); ``path`` is a dotted path inside the
+    configuration tree (ex. ``server.port``, ``plugins.overrides.<id>``).
+    """
+
+    path: str
+    old: Any = None
+    new: Any = None
+
+
 class ConfigChangedData(BaseModel):
-    """Payload of ``core.config.changed`` (arch. 03 §2)."""
+    """Payload of ``core.config.changed`` (arch. 03 §2, refined by 01-04).
+
+    ``changed_keys`` keeps the flat list of changed dotted paths (v1 shape,
+    kept for backward compatibility with 01-03 consumers); ``changes`` adds
+    the old/new value of each change (prompt 01-04 §5.4).
+    """
 
     changed_keys: tuple[str, ...] = ()
+    changes: tuple[ConfigChange, ...] = ()
+
+
+class ConfigInvalidData(BaseModel):
+    """Payload of ``core.config.invalid`` (prompt 01-04, CFG-002).
+
+    Published when a configuration revalidated at runtime is invalid: the
+    previously active configuration stays active and this event carries the
+    violations. The offending file is never rewritten by the Core.
+    """
+
+    source: str
+    violations: tuple[str, ...] = ()
 
 
 class ToolInvokedData(BaseModel):
@@ -186,5 +219,6 @@ def build_core_catalogue() -> EventTypeCatalogue:
     catalogue = EventTypeCatalogue()
     catalogue.register("plugin.*.state.changed", PluginStateChangedData)
     catalogue.register("core.config.changed", ConfigChangedData)
+    catalogue.register("core.config.invalid", ConfigInvalidData)
     catalogue.register("tool.invoked", ToolInvokedData)
     return catalogue

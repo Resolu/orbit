@@ -44,7 +44,10 @@ def port() -> int:
 @pytest.fixture
 def make_app(orbit_home: Path, port: int) -> Callable[[], OrbitApp]:
     def _make() -> OrbitApp:
-        return OrbitApp(resolve_orbit_paths(), port=port, stop_timeout_seconds=2.0)
+        return OrbitApp(
+            resolve_orbit_paths(),
+            overrides={"server": {"port": port}, "plugins": {"stop_timeout_seconds": 2.0}},
+        )
 
     return _make
 
@@ -79,7 +82,9 @@ async def test_publish_subscribe_through_the_running_core(make_app) -> None:
         )
         await asyncio.wait_for(done.wait(), timeout=2.0)
         assert received == [event]
-        assert received[0].data == {"changed_keys": ["server.port"]}  # type: ignore[attr-defined]
+        # `changes` defaults to an empty tuple when absent (refined payload,
+        # prompt 01-04; `changed_keys` kept for 01-03 compatibility).
+        assert received[0].data == {"changed_keys": ["server.port"], "changes": []}  # type: ignore[attr-defined]
     finally:
         await app.stop()
 
@@ -130,4 +135,6 @@ async def test_bus_stops_before_the_http_server(make_app) -> None:
 
         service.stop = wrapped  # type: ignore[method-assign]
     await app.stop()
-    assert stop_order == ["event_bus", "http-server"]
+    # Reverse-order stop: the components registered after the server stop
+    # first; since 01-04 the configuration manager stops before the bus.
+    assert stop_order == ["configuration_manager", "event_bus", "http-server"]

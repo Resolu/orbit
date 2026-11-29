@@ -1,24 +1,34 @@
 """Orbit Core bootstrap: application state machine and startup/shutdown
-sequence (prompt 01-02, architecture 02 §4.1).
+sequence (prompts 01-02 and 01-04, architecture 02 §4.1).
 
 The bootstrap owns the single asyncio loop usage model (DEC-P02): every
 component is a :class:`orbit.core.services.Service` started/stopped by the
 service registry. Orbit becomes responsive (``running``) as soon as the Core
 HTTP server answers, without waiting for components that do not exist yet or,
-later, for plugins (GLOB-004). Only the failure of the HTTP server itself is
-blocking.
+later, for plugins (GLOB-004). Blocking failures are the HTTP server itself
+and an invalid configuration (CFG-001, prompt 01-04): the configuration is
+loaded and validated **before** any component is constructed, so no component
+can read an unvalidated configuration.
+
+Since prompt 01-04 the server bind address and the shutdown timeout are no
+longer constructor constants: they come from ``<orbit-home>/config/orbit.toml``
+(merged defaults < file < overrides, DEC-P06); the constructor only accepts
+the ``overrides`` layer (used by tests and tooling).
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from enum import StrEnum
+from typing import Any
 
+from orbit.core.config.errors import ConfigurationError
+from orbit.core.config.manager import ConfigurationManager
 from orbit.core.defaults import (
-    DEFAULT_HOST,
     DEFAULT_HTTP_START_TIMEOUT_SECONDS,
+    DEFAULT_PLUGINS_STOP_TIMEOUT_SECONDS,
     DEFAULT_PORT,
-    DEFAULT_STOP_TIMEOUT_SECONDS,
 )
 from orbit.core.events.bus import EventBus
 from orbit.core.http.server import CoreHttpServer
@@ -96,15 +106,11 @@ class OrbitApp:
         self,
         paths: OrbitPaths,
         *,
-        host: str = DEFAULT_HOST,
-        port: int = DEFAULT_PORT,
-        stop_timeout_seconds: float = DEFAULT_STOP_TIMEOUT_SECONDS,
+        overrides: Mapping[str, Any] | None = None,
         http_start_timeout_seconds: float = DEFAULT_HTTP_START_TIMEOUT_SECONDS,
     ) -> None:
         self._paths = paths
-        self._host = host
-        self._port = port
-        self._stop_timeout = stop_timeout_seconds
+        self._overrides: dict[str, Any] = dict(overrides) if overrides else {}
         self._http_start_timeout = http_start_timeout_seconds
         self._state = ApplicationState()
         self._registry = ServiceRegistry()
@@ -117,6 +123,11 @@ class OrbitApp:
     def registry(self) -> ServiceRegistry:
         """The service registry; future components register here before start."""
         return self._registry
+
+    @property
+    def configuration(self) -> ConfigurationManager:
+        """The registered ConfigurationManager (registered by prompt 01-04)."""
+        return self._registry.get(ConfigurationManager)
 
     @property
     def http_app(self) -> object:
@@ -132,38 +143,53 @@ class OrbitApp:
         return self._registry.states()
 
     async def start(self) -> None:
-        """Run the startup sequence (prompt 01-02 §5.5).
+        """Run the startup sequence (prompts 01-02 §5.5 and 01-04 §5.7).
 
-        Sequence: path resolution/directories → service registry → HTTP
-        server → (anchor points for the components of prompts 01-03 to 01-06
-        and phase 02). Orbit turns ``running`` as soon as the HTTP server is
+        Sequence: path resolution/directories → configuration load/validation
+        (CFG-001: an invalid configuration aborts the startup here, before any
+        component is constructed) → HTTP server + event bus + configuration
+        manager registered and started → later components (logging, storage,
+        plugin system). Orbit turns ``running`` as soon as the HTTP server is
         up, without waiting for the components that do not exist yet.
 
         Raises:
             OrbitPathError: If the Orbit directories cannot be prepared.
-            OrbitStartupError: If the HTTP server itself fails (blocking).
+            OrbitStartupError: On a blocking failure: the HTTP server itself,
+                or an invalid configuration (CFG-001).
         """
         self._state.transition(AppState.STARTING)
         server: CoreHttpServer | None = None
         try:
             self._paths.ensure_directories()
+            # --- Configuration first (prompt 01-04, arch. 02 §4.1): validated
+            # --- before any component is constructed (CFG-001).
+            config_manager = ConfigurationManager(self._paths, overrides=self._overrides)
+            config_manager.load()
+            config = config_manager.get_global()
+            event_bus = EventBus(subscriber_queue_size=config.events.subscriber_buffer)
+            config_manager.set_event_bus(event_bus)
             server = CoreHttpServer(
                 self,
-                host=self._host,
-                port=self._port,
+                host=config.server.host,
+                port=config.server.port,
                 start_timeout=self._http_start_timeout,
             )
             self._registry.register(server)
-            self._registry.register(EventBus())  # prompt 01-03 (DEC-P04)
+            self._registry.register(event_bus)  # prompt 01-03 (DEC-P04)
+            self._registry.register(config_manager)  # prompt 01-04 (DEC-P06)
             # --- Component anchor points (registered here by later prompts,
             # --- in the documented startup order of arch. 02 §4.1) ---------
-            # 1. configuration  — prompt 01-04 (ConfigurationManager, DEC-P06)
-            # 2. logging        — prompt 01-05 (LoggingSystem)
-            # 3. storage        — prompt 01-06 (StorageManager, DEC-P05)
-            # 4. plugin system  — phase 02 (watcher, loader, lifecycle)
+            # 1. logging        — prompt 01-05 (LoggingSystem)
+            # 2. storage        — prompt 01-06 (StorageManager, DEC-P05)
+            # 3. plugin system  — phase 02 (watcher, loader, lifecycle)
             # Each of them will register before `start_all` and start with it;
             # none of them may delay the `running` transition (GLOB-004).
             failures = await self._registry.start_all()
+        except ConfigurationError as error:
+            await self._shutdown_after_failed_start()
+            self._state.transition(AppState.FAILED)
+            msg = f"Startup aborted: invalid configuration (CFG-001): {error}"
+            raise OrbitStartupError(msg) from error
         except Exception:
             await self._shutdown_after_failed_start()
             self._state.transition(AppState.FAILED)
@@ -185,23 +211,40 @@ class OrbitApp:
         """Run the graceful shutdown sequence (prompt 01-02 §5.8).
 
         Components stop in reverse dependency order, each bounded by the stop
-        timeout (default 20 s); past the timeout the stop is forced and
-        journaled. The application always ends in ``stopped`` unless an
-        invalid internal transition occurs.
+        timeout read from the configuration (``plugins.stop_timeout_seconds``,
+        default 20 s); past the timeout the stop is forced and journaled. The
+        application always ends in ``stopped`` unless an invalid internal
+        transition occurs.
         """
         if self._state.value is AppState.STOPPED:
             return
         self._state.transition(AppState.STOPPING)
-        failures = await self._registry.stop_all(self._stop_timeout)
+        stop_timeout = self._current_stop_timeout()
+        failures = await self._registry.stop_all(stop_timeout)
         for name, _exc in failures:
             logger.warning("Component '%s' ended in a failed state during shutdown", name)
         self._state.transition(AppState.STOPPED)
 
+    def _current_stop_timeout(self) -> float:
+        """Stop timeout from the configuration when loaded, else the default.
+
+        The rollback shutdown after a failed startup cannot rely on a loaded
+        configuration and falls back to the schema default.
+        """
+        try:
+            return self.configuration.get_global().plugins.stop_timeout_seconds
+        except Exception:
+            return DEFAULT_PLUGINS_STOP_TIMEOUT_SECONDS
+
     async def _shutdown_after_failed_start(self) -> None:
         try:
-            await self._registry.stop_all(self._stop_timeout)
+            await self._registry.stop_all(self._current_stop_timeout())
         except Exception:
             logger.exception("Rollback shutdown after failed startup raised")
 
     def __repr__(self) -> str:  # pragma: no cover - debugging helper
-        return f"OrbitApp(state={self._state.value.value}, port={self._port})"
+        try:
+            port = self.configuration.get_global().server.port
+        except Exception:
+            port = DEFAULT_PORT
+        return f"OrbitApp(state={self._state.value.value}, port={port})"
