@@ -34,6 +34,7 @@ from orbit.core.events.bus import EventBus
 from orbit.core.http.server import CoreHttpServer
 from orbit.core.logging.system import LoggingSystem
 from orbit.core.paths import OrbitPaths
+from orbit.core.plugins.registry.registry import PluginRegistry
 from orbit.core.services import ServiceRegistry, ServiceState
 from orbit.core.storage.manager import StorageManager
 
@@ -142,6 +143,11 @@ class OrbitApp:
         return self._registry.get(StorageManager)
 
     @property
+    def plugin_registry(self) -> PluginRegistry:
+        """The registered PluginRegistry (prompt 02-02, arch. 03 §1/11 §1)."""
+        return self._registry.get(PluginRegistry)
+
+    @property
     def http_app(self) -> object:
         """The FastAPI application served by the Core (for tests and tooling)."""
         return self._registry.get(CoreHttpServer).app
@@ -209,9 +215,15 @@ class OrbitApp:
             #    **blocking** (checked after start_all below): the internal
             #    base is the single source of truth (DEC-P09) — a failed or
             #    ambiguous migration must never let the Core run.
-            # 2. plugin system  — phase 02 (watcher, loader, lifecycle)
+            # 2. plugin-registry — prompt 02-02 (PluginRegistry, arch. 11 §1):
+            #    persistent inventory of the installed plugins and of their
+            #    states (DEC-P09), consuming the storage layer only (CORE-003);
+            #    its startup resolves the residual transient states left by a
+            #    crash (arch. 06 §1.2).
+            # 3. plugin system  — phase 02 (watcher, loader, lifecycle)
             storage = StorageManager(self._paths.home)
             self._registry.register(storage)
+            self._registry.register(PluginRegistry(storage))
             # None of them may delay the `running` transition (GLOB-004).
             failures = await self._registry.start_all()
         except ConfigurationError as error:

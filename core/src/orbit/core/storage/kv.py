@@ -6,13 +6,15 @@ addressed by a string key, with a simple filtered query, keyset pagination
 and local atomic transactions.
 
 Scope: this layer serves the **internal Core base** (``data/core/orbit.db``)
-only at this stage — it will be consumed by the PluginRegistry (prompt 02-02)
-and the AuthorizationRegistry (prompt 05-01) through this contract alone
-(CORE-003: the registries depend on nothing but this storage layer, never on
-raw SQL). The SDK exposure (``ctx.storage``) and the per-plugin databases are
-phase 03 (prompt 03-01, SDK proxys); the contract below is deliberately
-engine-compatible (arch. 15 §3.1: the engine can be swapped without breaking
-consumers).
+only at this stage — it is consumed by the Core components (prompt 01-06
+consumers) through this contract alone (CORE-003: the registries depend on
+nothing but the storage layer, never on another component or their own
+connections). The PluginRegistry (prompt 02-02) additionally keeps its
+records in its dedicated, migration-managed ``plugin_registry`` table through
+the same storage layer. The SDK exposure (``ctx.storage``) and the per-plugin
+databases are phase 03 (prompt 03-01, SDK proxys); the contract below is
+deliberately engine-compatible (arch. 15 §3.1: the engine can be swapped
+without breaking consumers).
 
 Concurrency: a :class:`DocumentStore` wraps one ``sqlite3.Connection``; all
 operations run on the single Core process (STOR-002 — subprocess access goes

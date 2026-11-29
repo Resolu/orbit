@@ -161,10 +161,48 @@ _MIGRATION_2_KV_INDEXES = Migration(
     ),
 )
 
+#: Full column set of the plugin registry (prompt 02-02 §5.1, arch. 11 §1):
+#: identity (id, version, name, execution mode, folder fingerprint), current
+#: state, last error cause (``InstalledInvalid``/``Failed``), timestamps
+#: (installation, last state change) and folder path. The registry never
+#: stores the full manifest (prompt 02-02 §12): the normalised manifest lives
+#: with the plugin folder (throwable); the registry keeps identity, state and
+#: summaries. The placeholder table of migration 1 is rebuilt in place: its
+#: rows (never consumed before 02-02) are preserved, the unused full-manifest
+#: column is dropped.
+_MIGRATION_3_PLUGIN_REGISTRY = Migration(
+    version=3,
+    name="plugin-registry-columns",
+    statements=(
+        """
+        CREATE TABLE plugin_registry_v3 (
+            plugin_id TEXT PRIMARY KEY,
+            state TEXT NOT NULL,
+            name TEXT,
+            version TEXT,
+            execution_mode TEXT NOT NULL DEFAULT 'in-process',
+            folder_path TEXT,
+            folder_fingerprint TEXT,
+            error_cause TEXT,
+            installed_at TEXT,
+            state_changed_at TEXT,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        """
+        INSERT INTO plugin_registry_v3 (plugin_id, state, updated_at)
+        SELECT plugin_id, state, updated_at FROM plugin_registry
+        """,
+        "DROP TABLE plugin_registry",
+        "ALTER TABLE plugin_registry_v3 RENAME TO plugin_registry",
+    ),
+)
+
 #: Ordered list of all applied migrations (append-only, never rewritten).
 MIGRATIONS: tuple[Migration, ...] = (
     _MIGRATION_1_INITIAL_SCHEMA,
     _MIGRATION_2_KV_INDEXES,
+    _MIGRATION_3_PLUGIN_REGISTRY,
 )
 
 #: Highest migration version known to this build.
@@ -434,7 +472,13 @@ class CoreDatabase:
         return DocumentStore(self._connection)
 
     def connection(self) -> sqlite3.Connection:
-        """The raw connection (internal Core use only — never the registries)."""
+        """The raw connection (Core internals only, single process).
+
+        Since prompt 02-02 the Core registries consume **the storage layer
+        only** (CORE-003): the PluginRegistry reads/writes its dedicated
+        ``plugin_registry`` table (migrations of this module) through this
+        connection; it never opens its own SQLite connection.
+        """
         return self._connection
 
     @contextmanager

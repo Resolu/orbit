@@ -141,7 +141,11 @@ async def test_bus_stops_before_the_http_server(make_app) -> None:
     # stops last and keeps logging during the whole shutdown (arch. 02 §4.1).
     # Since 01-06 the StorageManager is registered last: it stops first,
     # before the other components read their state (arch. 02 §4.1).
+    # Since 02-02 the PluginRegistry is registered after the StorageManager:
+    # it stops first and releases its storage-layer reference before the
+    # StorageManager closes the database (prompt 02-02 §5.8).
     assert stop_order == [
+        "plugin-registry",
         "storage",
         "configuration_manager",
         "event_bus",
