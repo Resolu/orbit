@@ -1,6 +1,28 @@
-# Sublime Text
-*.sublime-workspace
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
 
-# OS
+# Tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Runtime state — never committed (lives under ORBIT_HOME)
+data/
+logs/
+backups/
+config/
+
+# OS / editor
 .DS_Store
 Thumbs.db
+.idea/
+*.sublime-workspace

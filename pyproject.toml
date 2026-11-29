@@ -1,0 +1,49 @@
+# Orbit — workspace root (uv). Packages live in core/ and sdk/.
+[project]
+name = "orbit-workspace"
+version = "0.1.0"
+description = "Orbit — generic Python plugin-management core (workspace root)"
+requires-python = ">=3.12"
+
+[tool.uv.workspace]
+members = ["core", "sdk"]
+
+[dependency-groups]
+dev = [
+    "orbit-core",
+    "orbit-sdk",
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "pytest-cov>=5.0",
+    "ruff>=0.6",
+    "mypy>=1.11",
+]
+
+[tool.uv.sources]
+orbit-core = { workspace = true }
+orbit-sdk = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "--strict-markers --cov=orbit --cov-report=term-missing"
+markers = [
+    "unit: fast, isolated unit tests",
+    "integration: tests exercising several components together",
+    "e2e: end-to-end tests (full core startup)",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["core/src", "sdk/src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["core/src/orbit/core", "sdk/src/orbit/sdk"]
+mypy_path = ["core/src", "sdk/src"]
