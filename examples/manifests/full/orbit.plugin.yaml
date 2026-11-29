@@ -1,0 +1,92 @@
+# Complete annotated plugin manifest (arch. 05 §2, reusable test fixture).
+# ===== Identité =====
+apiVersion: 1
+id: github-connector
+name: GitHub Connector
+version: 1.4.2
+description: Synchronise les pull requests et issues GitHub dans Orbit.
+author: Orbit Team <team@example.com>
+homepage: https://example.com/github-connector
+license: MIT
+
+# ===== Compatibilité =====
+orbit:
+  min: "1.0.0"
+  max: "2.0.0"
+sdk:
+  min: "1.2.0"
+
+# ===== Point d'entrée =====
+entry:
+  module: plugin
+  factory: create_plugin
+
+# ===== Exécution =====
+runtime:
+  mode: in-process
+
+# ===== Dépendances =====
+dependencies:
+  python: ">=3.12"
+  packages:
+    - name: pydantic
+      version: ">=2.5"
+      optional: false
+    - name: rich
+      optional: true
+  system:
+    - name: git
+      reason: "git clone des dépôts suivis"
+
+# ===== Permissions recommandées (facultatives, non restrictives — DEC-V11) =====
+# Format CapabilityRef : <kind>:<provider>:<name>[@<major>] (arch. 11 §2).
+permissions:
+  recommended:
+    - tool:core.http-request
+    - tool:core.file-read
+    - event:publish:github-connector.*
+    - mcp:consume:external
+
+# ===== Capacités exposées =====
+capabilities:
+  - kind: api
+    name: pulls
+    version: "1"
+    description: API REST des pull requests suivies
+  - kind: tool
+    name: github.list-prs
+    description: Liste les PR des dépôts configurés
+    inputSchema: schemas/capabilities/github.list-prs.schema.json
+  - kind: mcp
+    name: github-mcp
+  - kind: generic
+    name: pr-feed
+    version: "2"
+    contract: schemas/capabilities/pr-feed.v2.schema.json
+
+# ===== Vues d'interface (design system) =====
+ui:
+  entry: "orbit://plugins/github-connector/"
+  navigation:
+    - id: github-connector.pulls
+      label: Pull requests
+      icon: git-pull-request
+      section: integrations
+      route: /plugins/github-connector/pulls
+      permission: plugin.github-connector.view
+  notifications:
+    - id: github-connector.review-requested
+      targets: ["/plugins/github-connector/pulls"]
+
+# ===== Configuration =====
+config:
+  schema: schemas/config.schema.json
+  defaults:
+    poll_interval_seconds: 30
+    repositories: []
+
+# ===== Outils recommandés (informationnels) =====
+recommends:
+  tools:
+    - tool:core.http-request
+    - tool:core.file-read

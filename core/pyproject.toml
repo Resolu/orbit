@@ -8,6 +8,10 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn>=0.30",
     "pydantic>=2.7",
+    # Manifest parsing (DEC-P03: YAML manifest validated by a JSON Schema).
+    "pyyaml>=6.0",
+    # JSON Schema validation of the manifest (prompt 02-01).
+    "jsonschema>=4.21",
 ]
 
 [project.scripts]

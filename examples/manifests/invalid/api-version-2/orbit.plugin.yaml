@@ -1,0 +1,14 @@
+# Invalid: apiVersion newer than the highest version supported by the Core
+# (explicit rejection, arch. 05 §8).
+apiVersion: 2
+id: future-plugin
+name: Future Plugin
+version: 1.0.0
+description: Manifeste d'une version de format future.
+orbit:
+  min: "1.0.0"
+sdk:
+  min: "1.0.0"
+entry:
+  module: plugin
+  factory: create_plugin

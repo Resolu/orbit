@@ -1,0 +1,7 @@
+# Invalid: broken YAML syntax (unbalanced bracket).
+apiVersion: 1
+id: broken-plugin
+name: Broken
+  description: [this is not valid yaml
+orbit:
+  min: "1.0.0"

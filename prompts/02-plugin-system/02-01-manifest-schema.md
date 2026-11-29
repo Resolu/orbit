@@ -6,7 +6,7 @@
 | **Phase** | 02 — Plugin System |
 | **Ordre** | 10 / 51 |
 | **Prérequis** | 00-03 VALIDATED · 01-06 VALIDATED · décisions de `prompts/reports/decisions-journal.md` disponibles (DEC-P03) |
-| **Statut** | À faire |
+| **Statut** | VALIDATED |
 
 ## 1. Rappel du contexte projet
 

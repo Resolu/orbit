@@ -412,7 +412,7 @@ Règle : un prompt ne passe à VALIDATED qu'après revue humaine explicite. Le f
 | 01-04 | Fondations | VALIDATED | 2026-11-29 (ConfigurationManager TOML/pydantic, hot-reload, 154 tests verts) |
 | 01-05 | Fondations | VALIDATED | 2026-11-29 (LoggingSystem stdlib, corrélation, rotation, erreurs structurées, 220 tests verts) |
 | 01-06 | Fondations | VALIDATED | 2026-11-29 (StorageManager, orbit.db + migrations, KV, 283 tests verts) |
-| 02-01 | Plugin System | À faire | Non validé |
+| 02-01 | Plugin System | VALIDATED | 2026-11-29 (schéma manifeste v1 + 5 contrôles, 396 tests verts) |
 | 02-02 | Plugin System | À faire | Non validé |
 | 02-03 | Plugin System | À faire | Non validé |
 | 02-04 | Plugin System | À faire | Non validé |

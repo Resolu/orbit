@@ -1,0 +1,13 @@
+# Minimal in-process plugin manifest (arch. 05 §5.1, reusable test fixture).
+apiVersion: 1
+id: hello-world
+name: Hello World
+version: 0.1.0
+description: Plugin d'exemple minimal.
+orbit:
+  min: "1.0.0"
+sdk:
+  min: "1.0.0"
+entry:
+  module: plugin
+  factory: create_plugin

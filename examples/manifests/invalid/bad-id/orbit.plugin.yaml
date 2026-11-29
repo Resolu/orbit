@@ -1,0 +1,13 @@
+# Invalid: id outside the documented pattern (uppercase, underscore).
+apiVersion: 1
+id: Bad_Plugin
+name: Bad Plugin
+version: 1.0.0
+description: Identifiant hors format kebab-case.
+orbit:
+  min: "1.0.0"
+sdk:
+  min: "1.0.0"
+entry:
+  module: plugin
+  factory: create_plugin

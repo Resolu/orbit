@@ -1,0 +1,15 @@
+# Invalid: duplicate of the hello-world id (MANIFEST-002 — the first
+# registered plugin wins, this one is rejected with an "identifiant en
+# conflit" cause).
+apiVersion: 1
+id: hello-world
+name: Hello World Impostor
+version: 9.9.9
+description: Deuxième dossier déclarant le même identifiant.
+orbit:
+  min: "1.0.0"
+sdk:
+  min: "1.0.0"
+entry:
+  module: plugin
+  factory: create_plugin
