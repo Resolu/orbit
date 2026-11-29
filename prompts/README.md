@@ -35,7 +35,10 @@ Conventions de statut des décisions (identiques dans toute la documentation) :
 **Fichiers produits par la phase 00** (seuls autres documents lisibles par les prompts) :
 
 - `prompts/reports/00-01-audit-report.md` — rapport d'audit croisé des documentations (produit par le prompt 00-01).
-- `prompts/reports/decisions-journal.md` — journal consolidé des décisions tranchées avec le commanditaire (produit et tenu à jour par les prompts 00-02 et 00-03).
+- `prompts/reports/decisions-journal.md` — journal consolidé des décisions tranchées avec le commanditaire (produit et tenu à jour par les prompts 00-02 et 00-03) — **référentiel des décisions pour tous les prompts**.
+- `prompts/reports/documentation-corrections.md` — propositions de corrections des documentations, en attente de validation humaine (décision DEC-J05).
+- `prompts/reports/development-conventions.md` — cadre technique transverse (structure de dépôt, outillage, tests, conventions, définition de « terminé »), figé par 00-03.
+- `prompts/reports/interface-contracts-design.md` et `prompts/reports/view-descriptor-spec.md` — conceptions produites par les prompts 00-04 et 03-06.
 
 Si un prompt entre en contradiction avec une décision VALIDATED des documentations ou du journal consolidé, c'est le prompt qui doit être corrigé — jamais la décision ignorée.
 
@@ -54,6 +57,7 @@ Chaque prompt rappelle ces règles ; elles s'appliquent systématiquement.
 7. **Git** : vérifier l'état du dépôt avant toute modification ; jamais de commit ni de push automatiques ; les commits sont réalisés après validation humaine.
 8. **Modifications imprévues** : si une étape nécessite de modifier un composant d'une phase précédente, Vibe doit expliquer pourquoi, identifier les conséquences, proposer une correction, et demander une validation si la correction remet en cause une décision déjà validée (§8.3 du mandat de la feuille de route).
 9. **Statuts d'étape** : **VALIDATED** (critères remplis) · **PARTIAL** (travail partiel, restes identifiés) · **BLOCKED** (problème empêchant de continuer) · **REJECTED** (refusé après revue humaine). Une étape BLOCKED n'est jamais considérée comme validée, et un prompt ne doit pas être exécuté si ses prérequis ne sont pas VALIDATED.
+10. **Cadre technique transverse** : les prompts d'implémentation appliquent `prompts/reports/development-conventions.md` (structure de dépôt, outillage, tests, conventions de code et de commits, définition de « terminé »).
 
 ---
 
@@ -148,6 +152,7 @@ Convention de lecture des prérequis : au-delà des prompts VALIDATED, certains 
 | 00-01 | Audit croisé des documentations | Auditer architecture ↔ UI ↔ design system : cohérences technique, fonctionnelle, système de plugins ; produire `prompts/reports/00-01-audit-report.md` | — |
 | 00-02 | Décisions d'architecture | Trancher avec le commanditaire toutes les décisions PROPOSED (DEC-P*, UI-DEC-P*) et OPEN (OQ-*, UI-OQ-*, UI-EVOL-*) ; produire `prompts/reports/decisions-journal.md` | 00-01 VALIDATED |
 | 00-03 | Feuille de route consolidée | Vérifier et ajuster la chaîne de prompts au regard de l'audit et des décisions ; figer la feuille de route technique | 00-02 VALIDATED |
+| 00-04 | Conception des contrats d'interface | Spécifier le format des contrats d'interface (OQ-12, DIFFÉRÉE) et le mécanisme de résolution multi-fournisseurs (DEC-V30) ; produire `prompts/reports/interface-contracts-design.md` | 00-03 VALIDATED · exécution en parallèle des phases 01–02 · **obligatoire avant 05-01** |
 
 **Validation nécessaire** : revue humaine du rapport d'audit et du journal des décisions ; accord explicite sur chaque décision tranchée.
 
@@ -192,6 +197,7 @@ Convention de lecture des prérequis : au-delà des prompts VALIDATED, certains 
 | 03-03 | Plugin de démonstration | Plugin `hello-world` (manifeste minimal, 05 §5.1) validant le SDK de bout en bout | 03-02 |
 | 03-04 | Host Agent et IPC | Composant SDK `orbit.sdk.host`, JSON-RPC 2.0 sur stdio (`orbit.ipc/1`), protocole versionné (09 §4, DEC-P07) | 03-03 |
 | 03-05 | RuntimeManager et mode subprocess | Spawn/arrêt des processus satellites, venv dédié, intégration au pipeline d'installation, rlimits (09, 16 §6) | 03-04 |
+| 03-06 | Descriptif déclaratif des vues de plugins | Spécifier le descriptif déclaratif `orbit.view/1` (DEC-T10, isolation Shadow DOM DEC-J02) ; produire `prompts/reports/view-descriptor-spec.md` | 03-02 |
 
 **Validation nécessaire** : le plugin de démonstration démarre via le SDK ; si subprocess est implémenté, le même plugin tourne aussi en subprocess.
 
@@ -207,7 +213,7 @@ Convention de lecture des prérequis : au-delà des prompts VALIDATED, certains 
 | 04-04 | API d'administration du Core | Endpoints `/api/core/*` (plugins, états, actions) + WebSocket d'événements `/api/core/events` (UI-OQ-05) | 04-01 |
 | 04-05 | Dashboard | Page `/dashboard` : metric cards, activity feed, side panel état du système (04) | 04-03, 04-04 |
 | 04-06 | Pages Plugins | Liste + détail plugin, transitions, installation, états d'erreur (05) | 04-05 |
-| 04-07 | Intégration des vues de plugins | Rendu des pages plugins, entrées de navigation dynamiques, retrait à la désactivation, écrans de remplacement (15) | 04-06 · décision mécanisme de rendu des pages plugins (bloquante) |
+| 04-07 | Intégration des vues de plugins | Rendu des pages plugins selon le descriptif déclaratif (03-06, DEC-T10, DEC-J02), entrées de navigation dynamiques, retrait à la désactivation, écrans de remplacement (15) | 04-06 · **03-06 VALIDATED** |
 | 04-08 | Vertical slice — validation de bout en bout | Scénario complet de §6, testé manuellement et par tests E2E | 04-07 |
 | 04-09 | Page Capacités | Page `/capabilities` : inventaire des capacités, distinction découverte/autorisation, filtres, détail par capacité (07, CUI-701..706) | 04-03, 05-04 |
 | 04-10 | Page Logs | Page `/logs` : journal centralisé, recherche, filtrage, export, composant Log Viewer intégré (12, LOG-001..005) | 04-02, 01-05 |
@@ -221,7 +227,7 @@ Convention de lecture des prérequis : au-delà des prompts VALIDATED, certains 
 
 | Prompt | Titre | Objectif | Prérequis |
 |---|---|---|---|
-| 05-01 | Registres de capacités, d'autorisations et audit | CapabilityRegistry + AuthorizationRegistry + AuditLog append-only (11 §1–2, 12 §1/§6/§7) | 03-01 |
+| 05-01 | Registres de capacités, d'autorisations et audit | CapabilityRegistry + AuthorizationRegistry + AuditLog append-only (11 §1–2, 12 §1/§6/§7) | 03-01 · **00-04 VALIDATED** (format des contrats, OQ-12/DEC-J04) |
 | 05-02 | PermissionManager | Moteur d'évaluation, refus par défaut, vérification à chaque invocation dans les proxys, quotas (12) | 05-01 |
 | 05-03 | Demandes d'accès | `request_access`, notification à l'utilisateur, consultation SDK (`ctx.permissions`) réelle, décisions journalisées (11 §4, 12 §5) | 05-02 |
 | 05-04 | UI des permissions | Page `/permissions`, onglet Permissions du détail plugin, badges de demandes en attente (08) | 05-03, 04-06 |
@@ -362,6 +368,8 @@ flowchart TB
 
 Points d'attention sur les dépendances :
 
+- **00-04** (conception des contrats d'interface, OQ-12/DEC-J04) s'exécute en parallèle des phases 01–02 et doit être VALIDATED avant **05-01** — il n'ajoute aucune arête au chemin critique.
+- **03-06** (descriptif déclaratif des vues, DEC-T10/DEC-J02) s'intercale entre 03-02 et la phase 04 : **04-07** en dépend directement.
 - Les prompts à interface UI (05-04, 06-03, 07-03, 08-03, 09-03, 10-02, 04-09, 04-10, 04-11) dépendent tous du socle UI (04-01 à 04-04) et des pages Plugins (04-06) pour la cohérence des liens croisés (CUI-106).
 - Les phases 05→06→07→08 sont séquentielles car elles construisent sur les mêmes registres (AuthorizationRegistry, CapabilityRegistry) et le même mécanisme de proxys SDK (CORE-006).
 - La phase 11 doit venir après les phases 05–10 : elle audite l'existant plutôt que d'anticiper.
@@ -394,10 +402,11 @@ Règle : un prompt ne passe à VALIDATED qu'après revue humaine explicite. Le f
 
 | Prompt | Phase | Statut | Validation |
 |---|---|---|---|
-| 00-01 | Préparation | À faire | Non validé |
-| 00-02 | Préparation | À faire | Non validé |
-| 00-03 | Préparation | À faire | Non validé |
-| 01-01 | Fondations | À faire | Non validé |
+| 00-01 | Préparation | VALIDATED | 2026-11-29 (revue du rapport d'audit + arbitrages du commanditaire) |
+| 00-02 | Préparation | VALIDATED | 2026-11-29 (journal consolidé §2 DEC-J01..J05 revu et approuvé) |
+| 00-03 | Préparation | VALIDATED | 2026-11-29 (conventions et feuille de route revues et approuvées) |
+| 00-04 | Préparation | En cours | Livrable `interface-contracts-design.md` produit ; en attente de revue |
+| 01-01 | Fondations | En cours | Structure + outillage en place, `make test` vert ; en attente de revue |
 | 01-02 | Fondations | À faire | Non validé |
 | 01-03 | Fondations | À faire | Non validé |
 | 01-04 | Fondations | À faire | Non validé |
@@ -414,6 +423,7 @@ Règle : un prompt ne passe à VALIDATED qu'après revue humaine explicite. Le f
 | 03-03 | Plugin SDK | À faire | Non validé |
 | 03-04 | Plugin SDK | À faire | Non validé |
 | 03-05 | Plugin SDK | À faire | Non validé |
+| 03-06 | Plugin SDK | À faire | Non validé |
 | 04-01 | Core UI | À faire | Non validé |
 | 04-02 | Core UI | À faire | Non validé |
 | 04-03 | Core UI | À faire | Non validé |

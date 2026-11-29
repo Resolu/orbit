@@ -5,12 +5,12 @@
 | **Identifiant** | 04-07 |
 | **Phase** | 04 — Core UI |
 | **Ordre** | 27 / 51 |
-| **Prérequis** | 04-06 VALIDATED · mécanisme de rendu des pages de plugins décidé dans `prompts/reports/decisions-journal.md` (prérequis bloquant : sans cette décision, BLOCKED) |
+| **Prérequis** | 04-06 VALIDATED · **03-06 VALIDATED** (spécification du descriptif déclaratif des vues — décision de mécanisme `DEC-T10`, isolation Shadow DOM `DEC-J02`, journal `prompts/reports/decisions-journal.md` ; sans elle : BLOCKED) |
 | **Statut** | À faire |
 
 ## 1. Rappel du contexte projet
 
-Orbit permet à un plugin d'ajouter ses pages **sans aucune modification du Core UI** (ARCH-005) : le Core n'en connaît que les données de navigation (CUI-1502), fournit le conteneur, l'Error Boundary et les services (CUI-1508), et n'impose pas la conception métier des pages (CUI-1507). Le **mécanisme de rendu concret** (comment le code d'interface d'un plugin Python est servi et exécuté côté UI Host) est la décision structurante tranchée en 00-02 et consignée dans `prompts/reports/decisions-journal.md` : ce prompt l'implémente, il ne la re-décide pas. L'isolation est bidirectionnelle (PLUGIN-ISO-001..008) : un plugin ne peut pas altérer l'hôte, et l'hôte ne peut pas casser un plugin.
+Orbit permet à un plugin d'ajouter ses pages **sans aucune modification du Core UI** (ARCH-005) : le Core n'en connaît que les données de navigation (CUI-1502), fournit le conteneur, l'Error Boundary et les services (CUI-1508), et n'impose pas la conception métier des pages (CUI-1507). Le **mécanisme de rendu concret** est tranché (**DEC-T10**, journal `prompts/reports/decisions-journal.md`) : **descriptif déclaratif JSON servi via l'API, rendu par le Host avec les composants du design system, isolation CSS en Shadow DOM (DEC-J02)** — aucun HTML/CSS/JS arbitraire du plugin. La **spécification détaillée** du descriptif (`orbit.view/1`) est produite par le prompt **03-06** (`prompts/reports/view-descriptor-spec.md`) : ce prompt l'implémente, il ne la re-décide pas. L'isolation est bidirectionnelle (PLUGIN-ISO-001..008) : un plugin ne peut pas altérer l'hôte, et l'hôte ne peut pas casser un plugin.
 
 ## 2. Objectif
 
@@ -19,7 +19,7 @@ Implémenter le rendu des pages de plugins dans l'UI Host selon le mécanisme d�
 ## 3. Prérequis à vérifier
 
 - **04-06 VALIDATED** : pages de gestion des plugins opérationnelles.
-- **Décision de rendu disponible** : `prompts/reports/decisions-journal.md` contient l'entrée « mécanisme de rendu des pages de plugins » (identifiée par 00-01, tranchée par 00-02). **Sans cette décision : BLOCKED.**
+- **Spécification de rendu disponible** : 03-06 VALIDATED — `prompts/reports/view-descriptor-spec.md` existe et spécifie le descriptif déclaratif (décisions DEC-T10 et DEC-J02 au journal). **Sans elle : BLOCKED.**
 - Registre de vues du UiBridge (03-02) opérationnel avec ses événements de navigation ; fixture hello-world (03-03) enregistre une vue (`/plugins/hello-world/main`).
 
 ## 4. Documents à consulter
@@ -28,7 +28,7 @@ Implémenter le rendu des pages de plugins dans l'UI Host selon le mécanisme d�
 2. `documentation/design-system/plugins/component-api.md` — **intégralement** (contrat `orbit.ui` : tokens, components, icons, notify, dialogs, navigation, status, theme ; PLUGIN-API-001..006).
 3. `documentation/design-system/plugins/isolation.md` — **intégralement** (PLUGIN-ISO-001..008, test de non-fuite §2).
 4. `documentation/design-system/plugins/integration.md` — PLUGIN-001..003, PLUGIN-ARCH-001/002, PLUGIN-NAV-001/002.
-5. `prompts/reports/decisions-journal.md` — entrée « mécanisme de rendu des pages de plugins » (détail de l'option retenue et de ses contraintes).
+5. `prompts/reports/view-descriptor-spec.md` (03-06) — spécification du descriptif déclaratif ; `prompts/reports/decisions-journal.md` — DEC-T10, DEC-J02.
 6. `documentation/ui/03-navigation.md` §1.1/§3 (entrées de plugins dans la sidebar, index de recherche) et `documentation/ui/16-design-system.md` §3 (contrat d'usage appliqué par le Core UI, CUI-1604).
 7. `documentation/design-system/patterns/error-handling.md` (ERR-006 : Error Boundary par plugin, shell interactif).
 
@@ -48,7 +48,7 @@ Implémenter le rendu des pages de plugins dans l'UI Host selon le mécanisme d�
 ## 6. Contraintes techniques
 
 - **Interdiction de modifier `documentation/`** ; toute correction nécessaire est proposée à la validation humaine.
-- **Le mécanisme de rendu vient du journal** : si son implémentation révèle une impossibilité, ne pas changer de mécanisme seul — expliquer, identifier les conséquences, proposer la correction au commanditaire (décision de 00-02).
+- **Le mécanisme et la spécification viennent de DEC-T10/DEC-J02 et de 03-06** : si l'implémentation révèle une impossibilité, ne pas changer seul — expliquer, identifier les conséquences, proposer la correction au commanditaire.
 - Toute modification imprévue de 03-02, 04-01..04-06 : expliquer pourquoi, identifier les conséquences, proposer la correction, demander validation si une décision VALIDATED est remise en cause.
 - Pas de commit ni de push git automatiques.
 - Règles : CUI-1501..1508, CUI-002, CUI-305, CUI-308, CUI-311, CUI-313, CUI-504, CUI-1604, PLUGIN-001..003, PLUGIN-API-001..006, PLUGIN-NAV-001/002, PLUGIN-ISO-001..008, ERR-006/007, LAYOUT-010/011, LAYOUT-Z-001, LC-006/007/008, V-32..V-37.
@@ -87,13 +87,13 @@ Le compte rendu doit contenir : statut proposé, résumé, référence précise 
 
 - **VALIDATED** : rendu conforme au mécanisme retenu, isolation et retrait en direct démontrés par tests.
 - **PARTIAL** : par exemple écrans de remplacement partiels — restes listés.
-- **BLOCKED** : décision de rendu absente du journal, ou prérequis manquant.
+- **BLOCKED** : 03-06 non VALIDATED, ou prérequis manquant.
 
 **Vibe s'arrête ici et attend la validation humaine ; aucun prompt ultérieur ne doit être exécuté sans elle.**
 
 ## 11. Ne pas modifier
 
-- `documentation/` (intégralement) ; `prompts/` (hors rapports produits) ; les décisions VALIDATED — en particulier le mécanisme de rendu du journal.
+- `documentation/` (intégralement) ; `prompts/` (hors rapports produits) ; les décisions VALIDATED — en particulier DEC-T10 (mécanisme de rendu) et DEC-J02 (Shadow DOM).
 - Le UiBridge et le SDK (phases 03) hors corrections justifiées du contrat d'événement ; les registres de permissions (phase 05).
 - Le mécanisme d'enregistrement des vues (03-02) : ici on consomme, on ne le refonde pas.
 

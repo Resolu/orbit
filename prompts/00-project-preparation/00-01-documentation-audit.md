@@ -6,7 +6,7 @@
 | **Phase** | 00 — Préparation du projet |
 | **Ordre** | 1 / 51 |
 | **Prérequis** | Aucun |
-| **Statut** | À faire |
+| **Statut** | VALIDATED |
 
 ## 1. Rappel du contexte projet
 
