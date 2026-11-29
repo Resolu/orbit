@@ -460,6 +460,22 @@ class LifecycleManager(Service):
         this is true)."""
         return plugin_id in self._transitions
 
+    def active_registrations(self, plugin_id: str) -> tuple[str, ...]:
+        """Read-only view of the reversible registrations currently held by
+        the plugin's active activation ledger (the generic mechanism of
+        prompt 02-04 task 5).
+
+        Branch point for the PluginManager's diagnostics (prompt 02-06, task
+        3): a pure accessor over :attr:`_ledgers` — no mutation, no
+        transition logic (LC-002 stays here). Empty while no activation is
+        in progress or active; the registrations are withdrawn before
+        ``on_stop`` (LC-006), so a stopping plugin already reports none.
+        """
+        ledger = self._ledgers.get(plugin_id)
+        if ledger is None:
+            return ()
+        return ledger.keys()
+
     def transition_in_progress_ids(self) -> tuple[str, ...]:
         """Identifiers of every plugin with a transition in progress."""
         return tuple(sorted(self._transitions))

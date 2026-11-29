@@ -106,8 +106,11 @@ def test_pid_file_name_is_stable() -> None:
     )
 
 
-def test_cli_never_exposes_plugin_administration() -> None:
-    """The CLI must not offer plugin management before the PluginManager (02-06)."""
+def test_cli_plugin_administration_is_the_pluginmanager_facade() -> None:
+    """Since 02-06 the CLI exposes the minimal `plugins` validation group:
+    list/activate/deactivate/diagnostics, delegating to the PluginManager
+    facade (arch. 03 §8) — nothing beyond it (the definitive administration
+    surfaces are the UI and the /api/core/plugins/* endpoints, phase 04)."""
     import argparse
 
     parser = cli._build_parser()
@@ -117,4 +120,12 @@ def test_cli_never_exposes_plugin_administration() -> None:
         if isinstance(action, argparse._SubParsersAction)
     }
     subparsers = next(iter(commands.values()))
-    assert set(subparsers.choices) == {"start", "stop"}
+    assert set(subparsers.choices) == {"start", "stop", "plugins"}
+    plugins_parser = subparsers.choices["plugins"]
+    plugins_commands = {
+        action.dest: action
+        for action in plugins_parser._actions
+        if isinstance(action, argparse._SubParsersAction)
+    }
+    plugins_subparsers = next(iter(plugins_commands.values()))
+    assert set(plugins_subparsers.choices) == {"list", "activate", "deactivate", "diagnostics"}

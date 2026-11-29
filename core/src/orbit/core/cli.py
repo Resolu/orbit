@@ -1,9 +1,22 @@
-"""Command-line entry point of the Orbit Core (prompt 01-02).
+"""Command-line entry point of the Orbit Core (prompts 01-02 and 02-06).
 
-The CLI holds no logic: ``orbit start`` delegates to the bootstrap
-(:class:`orbit.core.app.OrbitApp`) and ``orbit stop`` signals the running
-Core (SIGTERM via a pid file). Plugin administration is intentionally absent
-until the PluginManager lands (prompt 02-06).
+``orbit start`` delegates to the bootstrap (:class:`orbit.core.app.OrbitApp`)
+and ``orbit stop`` signals the running Core (SIGTERM via a pid file). The
+``orbit plugins`` group (prompt 02-06) is the **minimal validation CLI** of
+the PluginManager facade (arch. 03 §8): it is the facade's first client and
+never bypasses it — no administration logic here, only reporting and exit
+codes. It is deliberately not the definitive administration surface: the
+Core UI and the ``/api/core/plugins/*`` endpoints arrive in phase 04
+(prompt 04-04).
+
+v1 execution model (single process, STOR-002, no admin HTTP API yet): each
+``orbit plugins`` command boots the Core in-process through the standard
+bootstrap of prompt 01-02 (same startup/shutdown sequence, same
+configuration, same installation pipeline), waits for the initial plugin
+inventory, runs the operation through the ``PluginManager`` and shuts the
+Core down. A Core already running on the configured port makes the
+in-process startup fail explicitly (GLOB-001): the command reports it and
+exits non-zero.
 """
 
 from __future__ import annotations
@@ -18,10 +31,12 @@ import sys
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from orbit.core.app import OrbitApp, OrbitStartupError
 from orbit.core.defaults import DEFAULT_PLUGINS_STOP_TIMEOUT_SECONDS
 from orbit.core.paths import OrbitPathError, OrbitPaths, resolve_orbit_paths
+from orbit.core.plugins.registry.registry import PluginNotFoundError
 
 logger = logging.getLogger("orbit.core.cli")
 
@@ -30,6 +45,11 @@ PID_FILE_NAME = "orbit.pid"
 
 #: Extra time granted to ``orbit stop`` beyond the Core stop timeout.
 _STOP_GRACE_SECONDS = 5.0
+
+#: Bounded wait for the initial plugin inventory of a booted Core (the
+#: inventory runs in the background — GLOB-004 — and the anti-rebond
+#: stability window delays the first registrations; arch. 08 §2.1).
+_INVENTORY_WAIT_SECONDS = 30.0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -40,6 +60,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _cmd_start()
     if args.command == "stop":
         return _cmd_stop()
+    if args.command == "plugins":
+        return _cmd_plugins(args)
     parser.error(f"unknown command {args.command!r}")  # pragma: no cover - argparse guard
     return 2  # pragma: no cover - unreachable
 
@@ -47,11 +69,32 @@ def main(argv: Sequence[str] | None = None) -> int:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="orbit",
-        description="Control the Orbit Core (no plugin administration here).",
+        description=(
+            "Control the Orbit Core. `plugins` is the minimal validation CLI "
+            "of the PluginManager (the administration UI/API arrive in phase 04)."
+        ),
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("start", help="Start the Orbit core in the foreground.")
     subparsers.add_parser("stop", help="Stop a running Orbit core (SIGTERM).")
+    plugins_parser = subparsers.add_parser(
+        "plugins",
+        help="Plugin administration (validation CLI; delegates to the PluginManager).",
+    )
+    plugins_subparsers = plugins_parser.add_subparsers(dest="plugins_command", required=True)
+    plugins_subparsers.add_parser("list", help="List the registered plugins and their states.")
+    activate_parser = plugins_subparsers.add_parser(
+        "activate", help="Activate a plugin (PluginManager.activate)."
+    )
+    activate_parser.add_argument("plugin_id", help="Identifier of the plugin (manifest id).")
+    deactivate_parser = plugins_subparsers.add_parser(
+        "deactivate", help="Deactivate a plugin (PluginManager.deactivate)."
+    )
+    deactivate_parser.add_argument("plugin_id", help="Identifier of the plugin (manifest id).")
+    diagnostics_parser = plugins_subparsers.add_parser(
+        "diagnostics", help="Show the diagnostic snapshot of a plugin."
+    )
+    diagnostics_parser.add_argument("plugin_id", help="Identifier of the plugin (manifest id).")
     return parser
 
 
@@ -166,6 +209,122 @@ def _process_alive(pid: int) -> bool:
     except PermissionError:
         return True
     return True
+
+
+# --- orbit plugins (prompt 02-06: validation CLI of the PluginManager) -------
+
+
+def _cmd_plugins(args: argparse.Namespace) -> int:
+    """Boot the Core in-process and run one ``orbit plugins`` command through
+    the PluginManager facade (the CLI is the facade's first client: it never
+    bypasses it)."""
+    logging.basicConfig(
+        level=logging.WARNING,
+        format="%(asctime)sZ %(levelname)s %(name)s: %(message)s",
+        datefmt="%Y-%m-%dT%H:%M:%S",
+    )
+    try:
+        paths = resolve_orbit_paths()
+        paths.ensure_directories()
+    except OrbitPathError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    app = OrbitApp(paths)
+    try:
+        return asyncio.run(_run_plugins_command(app, args))
+    except OrbitStartupError as exc:
+        print(f"Error: the Orbit core could not start: {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:  # pragma: no cover - interactive use
+        print("Interrupted.", file=sys.stderr)
+        return 1
+
+
+async def _run_plugins_command(app: OrbitApp, args: argparse.Namespace) -> int:
+    """Run one plugins command against a booted Core, then shut it down.
+
+    Kept app-bound (instead of hiding the boot inside each handler) so the
+    E2E tests can drive the exact same command path on an already-started
+    Core.
+    """
+    await app.start()
+    try:
+        # The initial inventory runs in the background (GLOB-004): wait for
+        # it (bounded) so `list` reflects the plugins present at start.
+        await app.installation_watcher.wait_for_inventory(timeout=_INVENTORY_WAIT_SECONDS)
+        manager = app.plugin_manager
+        if args.plugins_command == "list":
+            return _print_plugin_list(manager.list_plugins())
+        if args.plugins_command == "activate":
+            result = await manager.activate(args.plugin_id)
+            return _print_result(result)
+        if args.plugins_command == "deactivate":
+            result = await manager.deactivate(args.plugin_id)
+            return _print_result(result)
+        if args.plugins_command == "diagnostics":
+            return _print_diagnostics(manager, args.plugin_id)
+        print(f"Error: unknown plugins command {args.plugins_command!r}", file=sys.stderr)
+        return 2  # pragma: no cover - argparse guard
+    finally:
+        await app.stop()
+
+
+def _print_plugin_list(summaries: Sequence[Any]) -> int:
+    """Text listing of the registered plugins (readable, minimal)."""
+    if not summaries:
+        print("No plugin registered.")
+        return 0
+    print(f"{'ID':<24} {'STATE':<20} {'VERSION':<10} NAME")
+    for summary in summaries:
+        print(
+            f"{summary.plugin_id:<24} {summary.state.value:<20} "
+            f"{summary.version or '-':<10} {summary.name or '-'}"
+        )
+        if summary.cause:
+            print(f"{'':<24} cause: {summary.cause}")
+    return 0
+
+
+def _print_result(result: Any) -> int:
+    """Report a PluginManager Result; the exit code follows ``ok``."""
+    print(f"{result.plugin_id}: {result.message}")
+    if not result.ok:
+        print(f"outcome: {result.code.value}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _print_diagnostics(manager: Any, plugin_id: str) -> int:
+    """Print the diagnostic snapshot of one plugin; exit 1 when unknown."""
+    try:
+        snapshot = manager.diagnostics(plugin_id)
+    except PluginNotFoundError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+    print(f"plugin: {snapshot.plugin_id}")
+    print(f"state: {snapshot.state.value}")
+    print(f"transition in progress: {'yes' if snapshot.transition_in_progress else 'no'}")
+    last = snapshot.last_transition
+    print(
+        f"last transition: {last.state.value} at {last.at or '-'} ({'ok' if last.ok else 'failed'})"
+    )
+    if snapshot.error_cause is not None:
+        print(f"last error cause: {snapshot.error_cause.message}")
+    if snapshot.active_registrations:
+        print("active registrations:")
+        for key in snapshot.active_registrations:
+            print(f"  - {key}")
+    if snapshot.load_warnings:
+        print("load warnings (import side effects):")
+        for warning in snapshot.load_warnings:
+            print(f"  - {warning}")
+    if snapshot.partial_unload:
+        print(f"partial unload: {snapshot.partial_unload_message}")
+    if snapshot.recent_events:
+        print("recent events:")
+        for event in snapshot.recent_events:
+            print(f"  - {event.timestamp} {event.type}")
+    return 0
 
 
 if __name__ == "__main__":  # pragma: no cover - manual invocation helper

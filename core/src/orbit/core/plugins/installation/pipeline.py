@@ -589,14 +589,62 @@ class InstallationPipeline:
             "failed": KIND_FAILED,
         }
         resulting_state = self._registry.get(record.plugin_id)
+        activated = outcome.reactivated
+        message = outcome.message
+        if (
+            resulting_state is not None
+            and resulting_state.state is PluginState.ACTIVE
+            and self._loader.get_loaded(record.plugin_id) is None
+            and not self._lifecycle.is_transition_in_progress(record.plugin_id)
+        ):
+            # Post-restart ghost (prompt 02-06 task 5, arch. 06 §7): the
+            # registry persisted 'active' across an Orbit restart but
+            # nothing is loaded — reconcile to the documented "re-activated
+            # according to the auto-activation policy" behaviour instead of
+            # leaving a ghost active plugin.
+            restart_activated, restart_message = await self._reactivate_after_restart(
+                record.plugin_id
+            )
+            activated = activated or restart_activated
+            message = f"{outcome.message}; {restart_message}"
+            resulting_state = self._registry.get(record.plugin_id)
         return PipelineOutcome(
             kind=kind_map.get(outcome.status, KIND_FAILED),
             plugin_id=outcome.plugin_id,
             folder_name=folder.name,
             resulting_state=(resulting_state.state.value if resulting_state is not None else None),
-            activated=outcome.reactivated,
-            message=outcome.message,
+            activated=activated,
+            message=message,
             details={**outcome.details, "update": _update_outcome_dict(outcome)},
+        )
+
+    async def _reactivate_after_restart(self, plugin_id: str) -> tuple[bool, str]:
+        """Reconcile a post-restart ``Active`` registry row whose code is not
+        loaded (arch. 06 §7): the truthful ``Installed`` state is restored
+        first (the only LifecycleManager-driven Active → Installed edge), then
+        the plugin is re-activated when the auto-activation policy allows it
+        — the same policy as at installation (install ≠ activation, DEC-V10).
+        """
+        if not await self._stop_plugin(plugin_id):
+            return False, (
+                f"Plugin {plugin_id!r} was persisted 'active' across a restart but "
+                "could not be reconciled (see the journalised cause)"
+            )
+        if not self._auto_activate_for(plugin_id):
+            logger.info(
+                "Plugin %r was persisted 'active' across a restart; the auto-activation "
+                "policy is off: left 'installed' (activate manually)",
+                plugin_id,
+            )
+            return False, (
+                f"Plugin {plugin_id!r} was persisted 'active' but the auto-activation "
+                "policy is off: left 'installed' (activate manually)"
+            )
+        if await self._activate_plugin(plugin_id):
+            logger.info("Plugin %r re-activated at startup (auto-activation policy)", plugin_id)
+            return True, f"Plugin {plugin_id!r} re-activated at startup (auto-activation policy)"
+        return False, (
+            f"Plugin {plugin_id!r} failed to re-activate at startup (see the plugin failure cause)"
         )
 
     # ------------------------------------------------------- disappearance --
@@ -646,6 +694,16 @@ class InstallationPipeline:
         # transition is awaited to its end, then the uninstallation applies
         # immediately (the data/grants end in the documented state).
         await self._wait_transition_end(plugin_id)
+        # Re-read the record: the awaited transition may have changed the
+        # state (e.g. an activation completed 'active' while the removal was
+        # pending — the plugin must then be stopped, never left loaded).
+        record = self._registry.get(plugin_id)
+        if record is None:
+            return PipelineOutcome(
+                kind=KIND_NOOP,
+                plugin_id=plugin_id,
+                message=f"Plugin {plugin_id!r} left the registry during the transition",
+            )
         if record.state in (PluginState.ACTIVE, PluginState.PAUSED):
             await self._stop_plugin(plugin_id)
 

@@ -444,6 +444,18 @@ class PluginLoader(Service):
         """The living :class:`LoadedPlugin` of a plugin, or ``None``."""
         return self._loaded.get(plugin_id)
 
+    def get_unloaded(self, plugin_id: str) -> LoadedPlugin | None:
+        """The unload record of an already-unloaded plugin, or ``None``.
+
+        Branch point for the PluginManager's diagnostics (prompt 02-06, task
+        3): a pure accessor over the loader's unload bookkeeping — the
+        :class:`LoadedPlugin` carries the load state (``unloaded`` or
+        ``partially-unloaded``, arch. 06 §3.2 marker) and the PLUGIN-CLS-005
+        side effects observed at import. Read-only: no mutation, no
+        lifecycle logic.
+        """
+        return self._unloaded.get(plugin_id)
+
     def loaded_ids(self) -> tuple[str, ...]:
         """Identifiers of the currently loaded plugins, sorted."""
         return tuple(sorted(self._loaded))

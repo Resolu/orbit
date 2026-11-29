@@ -38,6 +38,7 @@ from orbit.core.plugins.installation.pipeline import InstallationPipeline
 from orbit.core.plugins.installation.watcher import InstallationWatcher
 from orbit.core.plugins.lifecycle.manager import LifecycleManager
 from orbit.core.plugins.loader.loader import PluginLoader
+from orbit.core.plugins.manager.manager import PluginManager
 from orbit.core.plugins.registry.registry import PluginRegistry
 from orbit.core.services import ServiceRegistry, ServiceState
 from orbit.core.storage.manager import StorageManager
@@ -175,6 +176,13 @@ class OrbitApp:
         return self._registry.get(InstallationWatcher)
 
     @property
+    def plugin_manager(self) -> PluginManager:
+        """The registered PluginManager (prompt 02-06, arch. 03 §8) — the
+        single administration entry point of the UI/CLI (never a plugin,
+        ARCH-002)."""
+        return self._registry.get(PluginManager)
+
+    @property
     def http_app(self) -> object:
         """The FastAPI application served by the Core (for tests and tooling)."""
         return self._registry.get(CoreHttpServer).app
@@ -289,6 +297,13 @@ class OrbitApp:
                     startup_scan=pipeline.reconcile_missing_folders,
                 )
             )
+            # 6. plugin-manager — prompt 02-06 (PluginManager, arch. 03 §8):
+            #    the single administration entry point of the UI/CLI (never
+            #    a plugin, ARCH-002); a pure facade — it delegates every
+            #    transition to the LifecycleManager (LC-002) and the
+            #    uninstallation/purge sequences to the installation pipeline
+            #    (arch. 08 §6), and reads the components of truth only.
+            self._registry.register(PluginManager(plugin_registry, lifecycle, pipeline, event_bus))
             # None of them may delay the `running` transition (GLOB-004).
             failures = await self._registry.start_all()
         except ConfigurationError as error:

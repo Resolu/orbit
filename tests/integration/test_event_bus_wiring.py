@@ -150,7 +150,11 @@ async def test_bus_stops_before_the_http_server(make_app) -> None:
     # registered after the PluginLoader; the watcher stops first so no
     # installation event is processed while the other components shut down
     # (arch. 02 §4.1, arch. 08 §2).
+    # Since 02-06 the PluginManager (administration facade) is registered
+    # last: it owns nothing that runs, so it stops first, before the
+    # components it reads through (arch. 03 §8, prompt 02-06).
     assert stop_order == [
+        "plugin-manager",
         "installation-watcher",
         "lifecycle-manager",
         "plugin-loader",

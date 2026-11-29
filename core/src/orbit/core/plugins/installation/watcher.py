@@ -630,6 +630,41 @@ class InstallationWatcher(Service):
             return len(self._deferred.get(plugin_id, ()))
         return sum(len(queue) for queue in self._deferred.values())
 
+    async def wait_for_inventory(self, timeout: float = 30.0) -> bool:
+        """Wait for the end of the initial inventory and of the in-flight
+        folder work (branch point for the validation CLI of prompt 02-06:
+        ``orbit plugins list`` must reflect the registry right after a core
+        start, while the inventory runs in the background for GLOB-004).
+
+        A pure **join** over the watcher's own tasks — no mutation, no
+        installation logic: the startup scan, the pending disappearances
+        (replace window), the deferred (LC-009) changes and the busy folder
+        workers are awaited until quiescent or ``timeout``.
+
+        Returns:
+            ``True`` when the watcher reached a quiescent state (nothing left
+            to process), ``False`` when ``timeout`` elapsed first.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while not self._stopping:
+            tasks = [
+                task
+                for task in (
+                    self._startup_scan_task,
+                    *self._pending_disappearances.values(),
+                    *self._deferred_tasks.values(),
+                    *(worker.task for worker in self._workers.values()),
+                )
+                if task is not None and not task.done()
+            ]
+            if not tasks:
+                return True
+            if loop.time() >= deadline:
+                return False
+            await asyncio.wait(tasks, timeout=min(timeout, deadline - loop.time()))
+        return False
+
     # ------------------------------------------------------------ helpers ----
 
     def _inventory_changes(self) -> list[NormalizedChange]:
