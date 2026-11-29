@@ -34,6 +34,9 @@ from orbit.core.events.bus import EventBus
 from orbit.core.http.server import CoreHttpServer
 from orbit.core.logging.system import LoggingSystem
 from orbit.core.paths import OrbitPaths
+from orbit.core.plugins.installation.pipeline import InstallationPipeline
+from orbit.core.plugins.installation.watcher import InstallationWatcher
+from orbit.core.plugins.lifecycle.manager import LifecycleManager
 from orbit.core.plugins.loader.loader import PluginLoader
 from orbit.core.plugins.registry.registry import PluginRegistry
 from orbit.core.services import ServiceRegistry, ServiceState
@@ -118,6 +121,7 @@ class OrbitApp:
         self._http_start_timeout = http_start_timeout_seconds
         self._state = ApplicationState()
         self._registry = ServiceRegistry()
+        self._pipeline: InstallationPipeline | None = None
 
     @property
     def state(self) -> AppState:
@@ -152,6 +156,23 @@ class OrbitApp:
     def plugin_loader(self) -> PluginLoader:
         """The registered PluginLoader (prompt 02-03, arch. 03 §1)."""
         return self._registry.get(PluginLoader)
+
+    @property
+    def lifecycle_manager(self) -> LifecycleManager:
+        """The registered LifecycleManager (prompt 02-04, arch. 06)."""
+        return self._registry.get(LifecycleManager)
+
+    @property
+    def installation_pipeline(self) -> InstallationPipeline:
+        """The installation pipeline (prompt 02-05, arch. 08) — a collaborator
+        of the watcher, not a service (no background work of its own)."""
+        assert self._pipeline is not None
+        return self._pipeline
+
+    @property
+    def installation_watcher(self) -> InstallationWatcher:
+        """The registered InstallationWatcher (prompt 02-05, arch. 08 §2)."""
+        return self._registry.get(InstallationWatcher)
 
     @property
     def http_app(self) -> object:
@@ -230,12 +251,44 @@ class OrbitApp:
             #    scan of the plugins directory, manifest validation, controlled
             #    import, single factory call, unload (arch. 06 §3.1/§3.2); it
             #    never runs the lifecycle transitions (prompt 02-04).
-            # 4. plugin system — phase 02 (watcher, lifecycle)
+            # 4. lifecycle-manager — prompt 02-04 (LifecycleManager, arch. 06):
+            #    the only driver of the plugin state transitions (LC-002),
+            #    started before the installation watcher (prompt 02-05, arch.
+            #    02 §4.1) so the LC-009 gate is in place when the watcher
+            #    triggers the initial inventory.
+            # 5. installation-watcher — prompt 02-05 (InstallationWatcher,
+            #    arch. 08 §2): detection + normalisation + anti-rebond +
+            #    LC-009 deferral; its start triggers the initial inventory of
+            #    the folders present (same pipeline, no FS event), in the
+            #    background — Orbit stays responsive before the plugins are
+            #    active (GLOB-004).
             storage = StorageManager(self._paths.home)
             self._registry.register(storage)
             plugin_registry = PluginRegistry(storage)
             self._registry.register(plugin_registry)
-            self._registry.register(PluginLoader(self._paths.plugins_dir, plugin_registry))
+            loader = PluginLoader(self._paths.plugins_dir, plugin_registry)
+            self._registry.register(loader)
+            lifecycle = LifecycleManager(
+                plugin_registry, loader, event_bus, configuration=config_manager
+            )
+            self._registry.register(lifecycle)
+            pipeline = InstallationPipeline(
+                registry=plugin_registry,
+                loader=loader,
+                lifecycle=lifecycle,
+                storage=storage,
+                plugins_dir=self._paths.plugins_dir,
+                configuration=config_manager,
+            )
+            self._pipeline = pipeline
+            self._registry.register(
+                InstallationWatcher(
+                    self._paths.plugins_dir,
+                    pipeline.handle_change,
+                    transition_gate=lifecycle.is_transition_in_progress,
+                    startup_scan=pipeline.reconcile_missing_folders,
+                )
+            )
             # None of them may delay the `running` transition (GLOB-004).
             failures = await self._registry.start_all()
         except ConfigurationError as error:

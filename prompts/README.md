@@ -416,7 +416,7 @@ Règle : un prompt ne passe à VALIDATED qu'après revue humaine explicite. Le f
 | 02-02 | Plugin System | VALIDATED | 2026-11-29 (PluginRegistry persistant, 15 états, 437 tests verts) |
 | 02-03 | Plugin System | VALIDATED | 2026-11-29 (PluginLoader, import contrôlé, 472 tests verts) |
 | 02-04 | Plugin System | VALIDATED | 2026-11-29 (LifecycleManager, machine à états, 543 tests verts) |
-| 02-05 | Plugin System | À faire | Non validé |
+| 02-05 | Plugin System | VALIDATED | 2026-11-29 (watcher + pipeline installation, 626 tests verts) |
 | 02-06 | Plugin System | À faire | Non validé |
 | 03-01 | Plugin SDK | À faire | Non validé |
 | 03-02 | Plugin SDK | À faire | Non validé |

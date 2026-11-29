@@ -64,7 +64,10 @@ from orbit.core.storage.manager import StorageManager
 __all__ = [
     "EXECUTION_MODES",
     "LIFECYCLE_AUTHORITY",
+    "PIPELINE_AUTHORITY",
+    "InstallationPipelineAuthority",
     "LifecycleManagerAuthority",
+    "PipelineIdentity",
     "PluginErrorCause",
     "PluginIdConflictError",
     "PluginNotFoundError",
@@ -144,6 +147,48 @@ class LifecycleManagerAuthority:
 
 #: The authority instance handed to the LifecycleManager in prompt 02-04.
 LIFECYCLE_AUTHORITY: Final[LifecycleManagerAuthority] = LifecycleManagerAuthority()
+
+
+class InstallationPipelineAuthority:
+    """Caller token proving that a registry change comes from the installation
+    pipeline (prompt 02-05, arch. 08 §3/§6/§7).
+
+    Mirrors :class:`LifecycleManagerAuthority`: instances can only be created
+    inside this module; the pipeline of prompt 02-05 receives
+    :data:`PIPELINE_AUTHORITY` for its own, machine-documented edges —
+    ``→ InstalledInvalid`` (folder re-validated as invalid), ``→
+    UninstalledData`` (folder removed, data kept, DEC-V17) and the identity
+    refresh of an update by replacement (arch. 08 §7). Any other caller is
+    refused by the registry itself.
+    """
+
+    __slots__ = ()
+
+    def __init__(self, token: _AuthorityToken = _PRIVATE_TOKEN) -> None:
+        if type(token) is not _AuthorityToken:
+            msg = (
+                "InstallationPipelineAuthority cannot be constructed outside "
+                "orbit.core.plugins.registry: these registry changes are "
+                "reserved to the installation pipeline (prompt 02-05)"
+            )
+            raise PluginStateMutationError(msg)
+
+
+#: The authority instance handed to the installation pipeline in prompt 02-05.
+PIPELINE_AUTHORITY: Final[InstallationPipelineAuthority] = InstallationPipelineAuthority()
+
+
+@dataclass(frozen=True)
+class PipelineIdentity:
+    """Identity fields refreshed by the pipeline on an update by replacement
+    (arch. 08 §7): the corrected/new folder may carry a new version, name or
+    fingerprint while the state itself is unchanged."""
+
+    name: str | None
+    version: str | None
+    execution_mode: str
+    folder_path: str | None
+    folder_fingerprint: str | None
 
 
 # --- Persistable models ---------------------------------------------------------
@@ -255,6 +300,17 @@ def _validate_execution_mode(execution_mode: str) -> str:
         )
         raise PluginRegistryError(msg)
     return execution_mode
+
+
+def _require_pipeline_authority(authority: InstallationPipelineAuthority | None) -> None:
+    """Refuse a pipeline mutation that does not carry the reserved token."""
+    if not isinstance(authority, InstallationPipelineAuthority):
+        msg = (
+            "This registry change belongs to the installation pipeline "
+            "(arch. 08 §3/§6/§7, prompt 02-05): it requires the reserved "
+            "InstallationPipelineAuthority token issued by this module"
+        )
+        raise PluginStateMutationError(msg)
 
 
 class PluginRegistry(Service):
@@ -424,6 +480,168 @@ class PluginRegistry(Service):
                 ),
             )
         logger.info("Plugin %r re-validated: installed_invalid -> installed", plugin_id)
+        updated = self._read_record(self._database, plugin_id)
+        assert updated is not None  # written above, same transaction scope
+        return updated.to_summary()
+
+    def record_invalidated(
+        self,
+        plugin_id: str,
+        *,
+        authority: InstallationPipelineAuthority,
+        cause: InstalledInvalidCause,
+    ) -> PluginSummary:
+        """Record a validation failure discovered by the pipeline on an
+        already-registered plugin: ``Installed``/``Disabled`` →
+        ``InstalledInvalid`` (arch. 08 §2.2/§7/§8 — e.g. a folder replaced by
+        an invalid or incompatible version, or a corrupted manifest).
+
+        This is one of the machine-documented pipeline-owned edges
+        (arch. 06 §2, prompt 02-05); the mutation requires the
+        :data:`PIPELINE_AUTHORITY` token.
+
+        Raises:
+            PluginStateMutationError: ``authority`` is not the reserved
+                pipeline authority, or the current state is not one of
+                ``Installed``/``Disabled`` (a plugin in another state is the
+                LifecycleManager's business).
+            PluginNotFoundError: The plugin is not registered.
+        """
+        _require_pipeline_authority(authority)
+        _validate_plugin_id(plugin_id)
+        with self._write() as connection:
+            record = self._read_record(connection, plugin_id)
+            if record is None:
+                msg = f"Cannot invalidate unknown plugin {plugin_id!r}"
+                raise PluginNotFoundError(msg)
+            if record.state not in (PluginState.INSTALLED, PluginState.DISABLED):
+                msg = (
+                    f"Plugin {plugin_id!r} is {record.state.value!r}: the pipeline "
+                    "invalidation edge applies to 'installed'/'disabled' plugins only"
+                )
+                raise PluginStateMutationError(msg)
+            now = _utc_now_iso()
+            connection.execute(
+                f"""
+                UPDATE {_REGISTRY_TABLE}
+                SET state = ?, error_cause = ?, state_changed_at = ?, updated_at = ?
+                WHERE plugin_id = ?
+                """,
+                (
+                    PluginState.INSTALLED_INVALID.value,
+                    self._encode_cause(PluginErrorCause.from_manifest_cause(cause)),
+                    now,
+                    now,
+                    plugin_id,
+                ),
+            )
+        logger.warning(
+            "Plugin %r invalidated by the installation pipeline: %s", plugin_id, cause.message
+        )
+        updated = self._read_record(self._database, plugin_id)
+        assert updated is not None  # written above, same transaction scope
+        return updated.to_summary()
+
+    def register_uninstalled_data(
+        self,
+        *,
+        plugin_id: str,
+        name: str | None,
+        version: str | None,
+        execution_mode: str,
+        cause: PluginErrorCause | None = None,
+        authority: InstallationPipelineAuthority | None = None,
+    ) -> PluginSummary:
+        """Insert the ``UninstalledData`` tombstone row of an uninstalled
+        plugin (arch. 06 §1.1, DEC-V17: folder removed, data kept; written by
+        prompt 02-05 — the pipeline first removed the live row with
+        :meth:`unregister`).
+
+        The row keeps the plugin administratively visible ("data retained")
+        and is cleared again by a re-installation of the same identifier.
+
+        Args:
+            plugin_id: Identifier of the uninstalled plugin.
+            name: Last known display name.
+            version: Last known version.
+            execution_mode: Last known execution mode.
+            cause: Optional readable cause (e.g. folder removed while active).
+            authority: Reserved pipeline authority.
+
+        Raises:
+            PluginStateMutationError: ``authority`` is not the reserved
+                pipeline authority.
+            PluginIdConflictError: A live row still exists for this id
+                (call :meth:`unregister` first).
+            PluginRegistryError: On an invalid identifier or execution mode.
+        """
+        _require_pipeline_authority(authority)
+        return self._insert(
+            state=PluginState.UNINSTALLED_DATA,
+            plugin_id=plugin_id,
+            name=name,
+            version=version,
+            execution_mode=execution_mode,
+            folder_path=None,
+            folder_fingerprint=None,
+            error_cause=cause,
+        )
+
+    def record_refreshed(
+        self,
+        plugin_id: str,
+        *,
+        authority: InstallationPipelineAuthority,
+        identity: PipelineIdentity,
+    ) -> PluginSummary:
+        """Refresh the identity fields of a registered plugin after an update
+        by replacement (arch. 08 §7): new version/name/fingerprint, **state
+        unchanged** (``Installed`` or ``Disabled`` — a replaced folder does
+        not silently reactivate a disabled plugin).
+
+        Raises:
+            PluginStateMutationError: ``authority`` is not the reserved
+                pipeline authority, or the current state is neither
+                ``Installed`` nor ``Disabled``.
+            PluginNotFoundError: The plugin is not registered.
+        """
+        _require_pipeline_authority(authority)
+        _validate_plugin_id(plugin_id)
+        _validate_execution_mode(identity.execution_mode)
+        with self._write() as connection:
+            record = self._read_record(connection, plugin_id)
+            if record is None:
+                msg = f"Cannot refresh unknown plugin {plugin_id!r}"
+                raise PluginNotFoundError(msg)
+            if record.state not in (PluginState.INSTALLED, PluginState.DISABLED):
+                msg = (
+                    f"Plugin {plugin_id!r} is {record.state.value!r}: the pipeline "
+                    "identity refresh applies to 'installed'/'disabled' plugins only"
+                )
+                raise PluginStateMutationError(msg)
+            now = _utc_now_iso()
+            connection.execute(
+                f"""
+                UPDATE {_REGISTRY_TABLE}
+                SET name = ?, version = ?, execution_mode = ?, folder_path = ?,
+                    folder_fingerprint = ?, updated_at = ?
+                WHERE plugin_id = ?
+                """,
+                (
+                    identity.name,
+                    identity.version,
+                    identity.execution_mode,
+                    identity.folder_path,
+                    identity.folder_fingerprint,
+                    now,
+                    plugin_id,
+                ),
+            )
+        logger.info(
+            "Plugin %r identity refreshed by the installation pipeline (version %s)",
+            plugin_id,
+            identity.version,
+        )
         updated = self._read_record(self._database, plugin_id)
         assert updated is not None  # written above, same transaction scope
         return updated.to_summary()

@@ -146,7 +146,13 @@ async def test_bus_stops_before_the_http_server(make_app) -> None:
     # StorageManager closes the database (prompt 02-02 §5.8).
     # Since 02-03 the PluginLoader is registered after the PluginRegistry:
     # it stops right before it (prompt 02-03 §5.8 wiring).
+    # Since 02-05 the LifecycleManager and the InstallationWatcher are
+    # registered after the PluginLoader; the watcher stops first so no
+    # installation event is processed while the other components shut down
+    # (arch. 02 §4.1, arch. 08 §2).
     assert stop_order == [
+        "installation-watcher",
+        "lifecycle-manager",
         "plugin-loader",
         "plugin-registry",
         "storage",

@@ -12,6 +12,8 @@ from typing import Any, Final
 import pytest
 
 from orbit.core.events.bus import EventBus
+from orbit.core.plugins.installation.pipeline import InstallationPipeline
+from orbit.core.plugins.installation.watcher import InstallationWatcher
 from orbit.core.plugins.lifecycle.manager import LifecycleManager
 from orbit.core.plugins.lifecycle.timeouts import LifecycleTimeouts, TimeoutPolicy
 from orbit.core.plugins.loader.loader import PluginLoader
@@ -351,3 +353,104 @@ def register_lifecycle_plugin(stack: LifecycleStack, folder: Path, plugin_id: st
         folder_path=str(folder),
         folder_fingerprint="fp-lifecycle",
     )
+
+
+# --- Installation stack factory (prompt 02-05 integration tests) ---------------
+
+#: Short delays of the installation watcher in tests (the production values
+#: are the defaults of arch. 08: stability 2 s, poll 1 s, replace window 2 s).
+INSTALLATION_TEST_DELAYS: Final[dict[str, float]] = {
+    "stability": 0.2,
+    "probe": 0.02,
+    "poll": 0.05,
+    "replace_window": 0.3,
+    "recheck": 0.02,
+}
+
+
+class InstallationStack(SimpleNamespace):
+    """Wired installation stack: lifecycle stack + pipeline + watcher."""
+
+    async def aclose(self) -> None:
+        await self.watcher.stop()
+        await self.manager.stop()
+        await self.bus.stop()
+        await self.loader.stop()
+        await self.registry.stop()
+        await self.storage.stop()
+
+
+@pytest.fixture(name="installation_stack_factory")
+async def _installation_stack_factory(tmp_path: Path):
+    """Factory of wired installation stacks over a temporary Orbit home.
+
+    ``factory(home=None, backend="polling", configuration=None)`` builds and
+    starts a fresh stack (storage -> registry -> loader -> bus -> lifecycle
+    manager -> installation pipeline -> installation watcher) with the short
+    test delays; every created stack is stopped at teardown (reversed order).
+    """
+    stacks: list[InstallationStack] = []
+
+    async def _make(
+        home: Path | None = None,
+        *,
+        backend: str = "polling",
+        configuration: Any = None,
+    ) -> InstallationStack:
+        home = home if home is not None else tmp_path / f"home-{len(stacks)}"
+        storage = StorageManager(home)
+        await storage.start()
+        registry = PluginRegistry(storage)
+        await registry.start()
+        plugins_dir = home / "plugins"
+        plugins_dir.mkdir(parents=True, exist_ok=True)
+        loader = PluginLoader(plugins_dir, registry)
+        await loader.start()
+        bus = EventBus()
+        await bus.start()
+        manager = LifecycleManager(
+            registry,
+            loader,
+            bus,
+            timeout_policy=TimeoutPolicy(defaults=LIFECYCLE_TEST_TIMEOUTS),
+            configuration=configuration,
+        )
+        await manager.start()
+        pipeline = InstallationPipeline(
+            registry=registry,
+            loader=loader,
+            lifecycle=manager,
+            storage=storage,
+            plugins_dir=plugins_dir,
+            configuration=configuration,
+        )
+        watcher = InstallationWatcher(
+            plugins_dir,
+            pipeline.handle_change,
+            transition_gate=manager.is_transition_in_progress,
+            backend=backend,
+            stability_seconds=INSTALLATION_TEST_DELAYS["stability"],
+            probe_interval_seconds=INSTALLATION_TEST_DELAYS["probe"],
+            poll_interval_seconds=INSTALLATION_TEST_DELAYS["poll"],
+            replace_window_seconds=INSTALLATION_TEST_DELAYS["replace_window"],
+            recheck_interval_seconds=INSTALLATION_TEST_DELAYS["recheck"],
+            startup_scan=pipeline.reconcile_missing_folders,
+        )
+        await watcher.start()
+        stack = InstallationStack(
+            home=home,
+            storage=storage,
+            registry=registry,
+            loader=loader,
+            bus=bus,
+            manager=manager,
+            pipeline=pipeline,
+            watcher=watcher,
+            plugins_dir=plugins_dir,
+        )
+        stacks.append(stack)
+        return stack
+
+    yield _make
+    for stack in reversed(stacks):
+        await stack.aclose()

@@ -21,6 +21,7 @@ import pytest
 from orbit.core.app import OrbitApp
 from orbit.core.manifest.validation import InstalledInvalidCause
 from orbit.core.paths import resolve_orbit_paths
+from orbit.core.plugins.installation.debounce import folder_fingerprint
 from orbit.core.plugins.registry.registry import LIFECYCLE_AUTHORITY, PluginRegistry
 from orbit.core.plugins.registry.states import PluginState
 from orbit.core.storage.core_db import MIGRATIONS, CoreDatabase
@@ -57,17 +58,57 @@ def make_app(orbit_home: Path) -> Callable[[], OrbitApp]:
     return _make
 
 
-def _register_demo(registry: PluginRegistry, *, state: PluginState | None = None) -> None:
+def _write_demo_folder(home: Path, name: str, *, broken_manifest: bool = False) -> Path:
+    """Create the real plugin folder of a fake registration.
+
+    Since prompt 02-05 the startup inventory reconciles the registry rows
+    against the filesystem (the folder is the source of truth of the
+    *presence*): a row whose folder is gone becomes ``UninstalledData`` at
+    the next start. These tests register rows directly; they therefore back
+    them with a real folder so the persisted states stay observable across
+    the restart.
+    """
+    folder = home / "plugins" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    if broken_manifest:
+        (folder / "orbit.plugin.yaml").write_text(
+            "apiVersion: 1\nid: [unclosed\n", encoding="utf-8"
+        )
+    else:
+        (folder / "orbit.plugin.yaml").write_text(
+            "apiVersion: 1\n"
+            f"id: {name}\n"
+            "name: Demo Plugin\n"
+            "version: 1.0.0\n"
+            "description: Fake plugin for the registry persistence tests.\n"
+            'orbit:\n  min: "0.1.0"\n'
+            'sdk:\n  min: "0.1.0"\n'
+            "entry:\n  module: plugin\n  factory: create_plugin\n",
+            encoding="utf-8",
+        )
+        (folder / "plugin.py").write_text(
+            "def create_plugin():\n    return object()\n", encoding="utf-8"
+        )
+    return folder
+
+
+def _register_demo(
+    registry: PluginRegistry, home: Path, *, state: PluginState | None = None
+) -> Path:
+    folder = _write_demo_folder(home, "demo-plugin")
     summary = registry.register_installed(
         plugin_id="demo-plugin",
         name="Demo Plugin",
         version="1.0.0",
         execution_mode="in-process",
-        folder_path="/plugins/demo-plugin",
-        folder_fingerprint="fingerprint-1",
+        folder_path=str(folder),
+        # The fingerprint of a real installation: the startup inventory of
+        # prompt 02-05 re-reads the folder and keeps this value stable.
+        folder_fingerprint=folder_fingerprint(folder),
     )
     if state is not None and state is not PluginState.INSTALLED:
         registry.apply_state_change(summary.plugin_id, state, authority=LIFECYCLE_AUTHORITY)
+    return folder
 
 
 class TestStartupWiring:
@@ -91,7 +132,7 @@ class TestPersistenceAcrossRestart:
     ) -> None:
         app = make_app()
         await app.start()
-        _register_demo(app.registry.get(PluginRegistry))
+        folder = _register_demo(app.registry.get(PluginRegistry), orbit_home)
         await app.stop()
 
         app2 = make_app()
@@ -102,7 +143,10 @@ class TestPersistenceAcrossRestart:
             assert record.state is PluginState.INSTALLED
             assert record.name == "Demo Plugin"
             assert record.version == "1.0.0"
-            assert record.folder_fingerprint == "fingerprint-1"
+            # The startup inventory of prompt 02-05 reconciles the row with
+            # the folder (source of truth of the presence) and keeps the
+            # fingerprint of the real installation.
+            assert record.folder_fingerprint == folder_fingerprint(folder)
         finally:
             await app2.stop()
 
@@ -112,13 +156,14 @@ class TestPersistenceAcrossRestart:
         app = make_app()
         await app.start()
         registry = app.registry.get(PluginRegistry)
-        _register_demo(registry, state=PluginState.DISABLED)
+        _register_demo(registry, orbit_home, state=PluginState.DISABLED)
+        broken_folder = _write_demo_folder(orbit_home, "broken-plugin", broken_manifest=True)
         registry.register_installed_invalid(
             plugin_id="broken-plugin",
             name="Broken",
             version="0.1.0",
             execution_mode="in-process",
-            folder_path="/plugins/broken-plugin",
+            folder_path=str(broken_folder),
             folder_fingerprint="fp-broken",
             cause=InstalledInvalidCause(
                 control="structure",
@@ -171,13 +216,14 @@ class TestResidualTransientResolution:
         app = make_app()
         await app.start()
         registry = app.registry.get(PluginRegistry)
-        _register_demo(registry, state=PluginState.DISABLED)
+        _register_demo(registry, orbit_home, state=PluginState.DISABLED)
+        loading_folder = _write_demo_folder(orbit_home, "loading-plugin")
         registry.register_installed(
             plugin_id="loading-plugin",
             name="Loading",
             version="1.0.0",
             execution_mode="in-process",
-            folder_path="/plugins/loading-plugin",
+            folder_path=str(loading_folder),
             folder_fingerprint="fp-2",
         )
         await app.stop()

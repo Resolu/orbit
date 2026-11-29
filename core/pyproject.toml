@@ -12,6 +12,9 @@ dependencies = [
     "pyyaml>=6.0",
     # JSON Schema validation of the manifest (prompt 02-01).
     "jsonschema>=4.21",
+    # InstallationWatcher: filesystem events on the plugins directory, with a
+    # polling fallback (prompt 02-05, arch. 08 §2.1).
+    "watchdog>=4.0",
 ]
 
 [project.scripts]
