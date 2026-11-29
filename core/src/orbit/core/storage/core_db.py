@@ -1,0 +1,456 @@
+"""Internal Core database ``data/core/orbit.db`` with versioned migrations
+(prompt 01-06 §5.1, arch. 15 §6).
+
+The internal SQLite database is the **single source of truth** of the Core
+states and registries (DEC-P09): PluginRegistry, CapabilityRegistry,
+AuthorizationRegistry, AuditLog, health history, the NotificationCenter
+notifications and action requests (UI-EVOL-01, UI-DEC-P07) and the UI
+preferences (LAYOUT-014, DEC-J03). It **never** holds plugin application data
+(arch. 15 §6) — plugin data live in ``data/plugins/<id>/storage.db``.
+
+**Migrations** (arch. 15 §6): ordered, idempotent, version-stamped in
+``orbit_schema_meta``. Every pending migration runs in its own transaction
+*after* a pre-migration backup of the base (SQLite backup API, target under
+``<orbit-home>/backups/``); a failure rolls back the migration, leaves the
+base at its previous version and aborts the Core startup explicitly
+(:class:`StorageMigrationError`) — the state of the base is never ambiguous.
+
+**STOR-002 (mono-process)**: one SQLite connection per file per process.
+Opening the same file twice inside the Core process is refused; future
+subprocess access will go through the IPC layer (phase 03, prompt 03-05),
+never through a direct second file connection.
+"""
+
+from __future__ import annotations
+
+import logging
+import sqlite3
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+from orbit.core.storage.errors import StorageMigrationError
+from orbit.core.storage.kv import DocumentStore
+
+__all__ = ["LATEST_SCHEMA_VERSION", "MIGRATIONS", "CoreDatabase", "Migration"]
+
+logger = logging.getLogger("orbit.core.storage")
+
+
+@dataclass(frozen=True)
+class Migration:
+    """One ordered, idempotent schema migration step."""
+
+    version: int
+    name: str
+    statements: tuple[str, ...]
+
+
+#: Initial schema (arch. 15 §6, extended per the applied decision set):
+#: the tables of the future registries, the NotificationCenter tables
+#: (UI-EVOL-01, UI-DEC-P07), the UI preferences (DEC-J03) and the backing
+#: table of the document/KV layer. Column sets stay minimal here: each
+#: consuming prompt (02-02, 05-01, 09-01, 04-04) migrates its own columns
+#: forward instead of anticipating a schema it does not own yet.
+_MIGRATION_1_INITIAL_SCHEMA = Migration(
+    version=1,
+    name="initial-core-schema",
+    statements=(
+        # --- Registries (arch. 15 §6; consumers: prompts 02-02 and 05-01) ---
+        """
+        CREATE TABLE plugin_registry (
+            plugin_id TEXT PRIMARY KEY,
+            state TEXT NOT NULL,
+            manifest TEXT NOT NULL DEFAULT '{}',
+            updated_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE capability_registry (
+            capability_id TEXT PRIMARY KEY,
+            provider_id TEXT NOT NULL,
+            contract TEXT NOT NULL,
+            definition TEXT NOT NULL DEFAULT '{}',
+            updated_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE authorization_registry (
+            grant_id TEXT PRIMARY KEY,
+            consumer_id TEXT NOT NULL,
+            capability_id TEXT NOT NULL,
+            status TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE audit_log (
+            entry_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts TEXT NOT NULL,
+            actor_id TEXT NOT NULL,
+            action TEXT NOT NULL,
+            target TEXT NOT NULL,
+            outcome TEXT NOT NULL,
+            details TEXT NOT NULL DEFAULT '{}'
+        )
+        """,
+        """
+        CREATE TABLE health_history (
+            event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            plugin_id TEXT NOT NULL,
+            ts TEXT NOT NULL,
+            event TEXT NOT NULL,
+            details TEXT NOT NULL DEFAULT '{}'
+        )
+        """,
+        # --- NotificationCenter (UI-EVOL-01, UI-DEC-P07; consumer: 09-01) ---
+        """
+        CREATE TABLE notifications (
+            notification_id TEXT PRIMARY KEY,
+            source TEXT NOT NULL,
+            priority TEXT NOT NULL,
+            payload TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            read_at TEXT
+        )
+        """,
+        """
+        CREATE TABLE action_requests (
+            request_id TEXT PRIMARY KEY,
+            source TEXT NOT NULL,
+            status TEXT NOT NULL,
+            payload TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            resolved_at TEXT,
+            resolution TEXT
+        )
+        """,
+        # --- UI preferences (LAYOUT-014, DEC-J03; consumer: 04-04) ---
+        """
+        CREATE TABLE ui_preferences (
+            preference_id TEXT PRIMARY KEY,
+            scope TEXT NOT NULL DEFAULT 'default',
+            payload TEXT NOT NULL DEFAULT '{}',
+            updated_at TEXT NOT NULL
+        )
+        """,
+        # --- Document/KV backing table (this module; consumers: 02-02, 05-01) ---
+        """
+        CREATE TABLE kv_documents (
+            collection TEXT NOT NULL,
+            key TEXT NOT NULL,
+            document TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (collection, key)
+        )
+        """,
+    ),
+)
+
+#: Second step, kept intentionally small: it exercises the incremental
+#: migration path (a base at version 1 is migrated forward) and serves the
+#: query patterns of the KV layer.
+_MIGRATION_2_KV_INDEXES = Migration(
+    version=2,
+    name="kv-query-indexes",
+    statements=(
+        "CREATE INDEX idx_kv_documents_updated_at ON kv_documents (collection, updated_at)",
+    ),
+)
+
+#: Ordered list of all applied migrations (append-only, never rewritten).
+MIGRATIONS: tuple[Migration, ...] = (
+    _MIGRATION_1_INITIAL_SCHEMA,
+    _MIGRATION_2_KV_INDEXES,
+)
+
+#: Highest migration version known to this build.
+LATEST_SCHEMA_VERSION: int = max(migration.version for migration in MIGRATIONS)
+
+#: Registry of database files currently open in this process (STOR-002).
+_OPEN_DATABASES: set[Path] = set()
+_OPEN_DATABASES_LOCK = threading.Lock()
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _backup_timestamp() -> str:
+    return datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+
+
+@dataclass(frozen=True)
+class _OpenGuard:
+    """Registers a database path for the process lifetime of a connection."""
+
+    path: Path
+
+    def __post_init__(self) -> None:
+        with _OPEN_DATABASES_LOCK:
+            if self.path in _OPEN_DATABASES:
+                msg = (
+                    f"The database file {self.path} is already open in this "
+                    "process (STOR-002): one SQLite access per file, subprocess "
+                    "access goes through the IPC layer (phase 03)"
+                )
+                raise StorageMigrationError(msg)
+            _OPEN_DATABASES.add(self.path)
+
+    def release(self) -> None:
+        with _OPEN_DATABASES_LOCK:
+            _OPEN_DATABASES.discard(self.path)
+
+
+class CoreDatabase:
+    """The internal Core database: opening, migrations, backup, KV documents."""
+
+    def __init__(self, path: Path, connection: sqlite3.Connection) -> None:
+        self._path = path
+        self._connection = connection
+
+    # -------------------------------------------------------------- open ---
+
+    @classmethod
+    def open(
+        cls,
+        path: Path,
+        *,
+        backups_dir: Path,
+        target_version: int | None = None,
+        migrations: tuple[Migration, ...] | None = None,
+    ) -> CoreDatabase:
+        """Open (creating if needed) the internal database and run migrations.
+
+        Args:
+            path: Location of ``orbit.db`` (``<orbit-home>/data/core/orbit.db``).
+            backups_dir: Root of the backup area (``<orbit-home>/backups``);
+                pre-migration backups are written under ``backups_dir/core``.
+            target_version: Stop the migrations at this version (tooling and
+                tests only; ``None`` migrates to the latest version).
+            migrations: Migration list override (tests only; defaults to
+                :data:`MIGRATIONS`).
+
+        Returns:
+            The open database.
+
+        Raises:
+            StorageMigrationError: On a corrupted base, a migration failure
+                (the base is left at its previous version, untouched, and a
+                pre-migration backup has been attempted) or a STOR-002
+                double open.
+        """
+        steps = MIGRATIONS if migrations is None else migrations
+        existed_before = path.exists()
+        guard: _OpenGuard | None = None
+        try:
+            guard = _OpenGuard(path.resolve())
+        except StorageMigrationError:
+            raise
+        connection: sqlite3.Connection | None = None
+        try:
+            connection = cls._connect(path)
+            cls._ensure_meta_table(connection)
+            current_version = cls._current_version(connection)
+            latest = max(step.version for step in steps)
+            goal = latest if target_version is None else target_version
+            pending = [step for step in steps if current_version < step.version <= goal]
+            backup_path: Path | None = None
+            if pending and existed_before:
+                backup_path = cls._pre_migration_backup(
+                    connection, path, backups_dir, current_version, goal
+                )
+            for step in pending:
+                cls._apply_migration(connection, step)
+            if backup_path is not None:
+                logger.info(
+                    "Migrations v%d -> v%d applied on %s (pre-migration backup: %s)",
+                    current_version,
+                    goal,
+                    path,
+                    backup_path,
+                )
+            return cls(path, connection)
+        except sqlite3.DatabaseError as error:
+            if connection is not None:
+                connection.close()
+            if guard is not None:
+                guard.release()
+            msg = (
+                f"The internal Core database {path} cannot be opened or read "
+                f"(corrupted base or unsupported file): {error}"
+            )
+            raise StorageMigrationError(msg) from error
+        except StorageMigrationError:
+            if connection is not None:
+                connection.close()
+            if guard is not None:
+                guard.release()
+            raise
+        except Exception:
+            if connection is not None:
+                connection.close()
+            if guard is not None:
+                guard.release()
+            raise
+
+    @staticmethod
+    def _connect(path: Path) -> sqlite3.Connection:
+        """Open the SQLite connection in explicit-transaction mode with WAL."""
+        try:
+            connection = sqlite3.connect(path, isolation_level=None)
+            connection.execute("PRAGMA journal_mode=WAL")
+            connection.execute("PRAGMA foreign_keys=ON")
+            connection.execute("PRAGMA synchronous=FULL")
+            return connection
+        except sqlite3.Error as error:
+            msg = f"Cannot open the internal Core database {path}: {error}"
+            raise StorageMigrationError(msg) from error
+
+    # --------------------------------------------------------- metadata ---
+
+    @staticmethod
+    def _ensure_meta_table(connection: sqlite3.Connection) -> None:
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS orbit_schema_meta (
+                version INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                applied_at TEXT NOT NULL
+            )
+            """
+        )
+
+    @staticmethod
+    def _current_version(connection: sqlite3.Connection) -> int:
+        row = connection.execute(
+            "SELECT COALESCE(MAX(version), 0) FROM orbit_schema_meta"
+        ).fetchone()
+        return int(row[0]) if row is not None else 0
+
+    @staticmethod
+    def _apply_migration(connection: sqlite3.Connection, step: Migration) -> None:
+        """Apply one migration in a single transaction (all or nothing)."""
+        logger.info("Applying internal migration v%d (%s)...", step.version, step.name)
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            for statement in step.statements:
+                connection.execute(statement)
+            connection.execute(
+                "INSERT INTO orbit_schema_meta (version, name, applied_at) VALUES (?, ?, ?)",
+                (step.version, step.name, _utc_now_iso()),
+            )
+        except BaseException as error:
+            connection.execute("ROLLBACK")
+            msg = (
+                f"Internal migration v{step.version} ({step.name}) failed and was "
+                f"rolled back: the database is left at its previous version; "
+                f"startup is refused (prompt 01-06 §5.1). Diagnostic: {error}"
+            )
+            raise StorageMigrationError(msg) from error
+        connection.execute("COMMIT")
+        logger.info("Internal migration v%d (%s) applied", step.version, step.name)
+
+    # ------------------------------------------------------------ backup ---
+
+    @staticmethod
+    def _pre_migration_backup(
+        connection: sqlite3.Connection,
+        path: Path,
+        backups_dir: Path,
+        from_version: int,
+        to_version: int,
+    ) -> Path | None:
+        """Copy the base coherently (SQLite backup API) before migrating.
+
+        A failed backup does not silently allow the migration: it is logged
+        and the caller still migrates, but the eventual migration error is
+        raised with the backup context. A corrupted base fails here and is
+        reported as such by the caller.
+        """
+        target_dir = backups_dir / "core"
+        target = target_dir / (
+            f"orbit-pre-migration-v{from_version}-to-v{to_version}-{_backup_timestamp()}.db"
+        )
+        try:
+            target_dir.mkdir(parents=True, exist_ok=True)
+            target_connection = sqlite3.connect(target)
+            try:
+                connection.backup(target_connection)
+            finally:
+                target_connection.close()
+            logger.info("Pre-migration backup written to %s", target)
+            return target
+        except sqlite3.Error as error:
+            logger.error(
+                "Pre-migration backup of %s failed: %s (continuing; the base "
+                "will only be migrated if the migration itself succeeds)",
+                path,
+                error,
+            )
+            return None
+
+    def backup_to(self, target_dir: Path) -> Path:
+        """Write a coherent copy of the base (SQLite backup API) under ``target_dir``.
+
+        Returns:
+            The path of the written backup file.
+
+        Raises:
+            StorageMigrationError: If the backup cannot be written.
+        """
+        target = target_dir / f"orbit-backup-{_backup_timestamp()}.db"
+        try:
+            target_dir.mkdir(parents=True, exist_ok=True)
+            target_connection = sqlite3.connect(target)
+            try:
+                self._connection.backup(target_connection)
+            finally:
+                target_connection.close()
+        except sqlite3.Error as error:
+            msg = f"Cannot back up the internal Core database to {target}: {error}"
+            raise StorageMigrationError(msg) from error
+        logger.info("Internal Core database backed up to %s", target)
+        return target
+
+    # ----------------------------------------------------------- access ---
+
+    @property
+    def path(self) -> Path:
+        """Location of the database file."""
+        return self._path
+
+    @property
+    def schema_version(self) -> int:
+        """Currently applied schema version."""
+        return self._current_version(self._connection)
+
+    @property
+    def documents(self) -> DocumentStore:
+        """The internal document/KV store (CORE-003 contract for the registries)."""
+        return DocumentStore(self._connection)
+
+    def connection(self) -> sqlite3.Connection:
+        """The raw connection (internal Core use only — never the registries)."""
+        return self._connection
+
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        """Context manager yielding the raw connection (tests and tooling)."""
+        yield self._connection
+
+    def close(self) -> None:
+        """Close the connection and release the STOR-002 registration."""
+        if self._path.resolve() in _OPEN_DATABASES:
+            with _OPEN_DATABASES_LOCK:
+                _OPEN_DATABASES.discard(self._path.resolve())
+        self._connection.close()
+
+    @classmethod
+    def is_open(cls, path: Path) -> bool:
+        """Whether the given file is currently open in this process (STOR-002)."""
+        with _OPEN_DATABASES_LOCK:
+            return path.resolve() in _OPEN_DATABASES

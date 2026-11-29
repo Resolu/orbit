@@ -35,6 +35,7 @@ from orbit.core.http.server import CoreHttpServer
 from orbit.core.logging.system import LoggingSystem
 from orbit.core.paths import OrbitPaths
 from orbit.core.services import ServiceRegistry, ServiceState
+from orbit.core.storage.manager import StorageManager
 
 logger = logging.getLogger("orbit.core.app")
 
@@ -136,6 +137,11 @@ class OrbitApp:
         return self._registry.get(LoggingSystem)
 
     @property
+    def storage(self) -> StorageManager:
+        """The registered StorageManager (prompt 01-06, arch. 03 §1)."""
+        return self._registry.get(StorageManager)
+
+    @property
     def http_app(self) -> object:
         """The FastAPI application served by the Core (for tests and tooling)."""
         return self._registry.get(CoreHttpServer).app
@@ -197,8 +203,15 @@ class OrbitApp:
             self._registry.register(config_manager)  # prompt 01-04 (DEC-P06)
             # --- Component anchor points (registered here by later prompts,
             # --- in the documented startup order of arch. 02 §4.1) ---------
-            # 1. storage        — prompt 01-06 (StorageManager, DEC-P05)
+            # 1. storage        — prompt 01-06 (StorageManager, DEC-P05):
+            #    registered last, i.e. started after configuration and logs
+            #    and before the consumer components/plugins. Its failure is
+            #    **blocking** (checked after start_all below): the internal
+            #    base is the single source of truth (DEC-P09) — a failed or
+            #    ambiguous migration must never let the Core run.
             # 2. plugin system  — phase 02 (watcher, loader, lifecycle)
+            storage = StorageManager(self._paths.home)
+            self._registry.register(storage)
             # None of them may delay the `running` transition (GLOB-004).
             failures = await self._registry.start_all()
         except ConfigurationError as error:
@@ -216,6 +229,16 @@ class OrbitApp:
             msg = (
                 "The Core HTTP server failed to start: startup is aborted "
                 "(blocking failure, GLOB-001)"
+            )
+            raise OrbitStartupError(msg)
+        if storage.state is not ServiceState.RUNNING:
+            await self._shutdown_after_failed_start()
+            self._state.transition(AppState.FAILED)
+            msg = (
+                "The StorageManager failed to start (internal database "
+                "data/core/orbit.db unusable): startup is aborted — the "
+                "internal base is the single source of truth (DEC-P09) and "
+                "its state is never left ambiguous"
             )
             raise OrbitStartupError(msg)
         if failures:

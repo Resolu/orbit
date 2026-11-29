@@ -139,4 +139,12 @@ async def test_bus_stops_before_the_http_server(make_app) -> None:
     # first; since 01-04 the configuration manager stops before the bus.
     # Since 01-05 the LoggingSystem is registered (and started) first, so it
     # stops last and keeps logging during the whole shutdown (arch. 02 §4.1).
-    assert stop_order == ["configuration_manager", "event_bus", "http-server", "logging"]
+    # Since 01-06 the StorageManager is registered last: it stops first,
+    # before the other components read their state (arch. 02 §4.1).
+    assert stop_order == [
+        "storage",
+        "configuration_manager",
+        "event_bus",
+        "http-server",
+        "logging",
+    ]
