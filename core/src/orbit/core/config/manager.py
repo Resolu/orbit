@@ -83,7 +83,18 @@ ORBIT_CONFIG_FILE_NAME = "orbit.toml"
 
 #: Core-reserved keys of ``[plugins.overrides.<id>]``: they configure Core
 #: plugin-management behaviour and never reach the plugin's own configuration.
-RESERVED_OVERRIDE_KEYS: frozenset[str] = frozenset({"auto_activate", "stop_timeout_seconds"})
+#: The ``*_timeout_seconds`` keys drive the LifecycleManager timeouts of
+#: prompt 02-04 (arch. 06 §4).
+RESERVED_OVERRIDE_KEYS: frozenset[str] = frozenset(
+    {
+        "auto_activate",
+        "initialize_timeout_seconds",
+        "start_timeout_seconds",
+        "pause_timeout_seconds",
+        "resume_timeout_seconds",
+        "stop_timeout_seconds",
+    }
+)
 
 _TConfig = TypeVar("_TConfig", bound=BaseModel)
 

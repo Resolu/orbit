@@ -63,15 +63,20 @@ class ServerConfig(_StrictModel):
 class PluginOverrides(_StrictModel):
     """One entry of ``[plugins.overrides.<id>]`` (arch. 15 §2.1).
 
-    ``auto_activate`` and ``stop_timeout_seconds`` are Core-reserved keys;
-    any other key targets the plugin's own configuration and is validated
-    against the plugin schema when it is resolved (see
+    ``auto_activate`` and the ``*_timeout_seconds`` keys are Core-reserved
+    keys (auto-activation and the lifecycle timeouts of prompt 02-04, arch.
+    06 §4); any other key targets the plugin's own configuration and is
+    validated against the plugin schema when it is resolved (see
     :meth:`orbit.core.config.manager.ConfigurationManager.get_plugin_config`).
     """
 
     model_config = ConfigDict(extra="allow", frozen=True)
 
     auto_activate: bool | None = None
+    initialize_timeout_seconds: float | None = Field(default=None, gt=0.0, le=3600.0)
+    start_timeout_seconds: float | None = Field(default=None, gt=0.0, le=3600.0)
+    pause_timeout_seconds: float | None = Field(default=None, gt=0.0, le=3600.0)
+    resume_timeout_seconds: float | None = Field(default=None, gt=0.0, le=3600.0)
     stop_timeout_seconds: float | None = Field(default=None, gt=0.0, le=3600.0)
 
 

@@ -39,7 +39,10 @@ __all__ = [
     "EventProducer",
     "EventTypeCatalogue",
     "OrbitEvent",
+    "PluginStartedData",
     "PluginStateChangedData",
+    "PluginStoppedData",
+    "PluginStoppingData",
     "ToolInvokedData",
     "UnknownEventTypeError",
     "build_core_catalogue",
@@ -110,11 +113,35 @@ class OrbitEvent(BaseModel):
 
 
 class PluginStateChangedData(BaseModel):
-    """Payload of ``plugin.<id>.state.changed`` (arch. 03 §2)."""
+    """Payload of ``plugin.<id>.state.changed`` (arch. 03 §2, refined by
+    prompt 02-04 LC-004: the optional readable cause accompanies a failure
+    or an error-state change; ``None`` otherwise)."""
 
     plugin_id: str
     old_state: str | None = None
     new_state: str
+    cause: str | None = None
+
+
+class PluginStartedData(BaseModel):
+    """Payload of ``plugin.<id>.started`` (arch. 06 §3.3, prompt 02-04)."""
+
+    plugin_id: str
+
+
+class PluginStoppingData(BaseModel):
+    """Payload of ``plugin.<id>.stopping`` (arch. 06 §3.4, prompt 02-04)."""
+
+    plugin_id: str
+
+
+class PluginStoppedData(BaseModel):
+    """Payload of ``plugin.<id>.stopped`` (arch. 06 §3.4, prompt 02-04):
+    ``graceful`` is ``False`` after a forced stop (on_stop timeout or
+    exception)."""
+
+    plugin_id: str
+    graceful: bool
 
 
 class ConfigChange(BaseModel):
@@ -218,6 +245,9 @@ def build_core_catalogue() -> EventTypeCatalogue:
     """Build the catalogue pre-declared with the Core's event types."""
     catalogue = EventTypeCatalogue()
     catalogue.register("plugin.*.state.changed", PluginStateChangedData)
+    catalogue.register("plugin.*.started", PluginStartedData)
+    catalogue.register("plugin.*.stopping", PluginStoppingData)
+    catalogue.register("plugin.*.stopped", PluginStoppedData)
     catalogue.register("core.config.changed", ConfigChangedData)
     catalogue.register("core.config.invalid", ConfigInvalidData)
     catalogue.register("tool.invoked", ToolInvokedData)
