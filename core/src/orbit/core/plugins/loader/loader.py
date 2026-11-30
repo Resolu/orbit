@@ -73,10 +73,11 @@ logger = logging.getLogger("orbit.core.plugins.loader")
 _SERVICE_NAME: Final[str] = "plugin-loader"
 
 #: Explicit cause of a load attempt for a subprocess-mode plugin (prompt
-#: 02-03 §12: a cause, never a crash — the mode arrives with prompt 03-05).
+#: 02-03 §12: a cause, never a crash — the RuntimeManager owns it in 03-05).
 CAUSE_SUBPROCESS_MODE: Final[str] = (
-    "subprocess execution mode is not supported before phase 03 "
-    "(RuntimeManager, prompt 03-05): the plugin cannot be loaded in-process"
+    "subprocess-mode plugins are never loaded in-process (RT-002): the Core "
+    "delegates their execution to the RuntimeManager and the SDK Host Agent "
+    "over orbit.ipc/1"
 )
 
 

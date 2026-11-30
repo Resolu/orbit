@@ -40,6 +40,7 @@ from orbit.core.plugins.lifecycle.manager import LifecycleManager
 from orbit.core.plugins.loader.loader import PluginLoader
 from orbit.core.plugins.manager.manager import PluginManager
 from orbit.core.plugins.registry.registry import PluginRegistry
+from orbit.core.runtime.manager import RuntimeManager
 from orbit.core.sdkhost.factory import SdkContextFactory
 from orbit.core.services import ServiceRegistry, ServiceState
 from orbit.core.storage.manager import StorageManager
@@ -280,17 +281,29 @@ class OrbitApp:
             # Prompt 03-01: the SdkContextFactory assembles the orbit.sdk
             # providers of every activation (ARCH-002 — the Core imports the
             # SDK, never the opposite).
+            sdk_context_factory = SdkContextFactory(
+                event_bus=event_bus,
+                configuration=config_manager,
+                storage=storage,
+                logging_system=logging_system,
+            )
+            # Prompt 03-05: the RuntimeManager owns the satellite Host Agent
+            # processes; the LifecycleManager delegates the lifecycle dialogue
+            # to it for manifests declaring runtime.mode: subprocess (RT-001).
+            runtime_manager = RuntimeManager(
+                event_bus,
+                configuration=config_manager,
+                context_factory=sdk_context_factory,
+            )
+            self._registry.register(runtime_manager)
             lifecycle = LifecycleManager(
                 plugin_registry,
                 loader,
                 event_bus,
                 configuration=config_manager,
-                context_factory=SdkContextFactory(
-                    event_bus=event_bus,
-                    configuration=config_manager,
-                    storage=storage,
-                    logging_system=logging_system,
-                ),
+                context_factory=sdk_context_factory,
+                runtime_manager=runtime_manager,
+                storage=storage,
             )
             self._registry.register(lifecycle)
             pipeline = InstallationPipeline(

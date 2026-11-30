@@ -60,13 +60,13 @@ from orbit.core.plugins.installation.debounce import (
 )
 from orbit.core.plugins.installation.dependencies import (
     DependencyReport,
-    NullVenvPreparationStep,
     PackageIndex,
     SharedEnvDependencyChecker,
     SharedEnvPackageInstaller,
     VenvPreparationStep,
 )
 from orbit.core.plugins.installation.update import PluginUpdater, UpdateOutcome
+from orbit.core.plugins.installation.venv import SubprocessVenvPreparationStep
 from orbit.core.plugins.lifecycle.manager import LifecycleManager, LifecycleTransitionFailed
 from orbit.core.plugins.loader.folder import PluginFolder, RawFolderState
 from orbit.core.plugins.loader.loader import PluginLoader
@@ -97,6 +97,7 @@ KIND_FAILED: Final[str] = "failed"
 
 _CAUSE_KIND_DEPENDENCIES: Final[str] = "dependencies"
 _CAUSE_KIND_INSTALLATION: Final[str] = "installation"
+_CAUSE_KIND_VENV: Final[str] = "runtime"
 
 # Seconds between two polls of an in-flight transition (arch. 06 §6: the
 # watcher wins over a transition — the disappearance is applied as soon as
@@ -160,8 +161,8 @@ class InstallationPipeline:
             tests; default: ``importlib.metadata`` introspection).
         package_installer: The SEC-005 extension point (v1: refuses
             everything; the pipeline never calls it automatically).
-        venv_step: The subprocess venv anchor (v1: explicit not-wired report;
-            wired by the RuntimeManager, prompt 03-05).
+        venv_step: The subprocess venv step, executed here at installation
+            time (prompt 03-05): ``SubprocessVenvPreparationStep`` by default.
     """
 
     def __init__(
@@ -189,9 +190,7 @@ class InstallationPipeline:
         self._package_installer = (
             package_installer if package_installer is not None else SharedEnvPackageInstaller()
         )
-        self._venv_step: VenvPreparationStep = (
-            venv_step if venv_step is not None else NullVenvPreparationStep()
-        )
+        self._venv_step = venv_step if venv_step is not None else SubprocessVenvPreparationStep()
         self._grant_suspension_hook: Any = None
         self._updater = PluginUpdater(self)
 
@@ -383,11 +382,13 @@ class InstallationPipeline:
             self._registry.unregister(plugin_id)
 
         if mode == "subprocess":
-            # arch. 08 §5 subprocess row: dedicated venv — the step is an
-            # interfacing point, NOT wired until the RuntimeManager
-            # (prompt 03-05); no shared-environment verification applies.
+            # arch. 08 §5 subprocess row: dedicated venv, prepared here at
+            # installation time (never by a permanent Core component), and
+            # replayable. No shared-environment verification applies.
             result = await self._venv_step.prepare(manifest, folder)
             logger.info("Plugin %r (subprocess): venv step: %s", plugin_id, result.message)
+            if not result.wired or not result.ok:
+                return self._block_on_venv(manifest, folder, result, fresh=fresh)
         else:
             report = self.check_dependencies(manifest)
             if not report.ok:
@@ -444,8 +445,15 @@ class InstallationPipeline:
 
         activated = False
         message = f"Plugin {plugin_id!r} installed ({summary.state})"
-        if mode == "subprocess":
-            message += " — subprocess mode: not activatable before prompt 03-05"
+        if mode == "subprocess" and self._auto_activate_for(plugin_id):
+            if await self._activate_plugin(plugin_id):
+                activated = True
+                message = f"Plugin {plugin_id!r} installed and activated (subprocess)"
+            else:
+                message = (
+                    f"Plugin {plugin_id!r} installed; subprocess activation failed "
+                    "(see the plugin failure cause)"
+                )
         elif self._auto_activate_for(plugin_id):
             if await self._activate_plugin(plugin_id):
                 activated = True
@@ -503,6 +511,70 @@ class InstallationPipeline:
             resulting_state=PluginState.INSTALLED_INVALID.value,
             message=message,
             details={"cause": cause.model_dump(mode="json") if cause else {}},
+        )
+
+    def _block_on_venv(
+        self,
+        manifest: PluginManifest,
+        folder: Path,
+        result: Any,
+        *,
+        fresh: bool,
+    ) -> PipelineOutcome:
+        """INSTALL-001/08 §8: a failed venv preparation blocks installation.
+
+        The plugin is registered ``InstalledInvalid`` with a **runtime** cause
+        and no plugin code is imported or executed. Only the ``.orbit/`` space
+        of the plugin folder may have been touched (INSTALL-003).
+        """
+        plugin_id = manifest.id
+        message = result.message or "Dedicated venv preparation failed"
+        cause = InstalledInvalidCause(
+            control=_CAUSE_KIND_VENV,
+            field="runtime.mode",
+            message=message,
+            details={
+                "mode": manifest.runtime.mode,
+                "cause": result.cause,
+                "venv_path": result.venv_path,
+                "wired": result.wired,
+            },
+            detected_at=utc_now_iso(),
+        )
+        if fresh:
+            try:
+                self._registry.register_installed_invalid(
+                    plugin_id=plugin_id,
+                    name=manifest.name,
+                    version=str(manifest.version),
+                    execution_mode=manifest.runtime.mode,
+                    folder_path=str(folder),
+                    folder_fingerprint=None,
+                    cause=cause,
+                )
+            except PluginIdConflictError as error:
+                logger.warning("Folder %r rejected: %s", folder.name, error)
+                return PipelineOutcome(
+                    kind=KIND_REJECTED,
+                    plugin_id=plugin_id,
+                    folder_name=folder.name,
+                    message=str(error),
+                )
+        else:
+            try:
+                self._registry.record_invalidated(
+                    plugin_id, authority=PIPELINE_AUTHORITY, cause=cause
+                )
+            except Exception:  # pragma: no cover - defensive
+                logger.error("Cannot persist the venv block of %r: %s", plugin_id, message)
+        logger.error("Installation of %r blocked (runtime): %s", plugin_id, message)
+        return PipelineOutcome(
+            kind=KIND_BLOCKED,
+            plugin_id=plugin_id,
+            folder_name=folder.name,
+            resulting_state=PluginState.INSTALLED_INVALID.value,
+            message=f"Installation blocked (runtime venv): {message}",
+            details={"cause": cause.model_dump(mode="json")},
         )
 
     def _block_on_dependencies(

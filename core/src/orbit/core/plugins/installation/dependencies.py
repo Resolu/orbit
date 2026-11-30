@@ -18,11 +18,12 @@ The dependency management is a **pipeline step**, not a Core component
   is **never called automatically** by the pipeline.
 
 The *subprocess* half of the table (dedicated ``.orbit/venv/`` created and fed
-from ``requirements.txt``/``dependencies.packages``) is defined as an
-interfacing step but **not wired** in v1:
-:class:`NullVenvPreparationStep` is the anchor the RuntimeManager
-(prompt 03-05) will replace — the pipeline only calls it for subprocess-mode
-plugins and the default step refuses with an explicit, non-crashing result.
+from ``requirements.txt``/``dependencies.packages``) is implemented by
+:class:`~orbit.core.plugins.installation.venv.SubprocessVenvPreparationStep`
+and called by the installation pipeline for subprocess-mode plugins (prompt
+03-05). :class:`NullVenvPreparationStep` remains the inert anchor used by
+callers that deliberately wire no venv step; it reports the absence instead of
+crashing.
 
 Note on cross-plugin conflicts (RT-005 scope in v1): arch. 08 §5/§9 and
 arch. 09 §5 read "conflict of versions with the Core *or another plugin*".
@@ -354,24 +355,34 @@ class VenvPreparationResult:
     """Result of the venv preparation step (arch. 08 §5 subprocess row).
 
     Attributes:
-        wired: ``False`` while the step is the v1 anchor (the RuntimeManager
-            of prompt 03-05 will replace it).
-        venv_path: The prepared ``.orbit/venv/`` path (``None`` when not
-            wired).
-        message: Readable outcome (explicit cause when not wired).
+        wired: ``False`` for the legacy anchor; ``True`` for the concrete
+            :class:`~orbit.core.plugins.installation.venv.
+            SubprocessVenvPreparationStep` wired by prompt 03-05.
+        ok: Whether the venv is coherent and usable (``False`` is an explicit
+            runtime failure the pipeline turns into ``InstalledInvalid``).
+        venv_path: The prepared ``.orbit/venv/`` path.
+        python_path: Interpreter of that venv, when prepared.
+        message: Readable outcome (explicit cause on failure).
+        cause: Structured cause of a failed preparation.
+        reused: ``True`` when an idempotent replay changed nothing.
     """
 
     wired: bool
+    ok: bool = True
     venv_path: str | None = None
+    python_path: str | None = None
     message: str = ""
+    cause: str | None = None
+    reused: bool = False
 
 
 class VenvPreparationStep(Protocol):
     """The interfacing point of the venv creation step (arch. 08 §5).
 
-    The pipeline calls it for subprocess-mode plugins only; the default
-    implementation is the v1 anchor below, replaced by the RuntimeManager
-    (prompt 03-05). The step must be idempotent and replayable."""
+    The pipeline calls it for subprocess-mode plugins only; the default is
+    :class:`~orbit.core.plugins.installation.venv.SubprocessVenvPreparationStep`,
+    with :class:`NullVenvPreparationStep` as the inert test anchor. The step
+    must be idempotent and replayable."""
 
     async def prepare(self, manifest: PluginManifest, folder: object) -> VenvPreparationResult:
         """Prepare (create/feed) the dedicated venv of the plugin."""
@@ -379,20 +390,25 @@ class VenvPreparationStep(Protocol):
 
 
 class NullVenvPreparationStep:
-    """The v1 anchor: subprocess execution is not supported before phase 03
-    (RuntimeManager, prompt 03-05) — the step reports explicitly instead of
-    crashing, exactly like the loader's structured subprocess cause."""
+    """Inert anchor for callers wiring no venv step: it reports the absence
+    explicitly instead of crashing (kept for loader/pipeline diagnostics)."""
 
     NOT_WIRED: Final[str] = (
-        "The dedicated-venv step (subprocess mode) is not wired in v1: it will "
-        "be connected by the RuntimeManager (prompt 03-05). The plugin is "
-        "registered but cannot be activated in-process."
+        "No dedicated-venv step is wired in this deployment (the default is "
+        "the SubprocessVenvPreparationStep of prompt 03-05): the subprocess "
+        "plugin cannot be activated without a prepared .orbit/venv/."
     )
 
     async def prepare(self, manifest: PluginManifest, folder: object) -> VenvPreparationResult:
-        """Report that the venv step is not wired (idempotent, no-op)."""
+        """Report the absence of a step (idempotent, no-op)."""
         logger.info(
-            "Venv preparation skipped for plugin %r (anchor until prompt 03-05)",
+            "Venv preparation skipped for plugin %r (no step wired)",
             manifest.id,
         )
-        return VenvPreparationResult(wired=False, venv_path=None, message=self.NOT_WIRED)
+        return VenvPreparationResult(
+            wired=False,
+            ok=False,
+            venv_path=None,
+            message=self.NOT_WIRED,
+            cause="venv-step-not-wired",
+        )

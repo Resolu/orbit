@@ -22,7 +22,7 @@ import json
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, RootModel, model_validator
+from pydantic import BaseModel, ConfigDict, Field, RootModel, model_validator
 
 from orbit.core.events.patterns import (
     EventPattern,
@@ -44,6 +44,7 @@ __all__ = [
     "PluginStateChangedData",
     "PluginStoppedData",
     "PluginStoppingData",
+    "ProcessKilledData",
     "ToolInvokedData",
     "UiNavigationChangedData",
     "UnknownEventTypeError",
@@ -190,7 +191,6 @@ class ToolInvokedData(BaseModel):
     caller: str
 
 
-
 class PluginEventData(RootModel[dict[str, Any]]):
     """Permissive payload of the plugin event types (``event.*``), prompt
     03-01: the payload must be a **JSON-ready** mapping (declared schemas for
@@ -204,6 +204,24 @@ class PluginEventData(RootModel[dict[str, Any]]):
             msg = f"The event payload must be JSON-ready: {error}"
             raise ValueError(msg) from error
         return self
+
+
+class ProcessKilledData(BaseModel):
+    """Payload of ``plugin.<id>.process_killed`` (prompt 03-05, arch. 16 §9).
+
+    ``graceful`` distinguishes an expected shutdown from an abrupt exit; the
+    incident is published for **unexpected** exits only. ``details`` carries
+    the structured observation (pid, exit code, signal) — never a raw
+    traceback (ERR-003).
+    """
+
+    plugin_id: str
+    pid: int
+    exit_code: int | None = None
+    signal: int | None = None
+    reason: str
+    graceful: bool = False
+    details: dict[str, Any] = Field(default_factory=dict)
 
 
 class UiNavigationChangedData(BaseModel):
@@ -295,6 +313,7 @@ def build_core_catalogue() -> EventTypeCatalogue:
     catalogue.register("plugin.*.started", PluginStartedData)
     catalogue.register("plugin.*.stopping", PluginStoppingData)
     catalogue.register("plugin.*.stopped", PluginStoppedData)
+    catalogue.register("plugin.*.process_killed", ProcessKilledData)
     catalogue.register("core.config.changed", ConfigChangedData)
     catalogue.register("core.config.invalid", ConfigInvalidData)
     catalogue.register("tool.invoked", ToolInvokedData)

@@ -50,7 +50,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Final
@@ -70,8 +72,11 @@ from orbit.core.plugins.registry.registry import (
     PluginRegistry,
 )
 from orbit.core.plugins.registry.states import PluginState
+from orbit.core.runtime.manager import RuntimeManager
+from orbit.core.runtime.model import PluginIdentity, ProcessExit, SubprocessHandle
 from orbit.core.sdkhost.factory import SdkContextFactory
 from orbit.core.services import Service, ServiceState
+from orbit.core.storage.manager import StorageManager
 from orbit.sdk._host import SdkProviders
 from orbit.sdk.context import PluginContext as SdkPluginContext
 
@@ -100,6 +105,7 @@ _KIND_TIMEOUT: Final[str] = "timeout"
 _KIND_HOOK: Final[str] = "hook-exception"
 _KIND_MANIFEST_GAP: Final[str] = "manifest-reconciliation"
 _KIND_FOLDER_MISSING: Final[str] = "folder-missing"
+_KIND_PROCESS: Final[str] = "process-exit"
 
 
 # --- Errors -------------------------------------------------------------------
@@ -364,6 +370,8 @@ class LifecycleManager(Service):
         timeout_policy: TimeoutPolicy | None = None,
         configuration: ConfigurationManager | None = None,
         context_factory: SdkContextFactory | None = None,
+        runtime_manager: RuntimeManager | None = None,
+        storage: StorageManager | None = None,
     ) -> None:
         """Wire the manager.
 
@@ -382,6 +390,13 @@ class LifecycleManager(Service):
                 activation (ARCH-002). When ``None``, the hooks receive a
                 context whose services raise ``CapabilityUnavailable`` (the
                 identity and the registration mechanism stay functional).
+            runtime_manager: Optional Core RuntimeManager (prompt 03-05).
+                When wired, a manifest declaring ``runtime.mode: subprocess``
+                drives the same transitions over ``orbit.ipc/1`` instead of
+                in-process hooks (RT-001). Without it, a subprocess manifest
+                is refused with an explicit cause.
+            storage: Optional StorageManager used to derive the durable
+                ``data_dir`` handed to a subprocess Host Agent.
         """
         super().__init__(
             name=_SERVICE_NAME,
@@ -393,10 +408,13 @@ class LifecycleManager(Service):
         self._timeout_policy = timeout_policy if timeout_policy is not None else TimeoutPolicy()
         self._configuration = configuration
         self._context_factory = context_factory
+        self._runtime_manager = runtime_manager
+        self._storage = storage
         self._producer = event_bus.create_producer("lifecycle-manager")
         self._transitions: dict[str, TransitionHandle] = {}
         self._ledgers: dict[str, ActivationLedger] = {}
         self._contexts: dict[str, PluginLifecycleContext] = {}
+        self._satellites: dict[str, SubprocessHandle] = {}
         self._stopping = False
 
     # ------------------------------------------------------------ service ---
@@ -417,6 +435,15 @@ class LifecycleManager(Service):
                 len(in_flight),
             )
             await asyncio.gather(*in_flight, return_exceptions=True)
+        if self._runtime_manager is not None:
+            for plugin_id, handle in list(self._satellites.items()):
+                try:
+                    await self._runtime_manager.terminate(
+                        handle, grace=self._timeouts_for(plugin_id).stop
+                    )
+                except Exception:  # pragma: no cover - shutdown backstop
+                    logger.exception("Residual satellite of %r could not be stopped", plugin_id)
+                self._satellites.pop(plugin_id, None)
         logger.info("Lifecycle manager stopped")
 
     # ------------------------------------------------------- public API -----
@@ -535,6 +562,9 @@ class LifecycleManager(Service):
             self._apply_state(plugin_id, PluginState.LOADING)
 
             manifest, folder = self._resolve_manifest(record)
+            if manifest.runtime.mode == "subprocess":
+                await self._activate_subprocess(plugin_id, manifest, folder, ledger, timeouts)
+                return PluginState.ACTIVE
             loaded = self._loader.load(manifest, folder)
             # Prompt 03-01: the hooks receive the orbit.sdk.PluginContext
             # contract; the providers are assembled Core-side (ARCH-002).
@@ -580,14 +610,152 @@ class LifecycleManager(Service):
             self._apply_state(plugin_id, PluginState.FAILED, cause=cause)
             raise LifecycleTransitionFailed(plugin_id, cause) from error
 
+    async def _activate_subprocess(
+        self,
+        plugin_id: str,
+        manifest: PluginManifest,
+        folder: Path,
+        ledger: ActivationLedger,
+        timeouts: LifecycleTimeouts,
+    ) -> None:
+        """Activate in subprocess mode: identical transitions, IPC transport.
+
+        The Core keeps its own activation ledger (MANIFEST-001, LC-006) and
+        only the transport differs: Initialize/Start are sent to the Host
+        Agent over ``orbit.ipc/1``; no plugin code is imported in the Core.
+        """
+        if self._runtime_manager is None:
+            msg = (
+                f"Plugin {plugin_id!r} declares runtime.mode 'subprocess' but no "
+                "RuntimeManager is wired: activate refused (RT-001)"
+            )
+            raise LifecycleTransitionFailed(
+                plugin_id,
+                PluginErrorCause.for_failure(
+                    msg, details={"operation": "activate", "kind": _KIND_PROCESS}
+                ),
+            )
+        data_dir = (
+            self._storage.provision(plugin_id).root
+            if self._storage is not None
+            else folder / ".orbit" / "data"
+        )
+        instance_id = uuid.uuid4().hex
+        identity = PluginIdentity(
+            plugin_id=plugin_id,
+            instance_id=instance_id,
+            token=secrets.token_urlsafe(32),
+            session=uuid.uuid4().hex,
+            plugin_dir=folder,
+            manifest_path=folder / "orbit.plugin.yaml",
+        )
+        handle = await self._runtime_manager.spawn(manifest, data_dir, identity)
+        handle.registration_observer = lambda params: self._record_subprocess_registration(
+            ledger, params
+        )
+        handle.exit_observer = lambda exit_info: self._on_unexpected_exit(plugin_id, exit_info)
+        self._satellites[plugin_id] = handle
+        await self._ipc_call(
+            handle,
+            "lifecycle/initialize",
+            {
+                "plugin_id": plugin_id,
+                "plugin_version": str(manifest.version),
+                "instance_id": instance_id,
+                "manifest": str(identity.effective_manifest),
+                "data_dir": str(data_dir),
+                "sdk_min": str(manifest.sdk_min),
+            },
+            timeouts.initialize,
+        )
+        # CUI-1501: the registration window ends at the Initialize/Start
+        # boundary, exactly as in-process (the Host Agent ends its own window).
+        self._reconcile_declared_capabilities(manifest, ledger)
+        if manifest.ui is not None and manifest.ui.navigation:
+            if self._context_factory is None or self._context_factory.ui_bridge is None:
+                raise LifecycleReconciliationGap(
+                    "MANIFEST-001 reconciliation failed: plugin declares UI views but "
+                    "the Core UiBridge is not wired"
+                )
+            self._context_factory.reconcile_ui(plugin_id)
+        assert_transition(PluginState.LOADING, PluginState.STARTING)
+        self._apply_state(plugin_id, PluginState.STARTING)
+        await self._ipc_call(
+            handle,
+            "lifecycle/start",
+            {"timeout_ms": max(1, int(timeouts.start * 1000))},
+            timeouts.start,
+        )
+        self._apply_state(plugin_id, PluginState.ACTIVE)
+        self._publish(f"plugin.{plugin_id}.started", {"plugin_id": plugin_id})
+        logger.info("Plugin %r activated in subprocess mode (IPC lifecycle)", plugin_id)
+
+    @staticmethod
+    def _record_subprocess_registration(
+        ledger: ActivationLedger, params: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Record/withdraw an IPC-relayed registration in the Core ledger."""
+        registration_id = str(params["registration_id"])
+        if params.get("removed"):
+            return {"removed": True}
+        ledger.register(registration_id, lambda: None)
+        return {"id": registration_id}
+
+    async def _ipc_call(
+        self, handle: SubprocessHandle, method: str, params: dict[str, Any], timeout: float
+    ) -> Any:
+        """Run one bounded Core→Host request off the asyncio loop."""
+        return await asyncio.wait_for(
+            asyncio.to_thread(
+                handle.request, method, params, timeout_ms=max(1, int(timeout * 1000))
+            ),
+            timeout=timeout + 1.0,
+        )
+
+    def _on_unexpected_exit(self, plugin_id: str, exit_info: ProcessExit) -> None:
+        """Stable incident transition after an abrupt satellite exit (LC-003)."""
+        record = self._registry.get(plugin_id)
+        if record is None:
+            return
+        if plugin_id in self._transitions:
+            # The transition that owns this plugin records its own documented
+            # failure (arch. 06 §6): applying FAILED here too would be an
+            # illegal FAILED → FAILED edge. The incident event is still
+            # published by the RuntimeManager.
+            self._satellites.pop(plugin_id, None)
+            return
+        state = record.state
+        transient = {
+            PluginState.LOADING,
+            PluginState.STARTING,
+            PluginState.PAUSING,
+            PluginState.RESUMING,
+        }
+        if state not in transient and state not in {PluginState.ACTIVE, PluginState.PAUSED}:
+            return
+        try:
+            if state in {PluginState.ACTIVE, PluginState.PAUSED}:
+                self._apply_state(plugin_id, PluginState.STOPPING)
+            cause = PluginErrorCause.for_failure(
+                f"Subprocess of plugin {plugin_id!r} exited unexpectedly: "
+                f"{exit_info.description} (pid={exit_info.pid})",
+                details={"operation": "process", "kind": _KIND_PROCESS, **exit_info.to_details()},
+            )
+            self._apply_state(plugin_id, PluginState.FAILED, cause=cause)
+        except Exception:  # pragma: no cover - a concurrent transition wins
+            logger.exception("Cannot record the process exit of plugin %r", plugin_id)
+        self._satellites.pop(plugin_id, None)
+
     async def _stop(self, plugin_id: str, *, deactivate: bool) -> PluginState:
         """Stop sequence with Core compensation (arch. 06 §3.4): registrations
         withdrawn **before** ``on_stop`` (LC-006), Destroy, Unload. Final
         state: ``Installed`` (stop), ``Disabled`` (deactivate), ``Failed``
         when the stop failed (arch. 06 §2/§6)."""
         timeouts = self._timeouts_for(plugin_id)
-        self._require_record(plugin_id)
-        loaded = self._loader.get_loaded(plugin_id)
+        record = self._require_record(plugin_id)
+        is_subprocess = record.execution_mode == "subprocess"
+        satellite = self._satellites.get(plugin_id) if is_subprocess else None
+        loaded = None if is_subprocess else self._loader.get_loaded(plugin_id)
         ledger = self._ledgers.pop(plugin_id, None)
         context = self._contexts.pop(plugin_id, None)
 
@@ -602,7 +770,34 @@ class LifecycleManager(Service):
 
         graceful = True
         failure: Exception | None = None
-        if loaded is not None:
+        if satellite is not None and self._runtime_manager is not None:
+            satellite.expected_exit = True
+            try:
+                result = await self._ipc_call(
+                    satellite,
+                    "lifecycle/stop",
+                    {
+                        "grace_ms": max(0, int(timeouts.stop * 1000)),
+                        "timeout_ms": max(1, int(timeouts.stop * 1000)),
+                    },
+                    timeouts.stop,
+                )
+                graceful = (
+                    bool(result.get("graceful", True)) if isinstance(result, Mapping) else True
+                )
+            except Exception as error:  # timeout or exception → forced termination
+                graceful = False
+                failure = error
+                self._journal_forced_stop(plugin_id, error)
+            try:
+                await self._ipc_call(satellite, "lifecycle/destroy", {}, timeouts.stop)
+            except Exception:  # pragma: no cover - Destroy is best-effort
+                logger.debug("Destroy IPC failed for plugin %r", plugin_id, exc_info=True)
+            report = await self._runtime_manager.terminate(satellite, grace=timeouts.stop)
+            if report.forced:
+                graceful = False
+            self._satellites.pop(plugin_id, None)
+        elif loaded is not None:
             try:
                 await self._run_hook(plugin_id, loaded.instance, "on_stop", context, timeouts.stop)
             except Exception as error:  # timeout or exception → forced stop
@@ -647,12 +842,22 @@ class LifecycleManager(Service):
         """Pause sequence: ``on_pause`` with timeout, resources kept
         (arch. 06 §3.1 Pause step). Failure → ``Failed`` (from Pausing)."""
         timeouts = self._timeouts_for(plugin_id)
-        self._require_record(plugin_id)
-        loaded = self._loader.get_loaded(plugin_id)
+        record = self._require_record(plugin_id)
+        satellite = (
+            self._satellites.get(plugin_id) if record.execution_mode == "subprocess" else None
+        )
+        loaded = None if satellite is not None else self._loader.get_loaded(plugin_id)
         context = self._contexts.get(plugin_id)
         self._apply_state(plugin_id, PluginState.PAUSING)
         try:
-            if loaded is not None:
+            if satellite is not None:
+                await self._ipc_call(
+                    satellite,
+                    "lifecycle/pause",
+                    {"timeout_ms": max(1, int(timeouts.pause * 1000))},
+                    timeouts.pause,
+                )
+            elif loaded is not None:
                 await self._run_hook(
                     plugin_id, loaded.instance, "on_pause", context, timeouts.pause
                 )
@@ -668,12 +873,22 @@ class LifecycleManager(Service):
         """Resume sequence: ``on_resume`` with timeout, exposure restored
         (arch. 06 §3.1 Resume step). Failure → ``Failed`` (from Resuming)."""
         timeouts = self._timeouts_for(plugin_id)
-        self._require_record(plugin_id)
-        loaded = self._loader.get_loaded(plugin_id)
+        record = self._require_record(plugin_id)
+        satellite = (
+            self._satellites.get(plugin_id) if record.execution_mode == "subprocess" else None
+        )
+        loaded = None if satellite is not None else self._loader.get_loaded(plugin_id)
         context = self._contexts.get(plugin_id)
         self._apply_state(plugin_id, PluginState.RESUMING)
         try:
-            if loaded is not None:
+            if satellite is not None:
+                await self._ipc_call(
+                    satellite,
+                    "lifecycle/resume",
+                    {"timeout_ms": max(1, int(timeouts.resume * 1000))},
+                    timeouts.resume,
+                )
+            elif loaded is not None:
                 await self._run_hook(
                     plugin_id, loaded.instance, "on_resume", context, timeouts.resume
                 )
@@ -754,6 +969,17 @@ class LifecycleManager(Service):
             self._contexts.pop(plugin_id, None)
             await context._teardown()
             context._invalidate()
+        satellite = self._satellites.pop(plugin_id, None)
+        if satellite is not None and self._runtime_manager is not None:
+            # Do NOT pre-mark ``expected_exit``: terminate() reports a satellite
+            # that had already died before compensation as an unexpected exit
+            # (prompt 03-05 §8 crash confiné), while a deliberate stop does.
+            try:
+                await self._runtime_manager.terminate(satellite, grace=0.2)
+            except Exception:  # pragma: no cover - defensive: never mask cause
+                logger.exception(
+                    "Cannot terminate the satellite of %r during compensation", plugin_id
+                )
         if loaded is not None:
             try:
                 self._loader.unload(plugin_id)

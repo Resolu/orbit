@@ -18,9 +18,8 @@ Detection rules:
 - an unreadable manifest is listed with the raw state
   ``unreadable-manifest`` and the parse error as cause;
 - a folder whose manifest declares ``runtime.mode: subprocess`` is listed
-  ready but carries the explicit cause *subprocess mode not supported
-  before phase 03* (prompt 03-05) — never a crash, and the loader refuses
-  to load it with the same structured cause.
+  with the explicit cause that it cannot be loaded in-process (RT-002) —
+  never a crash; the RuntimeManager owns its execution over ``orbit.ipc/1``.
 """
 
 from __future__ import annotations
@@ -49,12 +48,12 @@ __all__ = [
 INSTALL_MARKER: Final[str] = ".orbit/install-state.json"
 
 #: Explicit cause carried by a scanned folder declaring the ``subprocess``
-#: runtime mode (prompt 02-03 §12: a cause, never a crash — the mode arrives
-#: with the RuntimeManager, prompt 03-05).
+#: runtime mode (prompt 02-03 §12: a cause, never a crash — execution belongs
+#: to the RuntimeManager, prompt 03-05).
 CAUSE_SUBPROCESS_MODE: Final[str] = (
-    "subprocess execution mode is not supported before phase 03 "
-    "(RuntimeManager, prompt 03-05): the folder is listed but cannot be "
-    "loaded in-process"
+    "subprocess-mode plugins are listed by the watcher but are never loaded "
+    "in-process (RT-002): execution belongs to the RuntimeManager and the "
+    "SDK Host Agent over orbit.ipc/1"
 )
 
 _CAUSE_NO_MANIFEST: Final[str] = (

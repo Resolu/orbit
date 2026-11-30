@@ -153,10 +153,15 @@ async def test_bus_stops_before_the_http_server(make_app) -> None:
     # Since 02-06 the PluginManager (administration facade) is registered
     # last: it owns nothing that runs, so it stops first, before the
     # components it reads through (arch. 03 §8, prompt 02-06).
+    # Since 03-05 the RuntimeManager is registered before the
+    # LifecycleManager (which delegates its subprocess satellites to it): it
+    # therefore stops right after the lifecycle manager and before the
+    # plugin loader (prompt 03-05 §5).
     assert stop_order == [
         "plugin-manager",
         "installation-watcher",
         "lifecycle-manager",
+        "runtime-manager",
         "plugin-loader",
         "plugin-registry",
         "storage",
