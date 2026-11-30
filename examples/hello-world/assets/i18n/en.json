@@ -1,0 +1,7 @@
+{
+  "view.main.label": "Hello World",
+  "lifecycle.started": "Hello World plugin started",
+  "lifecycle.paused": "Hello World plugin paused",
+  "lifecycle.resumed": "Hello World plugin resumed",
+  "lifecycle.stopped": "Hello World plugin stopped"
+}

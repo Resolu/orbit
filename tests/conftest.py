@@ -4,7 +4,9 @@
 
 from __future__ import annotations
 
+import shutil
 import textwrap
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Final
@@ -454,3 +456,25 @@ async def _installation_stack_factory(tmp_path: Path):
     yield _make
     for stack in reversed(stacks):
         await stack.aclose()
+
+
+@pytest.fixture(name="hello_world_dir")
+def _hello_world_dir() -> Path:
+    """Path to the ``examples/hello-world`` demonstration plugin."""
+    return Path(__file__).parents[1] / "examples" / "hello-world"
+
+
+@pytest.fixture(name="copy_hello_world")
+def _copy_hello_world(hello_world_dir: Path) -> Callable[[Path, str], Path]:
+    """Copy ``examples/hello-world`` into a target ``plugins_dir``."""
+
+    def _copy(plugins_dir: Path, folder_name: str = "hello-world") -> Path:
+        target = plugins_dir / folder_name
+        shutil.copytree(
+            hello_world_dir,
+            target,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".orbit"),
+        )
+        return target
+
+    return _copy
