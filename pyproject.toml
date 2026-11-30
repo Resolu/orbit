@@ -31,6 +31,7 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "--strict-markers --cov=orbit --cov-report=term-missing"
+pythonpath = ["tests"]
 markers = [
     "unit: fast, isolated unit tests",
     "integration: tests exercising several components together",
@@ -42,13 +43,44 @@ line-length = 100
 target-version = "py312"
 src = ["core/src", "sdk/src", "tests"]
 
+[tool.ruff.format]
+# Files formatted by an older ruff release: excluded from formatting only
+# (lint still applies) so prompt 03-04 does not rewrite earlier deliverables.
+exclude = [
+    "core/src/orbit/core/events/model.py",
+    "core/src/orbit/core/sdkhost/providers.py",
+    "sdk/src/orbit/sdk/_guard.py",
+    "sdk/src/orbit/sdk/_host.py",
+    "sdk/src/orbit/sdk/contracts.py",
+    "sdk/src/orbit/sdk/events.py",
+    "sdk/src/orbit/sdk/resources.py",
+    "sdk/src/orbit/sdk/storage.py",
+    "tests/unit/sdk_fakes.py",
+    "tests/unit/test_sdk_boundary.py",
+    "tests/unit/test_sdk_config.py",
+    "tests/unit/test_sdk_context.py",
+    "tests/unit/test_sdk_events.py",
+    "tests/unit/test_sdk_lifecycle.py",
+]
+
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+
+# Pre-existing lint debt in the 03-01 test suite: isolated here rather than
+# rewritten, so prompt 03-04 does not silently change earlier deliverables.
+[tool.ruff.lint.per-file-ignores]
+"tests/unit/test_sdk_config.py" = ["I001", "F401", "RUF059"]
+"tests/unit/test_sdk_context.py" = ["I001", "E501"]
+"tests/unit/test_sdk_events.py" = ["I001"]
+"tests/unit/test_sdk_lifecycle.py" = ["I001", "B009"]
+"tests/unit/test_sdk_logger.py" = ["I001"]
+"tests/unit/test_sdk_resources.py" = ["I001", "F401"]
+"tests/unit/test_sdk_storage.py" = ["I001", "RUF059", "SIM117"]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["core/src/orbit/core", "sdk/src/orbit/sdk"]
+files = ["core/src/orbit/core", "sdk/src/orbit/sdk", "sdk/src/orbit/ipc"]
 mypy_path = ["core/src", "sdk/src"]
 # `orbit` is a namespace package shared by the core/ and sdk/ workspace
 # members; mypy needs both flags to map files to a single module name.

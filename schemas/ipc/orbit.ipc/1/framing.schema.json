@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://orbit.dev/schemas/ipc/orbit.ipc/1/framing.schema.json",
+  "title": "orbit.ipc/1 frame",
+  "description": "LSP-style Content-Length framing: one ASCII header line, a blank line, then exactly Content-Length UTF-8 bytes of JSON. A length of zero, a malformed header or a body above the bound closes the channel explicitly.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "header": { "const": "Content-Length: <n>\\r\\n\\r\\n" },
+    "length": { "type": "integer", "minimum": 1, "maximum": 1048576 },
+    "payload": { "type": "string", "description": "UTF-8 encoded JSON object conforming to envelope.schema.json" }
+  },
+  "required": ["header", "length", "payload"]
+}

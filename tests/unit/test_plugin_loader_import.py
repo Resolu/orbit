@@ -71,6 +71,12 @@ def test_dotted_entry_module_and_relative_imports_are_isolated(
     tmp_path: Path, plugin_dir: Path
 ) -> None:
     """A plugin with an internal package lands entirely in its namespace."""
+    # An earlier integration test may leave a foreign ``orbit_plugin`` package
+    # in sys.modules; purge it so this test resolves its own fixture copy.
+    for name in [
+        name for name in sys.modules if name == "orbit_plugin" or name.startswith("orbit_plugin.")
+    ]:
+        sys.modules.pop(name, None)
     (plugin_dir / "orbit_plugin").mkdir()
     (plugin_dir / "orbit_plugin" / "__init__.py").write_text("", encoding="utf-8")
     (plugin_dir / "orbit_plugin" / "helpers.py").write_text("VALUE = 41\n", encoding="utf-8")

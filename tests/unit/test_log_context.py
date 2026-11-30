@@ -8,6 +8,7 @@ are development errors.
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
 
 import pytest
 
@@ -22,10 +23,18 @@ from orbit.core.logging.context import (
 
 
 @pytest.fixture(autouse=True)
-def _correlation_in_caplog(caplog: pytest.LogCaptureFixture) -> None:
+def _correlation_in_caplog(caplog: pytest.LogCaptureFixture) -> Iterator[None]:
     """Mirror the production pipeline: handlers inject the correlation fields
-    (the LoggingSystem attaches the filter to its handlers)."""
-    caplog.handler.addFilter(CorrelationFilter())
+    (the LoggingSystem attaches the filter to its handlers).
+
+    The filter is removed at teardown: pytest reuses the same ``caplog``
+    handler for the whole session, and leaving it installed would overwrite
+    ``invocation_id`` on unrelated SDK log records (test-order leakage).
+    """
+    correlation_filter = CorrelationFilter()
+    caplog.handler.addFilter(correlation_filter)
+    yield
+    caplog.handler.removeFilter(correlation_filter)
 
 
 def _read_log(
