@@ -67,3 +67,14 @@
 - **AUD-023** (catalogue i18n pour plugins) → ajout au prompt 03-01 (fait lors de 00-03).
 - **AUD-024** (règles absentes des registres) → A6 + vigilance continue.
 - **AUD-025..028** (risques) → respectés tels quels ; AUD-026 (LAN sans TLS) traité en 11-02 ; AUD-027 (webviews Tauri) traité en 13-02 ; AUD-028 → décision RESTE-OPEN avant 04-02 (journal §3).
+
+## F. Batch 03-06 — descriptif déclaratif des vues (2026-11-30, PROPOSÉES — non appliquées)
+
+**Origine** : prompt 03-06 (`03-06-view-descriptor-spec.md`) · **Décision de méthode** : DEC-J05 · **Statut** : PROPOSÉES, en attente de validation humaine. Le détail de la spécification est dans `prompts/reports/view-descriptor-spec.md`. Aucune de ces propositions n'est appliquée à `documentation/`.
+
+| # | Fichier / localisation | Constat source | Proposition | Nature |
+|---|---|---|---|---|
+| F1 | `ui/15-plugin-ui-integration.md` §1/§4 | AUD-001, DEC-J01, DEC-T10 | Compléter B5 : citer DEC-T10 **et** le livrable `view-descriptor-spec.md` (03-06, format `orbit.view/1`) comme format du contenu des vues, en précisant que `ui/15` régit l'enregistrement/retrait et que la validation du descriptif est faite côté Core **et** côté Host | Traçabilité |
+| F2 | `design-system/plugins/component-api.md` §3 | AUD-001, DEC-T10 | Remplacer l'exemple impératif (builder JS + `dialogs.confirm().then(...)`) par un descriptif `orbit.view/1` équivalent ; préciser que `orbit.ui` reste réservé à la navigation, aux services (notify/dialogs/search) et aux événements, jamais au rendu | Réconciliation DEC-T10 |
+| F3 | `architecture/07-plugin-sdk.md` §3.10 | DEC-T10, 03-02/03-06 | Ajouter un renvoi : `ctx.ui` gère la navigation (03-02) ; le contenu des vues est décrit par `orbit.view/1` (03-06) et rendu en 04-07 ; aucune méthode de rendu n'est ajoutée au SDK | Cohérence SDK/rendu |
+| F4 | `design-system/plugins/isolation.md` §1 et `ui/02-global-layout.md` règle CUI-207 | SEC-006, PLUGIN-ISO-001/002/005, CUI-207 | Préciser que le descriptif ne transporte aucun HTML/CSS/JS et que les événements déclenchent une invalidation ciblée avec re-fetch par GET, conformément à `technology/07` §4 (état reconstruit par GET, jamais déduit de l'historique d'événements) | Alignement sécurité/temps réel |

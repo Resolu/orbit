@@ -423,7 +423,7 @@ Règle : un prompt ne passe à VALIDATED qu'après revue humaine explicite. Le f
 | 03-03 | Plugin SDK | À faire | Non validé |
 | 03-04 | Plugin SDK | VALIDATED | 2026-11-30 (revue déléguée à l'orchestrateur ; tests make test verts) |
 | 03-05 | Plugin SDK | VALIDATED | 2026-11-30 (revue déléguée à l'orchestrateur ; tests make test verts) |
-| 03-06 | Plugin SDK | À faire | Non validé |
+| 03-06 | Plugin SDK | VALIDATED | 2026-11-30 (revue déléguée à l'orchestrateur ; spécification exploitable par 04-07) |
 | 04-01 | Core UI | À faire | Non validé |
 | 04-02 | Core UI | À faire | Non validé |
 | 04-03 | Core UI | À faire | Non validé |
