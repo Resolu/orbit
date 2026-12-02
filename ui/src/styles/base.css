@@ -46,6 +46,17 @@ textarea {
   }
 }
 
+/* SEARCH-004: direct-navigation target flash (1.5 s, accent tint token). */
+.orbit-search-highlight {
+  background-color: var(--orbit-color-accent-tint) !important;
+  transition: background-color var(--orbit-animation-duration-slow)
+    var(--orbit-animation-easing-standard);
+}
+
+.orbit-search-selected {
+  box-shadow: inset var(--orbit-border-width-thick) 0 0 var(--orbit-color-action-primary-bg);
+}
+
 /* ANIM-002 / CUI-1810: every animation is disabled or becomes a static state. */
 @media (prefers-reduced-motion: reduce) {
   *,

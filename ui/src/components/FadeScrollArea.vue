@@ -12,6 +12,14 @@ function updateFades(): void {
   fadeTop.value = node.scrollTop > 0
   fadeBottom.value = node.scrollTop + node.clientHeight < node.scrollHeight
 }
+
+/** LAYOUT-014: the shell persists and restores this scroll offset per route. */
+defineExpose({
+  getScrollTop: () => element.value?.scrollTop ?? 0,
+  setScrollTop: (value: number) => {
+    if (element.value) element.value.scrollTop = value
+  },
+})
 </script>
 
 <template>

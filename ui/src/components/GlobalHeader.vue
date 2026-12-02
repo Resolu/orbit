@@ -1,10 +1,25 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
+import Breadcrumbs from '@/components/navigation/Breadcrumbs.vue'
+import SystemStatus from '@/components/SystemStatus.vue'
 import { translate } from '@/i18n'
 import { icon, ICON_SIZES } from '@/icons/registry'
-import SystemStatus from '@/components/SystemStatus.vue'
+import { formatShortcut, shortcutAria } from '@/services/shortcuts'
+import type { BreadcrumbItem } from '@/types/navigation'
 import type { HealthSnapshot } from '@/types/shell'
 
-defineProps<{ health: HealthSnapshot }>()
+const props = withDefaults(
+  defineProps<{
+    health: HealthSnapshot
+    breadcrumbs?: readonly BreadcrumbItem[]
+  }>(),
+  { breadcrumbs: () => [] },
+)
+const emit = defineEmits<{ search: []; help: []; navigate: [path: string] }>()
+
+const paletteShortcut = computed(() => formatShortcut('mod+k'))
+const paletteAria = computed(() => shortcutAria('mod+k'))
 </script>
 
 <template>
@@ -12,25 +27,46 @@ defineProps<{ health: HealthSnapshot }>()
   <header class="global-header">
     <div class="global-header__left">
       <slot name="breadcrumb">
-        <span class="global-header__title">{{ translate('header.breadcrumb.default') }}</span>
+        <Breadcrumbs
+          v-if="props.breadcrumbs.length > 0"
+          :items="props.breadcrumbs"
+          @navigate="emit('navigate', $event)"
+        />
+        <span v-else class="global-header__title">
+          {{ translate('header.breadcrumb.default') }}
+        </span>
       </slot>
     </div>
 
     <div class="global-header__right">
-      <!-- SEARCH-001 slot only: the command palette is wired in 04-03, not here. -->
+      <!-- SEARCH-001: the only global search entry point (header button + ⌘K). -->
       <button
         class="global-header__search"
         type="button"
         :title="translate('header.search.hint')"
         :aria-label="translate('header.search')"
+        :aria-keyshortcuts="paletteAria"
         data-slot="search"
+        @click="emit('search')"
       >
         <component :is="icon('search')" :size="ICON_SIZES.sm" aria-hidden="true" />
         <span>{{ translate('header.search') }}</span>
-        <kbd class="global-header__shortcut">{{ translate('header.search.shortcut') }}</kbd>
+        <kbd class="global-header__shortcut">{{ paletteShortcut }}</kbd>
       </button>
 
       <SystemStatus :snapshot="health" />
+
+      <button
+        class="global-header__help"
+        type="button"
+        :title="translate('header.help')"
+        :aria-label="translate('header.help')"
+        aria-keyshortcuts="?"
+        data-slot="help"
+        @click="emit('help')"
+      >
+        <component :is="icon('help')" :size="ICON_SIZES.sm" aria-hidden="true" />
+      </button>
 
       <slot name="activities" />
       <slot name="notifications" />
@@ -59,6 +95,10 @@ defineProps<{ health: HealthSnapshot }>()
   min-width: 0;
 }
 
+.global-header__left {
+  flex: 1;
+}
+
 .global-header__title {
   font-size: var(--orbit-type-title-sm-size);
   line-height: var(--orbit-type-title-sm-line-height);
@@ -83,5 +123,22 @@ defineProps<{ health: HealthSnapshot }>()
   font-family: var(--orbit-font-mono);
   font-size: var(--orbit-type-mono-sm-size);
   color: var(--orbit-color-text-muted);
+}
+
+.global-header__help {
+  display: grid;
+  place-items: center;
+  width: var(--orbit-layout-control-md);
+  height: var(--orbit-layout-control-md);
+  color: var(--orbit-color-text-secondary);
+  background: transparent;
+  border: none;
+  border-radius: var(--orbit-radius-md);
+  cursor: pointer;
+}
+
+.global-header__help:hover {
+  color: var(--orbit-color-text-primary);
+  background-color: var(--orbit-color-surface-hover);
 }
 </style>

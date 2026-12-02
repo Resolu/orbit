@@ -1,0 +1,245 @@
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
+
+import { LocalPreferenceStore } from '@/services/preferences'
+import {
+  parseNavigationEvent,
+  type NavigationEventSource,
+  type Unsubscribe,
+} from '@/services/navigation-events'
+import { isPluginRouteAllowed } from '@/services/router'
+import type {
+  NavigationEventPayload,
+  PluginGroup,
+  PluginState,
+  PluginView,
+  SearchItem,
+} from '@/types/navigation'
+
+const SECTIONS_KEY = 'navigation.sections'
+
+/** `github-connector` → `Github Connector` until 04-04 exposes the display name. */
+export function humanizePluginId(pluginId: string): string {
+  return pluginId
+    .split(/[-_.]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ')
+}
+
+function toPluginView(event: NavigationEventPayload): PluginView {
+  return {
+    viewId: event.view_id,
+    pluginId: event.plugin_id,
+    pluginLabel: humanizePluginId(event.plugin_id),
+    label: event.label,
+    icon: event.icon,
+    route: event.route,
+    section: event.section,
+    permission: event.permission,
+    title: event.title,
+    description: event.description,
+    shortcuts: [...event.shortcuts],
+    uiVersion: event.ui_version,
+  }
+}
+
+/**
+ * Navigation registry consumed by the sidebar, the breadcrumbs and the
+ * command palette. It is updated exclusively by `ui.navigation.changed`
+ * payloads (CUI-308) — there is no timer and no polling.
+ */
+export const useNavigationStore = defineStore('navigation', () => {
+  const preferences = new LocalPreferenceStore()
+
+  const views = ref<PluginView[]>([])
+  const pluginStates = ref<Record<string, PluginState>>({})
+  const pluginLabels = ref<Record<string, string>>({})
+  const collapsedSections = ref<Record<string, boolean>>(
+    preferences.read<Record<string, boolean>>(SECTIONS_KEY, {}),
+  )
+  const pendingPermissionRequests = ref(0)
+  const pendingPluginRequests = ref<Record<string, number>>({})
+  const ecosystemItems = ref<SearchItem[]>([])
+  const visibilityFilter = ref<((item: SearchItem) => boolean) | null>(null)
+  const lastHighlight = ref<string | null>(null)
+
+  let unsubscribe: Unsubscribe | null = null
+
+  function pluginLabel(pluginId: string): string {
+    return pluginLabels.value[pluginId] ?? humanizePluginId(pluginId)
+  }
+
+  function pluginState(pluginId: string): PluginState {
+    return pluginStates.value[pluginId] ?? 'active'
+  }
+
+  function setPluginLabel(pluginId: string, label: string): void {
+    if (!pluginId || !label.trim()) return
+    pluginLabels.value = { ...pluginLabels.value, [pluginId]: label.trim() }
+    views.value = views.value.map((view) =>
+      view.pluginId === pluginId ? { ...view, pluginLabel: label.trim() } : view,
+    )
+  }
+
+  function setPluginState(pluginId: string, state: PluginState): void {
+    pluginStates.value = { ...pluginStates.value, [pluginId]: state }
+  }
+
+  function setViews(next: readonly PluginView[]): void {
+    views.value = next.map((view) => ({
+      ...view,
+      pluginLabel: pluginLabels.value[view.pluginId] ?? view.pluginLabel,
+    }))
+    pluginStates.value = next.reduce<Record<string, PluginState>>((states, view) => {
+      states[view.pluginId] = pluginStates.value[view.pluginId] ?? 'active'
+      return states
+    }, {})
+  }
+
+  /**
+   * Apply one Core event. A view outside its plugin namespace or a plugin id
+   * mismatch is rejected here too: double validation of CUI-313.
+   */
+  function applyEvent(raw: unknown): boolean {
+    const event = parseNavigationEvent(raw)
+    if (event === null) return false
+    if (!event.view_id.startsWith(`${event.plugin_id}.`)) return false
+    if (event.operation === 'added' && !isPluginRouteAllowed(event.route, event.plugin_id)) {
+      return false
+    }
+    if (event.operation === 'removed') {
+      views.value = views.value.filter((view) => view.viewId !== event.view_id)
+      return true
+    }
+    const view = toPluginView(event)
+    views.value = [
+      ...views.value.filter(
+        (candidate) => candidate.viewId !== view.viewId && candidate.route !== view.route,
+      ),
+      view,
+    ]
+    pluginStates.value = {
+      ...pluginStates.value,
+      [view.pluginId]: pluginStates.value[view.pluginId] ?? 'active',
+    }
+    return true
+  }
+
+  /** Subscribe to the future Core transport; returns the unsubscribe handle. */
+  function connect(source: NavigationEventSource): Unsubscribe {
+    unsubscribe?.()
+    unsubscribe = source.subscribe((event) => {
+      applyEvent(event)
+    })
+    return () => {
+      unsubscribe?.()
+      unsubscribe = null
+    }
+  }
+
+  function disconnect(): void {
+    unsubscribe?.()
+    unsubscribe = null
+  }
+
+  function registerSearchItems(items: readonly SearchItem[]): void {
+    const known = new Set(ecosystemItems.value.map((item) => item.id))
+    ecosystemItems.value = [...ecosystemItems.value, ...items.filter((item) => !known.has(item.id))]
+  }
+
+  function setVisibilityFilter(filter: ((item: SearchItem) => boolean) | null): void {
+    visibilityFilter.value = filter
+  }
+
+  function toggleSection(sectionId: string): void {
+    collapsedSections.value = {
+      ...collapsedSections.value,
+      [sectionId]: !(collapsedSections.value[sectionId] ?? false),
+    }
+    preferences.write(SECTIONS_KEY, collapsedSections.value)
+  }
+
+  function setSectionCollapsed(sectionId: string, collapsed: boolean): void {
+    collapsedSections.value = { ...collapsedSections.value, [sectionId]: collapsed }
+    preferences.write(SECTIONS_KEY, collapsedSections.value)
+  }
+
+  function isSectionCollapsed(sectionId: string): boolean {
+    return collapsedSections.value[sectionId] ?? false
+  }
+
+  function setPendingPermissionRequests(count: number): void {
+    pendingPermissionRequests.value = Math.max(0, Math.trunc(count))
+  }
+
+  function setPendingPluginRequests(pluginId: string, count: number): void {
+    pendingPluginRequests.value = {
+      ...pendingPluginRequests.value,
+      [pluginId]: Math.max(0, Math.trunc(count)),
+    }
+  }
+
+  function setLastHighlight(targetId: string | null): void {
+    lastHighlight.value = targetId
+  }
+
+  /** All groups, including plugins disabled since registration (CUI-311). */
+  const pluginGroups = computed<PluginGroup[]>(() => {
+    const grouped = new Map<string, PluginView[]>()
+    for (const view of views.value) {
+      const list = grouped.get(view.pluginId) ?? []
+      list.push(view)
+      grouped.set(view.pluginId, list)
+    }
+    return [...grouped.entries()]
+      .map(([pluginId, pluginViews]) => ({
+        pluginId,
+        label: pluginLabel(pluginId),
+        state: pluginState(pluginId),
+        views: [...pluginViews].sort((left, right) => left.label.localeCompare(right.label)),
+      }))
+      .sort((left, right) => left.label.localeCompare(right.label))
+  })
+
+  /** Sidebar projection: a disabled plugin's pages disappear immediately. */
+  const activePluginGroups = computed(() =>
+    pluginGroups.value.filter((group) => group.state === 'active'),
+  )
+
+  const hasPluginViews = computed(() => activePluginGroups.value.length > 0)
+
+  function isVisible(item: SearchItem): boolean {
+    return visibilityFilter.value === null ? true : visibilityFilter.value(item)
+  }
+
+  return {
+    views,
+    pluginStates,
+    collapsedSections,
+    pendingPermissionRequests,
+    pendingPluginRequests,
+    ecosystemItems,
+    lastHighlight,
+    pluginGroups,
+    activePluginGroups,
+    hasPluginViews,
+    pluginLabel,
+    pluginState,
+    setPluginLabel,
+    setPluginState,
+    setViews,
+    applyEvent,
+    connect,
+    disconnect,
+    registerSearchItems,
+    setVisibilityFilter,
+    isVisible,
+    toggleSection,
+    setSectionCollapsed,
+    isSectionCollapsed,
+    setPendingPermissionRequests,
+    setPendingPluginRequests,
+    setLastHighlight,
+  }
+})

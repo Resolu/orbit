@@ -426,7 +426,7 @@ Règle : un prompt ne passe à VALIDATED qu'après revue humaine explicite. Le f
 | 03-06 | Plugin SDK | VALIDATED | 2026-11-30 (revue déléguée à l'orchestrateur ; spécification exploitable par 04-07) |
 | 04-01 | Core UI | VALIDATED | 2026-11-30 (revue déléguée à l'orchestrateur ; tests frontend et make test verts) |
 | 04-02 | Core UI | PARTIAL | 2026-11-30 (46 composants livrés + vitrine `?gallery`, 94 tests frontend verts, `make test` 797 verts ; Agent/Task/Build Status et Execution Timeline différés à 10-02) |
-| 04-03 | Core UI | À faire | Non validé |
+| 04-03 | Core UI | VALIDATED | 2026-12-02 (sidebar 5 sections + PLUGINS, routage interne, command palette, raccourcis/aide, pages Not authorized/Not found ; 118 tests frontend verts, `make test` 797 verts ; `Cmd/Ctrl+F` volontairement non lié, aucune zone de contenu en 04-03) |
 | 04-04 | Core UI | À faire | Non validé |
 | 04-05 | Core UI | À faire | Non validé |
 | 04-06 | Core UI | À faire | Non validé |
