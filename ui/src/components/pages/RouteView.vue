@@ -3,6 +3,7 @@ import { computed } from 'vue'
 
 import { translate } from '@/i18n'
 import type { TranslationKey } from '@/i18n'
+import DashboardPage from '@/components/dashboard/DashboardPage.vue'
 import { iconNameFromName, type IconName } from '@/icons/registry'
 import { settingsCategory } from '@/services/settings'
 import { useNavigationStore } from '@/stores/navigation'
@@ -151,6 +152,9 @@ function goHome(): void {
     page="not-authorized"
     @action="goHome"
   />
+
+  <!-- 04-05: the Dashboard replaces the 04-03 placeholder. -->
+  <DashboardPage v-else-if="props.route.name === 'dashboard'" />
 
   <PlaceholderPage
     v-else

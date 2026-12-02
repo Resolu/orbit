@@ -137,7 +137,7 @@ onUnmounted(stopDrag)
       @dblclick="resetWidth"
       @keydown="onHandleKeydown"
     />
-    <header class="ds-side-panel__header">
+    <div class="ds-side-panel__header">
       <h2 class="ds-side-panel__title">{{ props.title }}</h2>
       <slot name="actions" />
       <button
@@ -148,7 +148,7 @@ onUnmounted(stopDrag)
       >
         <component :is="icon('close')" :size="ICON_SIZES.sm" aria-hidden="true" />
       </button>
-    </header>
+    </div>
     <div class="ds-side-panel__body"><slot /></div>
   </aside>
   <div v-if="props.open && props.overlay" class="ds-side-panel__overlay" @click="emit('close')" />

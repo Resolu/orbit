@@ -428,7 +428,7 @@ Règle : un prompt ne passe à VALIDATED qu'après revue humaine explicite. Le f
 | 04-02 | Core UI | PARTIAL | 2026-11-30 (46 composants livrés + vitrine `?gallery`, 94 tests frontend verts, `make test` 797 verts ; Agent/Task/Build Status et Execution Timeline différés à 10-02) |
 | 04-03 | Core UI | VALIDATED | 2026-12-02 (sidebar 5 sections + PLUGINS, routage interne, command palette, raccourcis/aide, pages Not authorized/Not found ; 118 tests frontend verts, `make test` 797 verts ; `Cmd/Ctrl+F` volontairement non lié, aucune zone de contenu en 04-03) |
 | 04-04 | Core UI | VALIDATED | 2026-11-29 (API admin /api/core/* + WS events + auth loopback, 852 tests verts) |
-| 04-05 | Core UI | À faire | Non validé |
+| 04-05 | Core UI | VALIDATED | 2026-11-29 (page dashboard complète, 161 tests UI verts) |
 | 04-06 | Core UI | À faire | Non validé |
 | 04-07 | Core UI | À faire | Non validé |
 | 04-08 | Core UI | À faire | Non validé |

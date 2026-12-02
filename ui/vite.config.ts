@@ -18,6 +18,8 @@ export default defineConfig({
       '/api': {
         target: coreApiTarget,
         changeOrigin: false,
+        // 04-05: the events WebSocket (/api/core/events) must be proxied too.
+        ws: true,
       },
     },
   },
