@@ -44,13 +44,20 @@ from __future__ import annotations
 import asyncio
 import logging
 import shutil
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
 from orbit.core.config.manager import ConfigurationManager
 from orbit.core.manifest.model import PluginManifest
-from orbit.core.manifest.validation import InstalledInvalidCause
+from orbit.core.manifest.validation import InstalledInvalidCause, validate_manifest
+from orbit.core.plugins.installation.archive import (
+    InstallPreflightReport,
+    PackageInfo,
+    extract_archive_to_staging,
+    inspect_archive,
+)
 from orbit.core.plugins.installation.debounce import (
     InstallMarker,
     InstallMarkerError,
@@ -263,6 +270,130 @@ class InstallationPipeline:
             plugin_id=plugin_id,
             message=f"Data space of plugin {plugin_id!r} purged (irreversible)",
         )
+
+    # --------------------------------------------------- archive intake -----
+
+    def preflight_archive(self, data: bytes) -> InstallPreflightReport:
+        """SEC-005 report of an archive installation, **before acceptance**
+        (UI 05 §2.3, CUI-505 — the extension point announced by prompt
+        02-05). The archive is extracted to a temporary staging directory
+        only: the plugins directory, the registry and the lifecycle are
+        never touched.
+
+        The report carries the manifest identity, the declared pip packages,
+        the recommended permissions (suggestions, DEC-V11), the tools, the
+        result of the five validation controls and the RT-005 dependency
+        report. ``blocking`` is ``True`` when the installation must be
+        refused (invalid manifest, RT-005 conflict) — never a partial
+        installation (CUI-505).
+
+        Raises:
+            ArchiveError family: Unreadable, oversized or hostile archive;
+            ManifestParseError: Manifest not normalisable (readable cause).
+        """
+        inspection = inspect_archive(data)
+        manifest = inspection.manifest
+        with tempfile.TemporaryDirectory(prefix="orbit-install-") as tmp:
+            folder = extract_archive_to_staging(data, Path(tmp) / "staging")
+            validation = validate_manifest(
+                folder,
+                known_plugin_ids=frozenset(
+                    summary.plugin_id for summary in self._registry.list_summaries()
+                ),
+            )
+            dependency = self.check_dependencies(manifest)
+
+        packages = tuple(
+            PackageInfo(name=package.name, version=package.version, optional=package.optional)
+            for package in manifest.dependencies_packages
+        )
+        tools = tuple(
+            capability.name for capability in manifest.capabilities if capability.kind == "tool"
+        )
+        capabilities = tuple(
+            f"{capability.kind}:{capability.name}" for capability in manifest.capabilities
+        )
+        blocking = not validation.ok or not dependency.ok
+        blocked_reason = ""
+        if not validation.ok:
+            blocked_reason = "; ".join(issue.message for issue in validation.issues)
+        elif not dependency.ok:
+            blocked_reason = dependency.warning or (
+                dependency.conflicts[0].message() if dependency.conflicts else "dependency conflict"
+            )
+        return InstallPreflightReport(
+            plugin_id=manifest.id,
+            name=manifest.name,
+            version=str(manifest.version),
+            description=manifest.description,
+            author=manifest.author,
+            license=manifest.license,
+            execution_mode=manifest.runtime.mode,
+            sha256=inspection.sha256,
+            packages=packages,
+            recommended_permissions=manifest.recommended_permissions,
+            recommended_tools=manifest.recommended_tools,
+            tools=tools,
+            capabilities=capabilities,
+            manifest_valid=validation.ok,
+            manifest_issues=tuple(issue.message for issue in validation.issues),
+            dependencies_ok=dependency.ok,
+            dependency_conflicts=tuple(conflict.message() for conflict in dependency.conflicts),
+            packages_checked=dependency.packages_checked,
+            dependency_warning=dependency.warning,
+            blocking=blocking,
+            blocked_reason=blocked_reason,
+        )
+
+    async def install_archive(self, data: bytes) -> PipelineOutcome:
+        """Install a plugin from an archive (DEC-V21: raw folder + zip
+        import v1) through the **same** pipeline as a folder drop (same
+        validation, same RT-005 report, same auto-activation policy).
+
+        Sequence: preflight checks (archive intake + full validation +
+        dependencies) on a temporary staging directory → move the validated
+        folder into the plugins directory → ``install_folder`` (registration
+        + maybe activation). Any blocking check aborts **before** the move:
+        never a partial installation (CUI-505, RT-005).
+        """
+        try:
+            report = self.preflight_archive(data)
+        except Exception as error:  # archive intake, manifest parse, staging I/O
+            logger.warning("Archive installation refused: %s", error)
+            return PipelineOutcome(kind=KIND_REJECTED, message=str(error))
+        if report.blocking:
+            return PipelineOutcome(
+                kind=KIND_BLOCKED,
+                plugin_id=report.plugin_id,
+                resulting_state=PluginState.INSTALLED_INVALID.value,
+                message=f"Installation blocked: {report.blocked_reason}",
+                details={
+                    "conflicts": list(report.dependency_conflicts),
+                    "manifest_issues": list(report.manifest_issues),
+                    "sha256": report.sha256,
+                },
+            )
+        destination = self._plugins_dir / report.plugin_id
+        if destination.exists():
+            return PipelineOutcome(
+                kind=KIND_REJECTED,
+                plugin_id=report.plugin_id,
+                message=(
+                    f"A folder named {report.plugin_id!r} already exists in the "
+                    "plugins directory (identifier conflict — MANIFEST-002)."
+                ),
+            )
+        with tempfile.TemporaryDirectory(prefix="orbit-install-") as tmp:
+            staging = Path(tmp) / "staging"
+            folder = extract_archive_to_staging(data, staging)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(folder), destination)
+        logger.info(
+            "Archive installed: plugin=%s sha256=%s (DEC-V22 fingerprint)",
+            report.plugin_id,
+            report.sha256,
+        )
+        return await self.install_folder(destination)
 
     async def run_initial_inventory(self) -> list[PipelineOutcome]:
         """Initial inventory of the folders present at startup (arch. 02

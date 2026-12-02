@@ -80,6 +80,86 @@ describe('CoreAdminApiClient — requests (prompt 04-04 §5)', () => {
   })
 })
 
+describe('CoreAdminApiClient — 04-06 additions (resume, purge-data, install)', () => {
+  it('POSTs resume and purge-data to their dedicated operations', async () => {
+    const accepted = {
+      operation_id: 'op_1',
+      plugin_id: 'p',
+      operation: 'resume',
+      status: 'accepted',
+      detail: null,
+    }
+    const { client, calls } = clientWith(() => jsonResponse(202, accepted))
+    await client.resume('p')
+    expect(calls[0]!.url).toBe('/api/core/plugins/p/resume')
+    expect(calls[0]!.init?.method).toBe('POST')
+    await client.purgeData('p')
+    expect(calls[1]!.url).toBe('/api/core/plugins/p/purge-data')
+    expect(JSON.parse(String(calls[1]!.init?.body))).toEqual({ confirmed: true })
+  })
+
+  it('sendArchive posts the raw zip body to the preflight endpoint (SEC-005)', async () => {
+    const report = {
+      plugin_id: 'hello-world',
+      name: 'Hello World',
+      version: '1.0.0',
+      description: '',
+      author: null,
+      license: null,
+      execution_mode: 'inprocess',
+      sha256: 'abc',
+      packages: [],
+      recommended_permissions: [],
+      recommended_tools: [],
+      tools: [],
+      capabilities: [],
+      manifest_valid: true,
+      manifest_issues: [],
+      dependencies_ok: true,
+      dependency_conflicts: [],
+      packages_checked: [],
+      dependency_warning: '',
+      blocking: false,
+      blocked_reason: '',
+    }
+    const { client, calls } = clientWith(() => jsonResponse(200, report))
+    const archive = new Blob(['zip-bytes'], { type: 'application/zip' })
+    const result = await client.installPreflight(archive)
+    expect(result.plugin_id).toBe('hello-world')
+    expect(calls[0]!.url).toBe('/api/core/plugins/install/preflight')
+    expect(calls[0]!.init?.method).toBe('POST')
+    expect((calls[0]!.init?.headers as Headers).get('Content-Type')).toBe('application/zip')
+  })
+
+  it('refuses an archive above the 64 MiB cap before any request (SEC-005)', async () => {
+    const { client, calls } = clientWith(() => jsonResponse(200, {}))
+    const huge = { size: 65 * 1024 * 1024 } as Blob
+    await expect(client.installPreflight(huge)).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+    })
+    expect(calls).toHaveLength(0)
+  })
+
+  it('surfaces a blocked installation (RT-005) as a typed error carrying the report', async () => {
+    const { client } = clientWith(() =>
+      jsonResponse(409, {
+        error: {
+          code: 'VALIDATION_FAILED',
+          message: 'Dependency conflict',
+          request_id: 'req-1',
+          details: { conflicts: ['orbit-sdk>=2,<3'] },
+        },
+      }),
+    )
+    const archive = new Blob(['zip-bytes'], { type: 'application/zip' })
+    await expect(client.installArchive(archive)).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      status: 409,
+      requestId: 'req-1',
+    })
+  })
+})
+
 describe('CoreAdminApiClient — normalised errors (API-ERR-001/002)', () => {
   it('throws a typed 404 NOT_FOUND error with the request_id correlation', async () => {
     const { client } = clientWith(() =>

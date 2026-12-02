@@ -27,8 +27,10 @@ from orbit.core.plugins.registry.registry import PluginErrorCause
 from orbit.core.plugins.registry.states import PluginState
 
 __all__ = [
+    "CapabilityMetadata",
     "EventDigest",
     "PluginDiagnostics",
+    "PluginManifestMetadata",
     "Result",
     "ResultCode",
     "TransitionSnapshot",
@@ -61,6 +63,9 @@ class ResultCode(StrEnum):
     REFUSED_TRANSITION_IN_PROGRESS = "refused-transition-in-progress"
     #: The requested transition is illegal from the current state (arch. 06 §2).
     REFUSED_ILLEGAL_TRANSITION = "refused-illegal-transition"
+    #: An archive installation was blocked by the RT-005 dependency report
+    #: (explicit, never a partial installation — CUI-505).
+    REFUSED_DEPENDENCY_CONFLICT = "refused-dependency-conflict"
     #: The LifecycleManager is stopping (Core shutdown).
     REFUSED_WHILE_STOPPING = "refused-while-stopping"
     #: Unknown plugin (not registered — state ``Absent``).
@@ -168,3 +173,41 @@ class PluginDiagnostics(BaseModel):
     load_warnings: tuple[str, ...] = ()
     partial_unload: bool = False
     partial_unload_message: str | None = None
+
+
+class CapabilityMetadata(BaseModel):
+    """One declared capability of a plugin manifest (projection, 04-06)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: str
+    name: str
+    description: str | None = None
+
+
+class PluginManifestMetadata(BaseModel):
+    """Read-only projection of the manifest metadata of one plugin (prompt
+    04-06 — the missing diagnostics fields of the 04-04 contract, CUI-507:
+    the overview answers "what does this plugin expose?" and the "À propos"
+    side panel shows author, licence, homepage, mode and version
+    constraints).
+
+    The projection is built by the facade from the plugin folder's manifest
+    (read-only, never written); it is ``None`` when the manifest cannot be
+    read at all (e.g. a syntax-level ``InstalledInvalid``).
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    description: str | None = None
+    author: str | None = None
+    license: str | None = None
+    homepage: str | None = None
+    execution_mode: str | None = None
+    orbit_min: str | None = None
+    orbit_max: str | None = None
+    sdk_min: str | None = None
+    capabilities: tuple[CapabilityMetadata, ...] = ()
+    recommended_permissions: tuple[str, ...] = ()
+    recommended_tools: tuple[str, ...] = ()
+    config_schema_path: str | None = None

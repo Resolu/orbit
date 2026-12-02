@@ -18,12 +18,26 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from orbit.core.api.models import ActionAcceptedResponse, PluginDataSummary, PluginListResponse
+from orbit.core.api.models import (
+    ActionAcceptedResponse,
+    PluginDataSummary,
+    PluginListResponse,
+)
 from orbit.core.api.service import ActionRefusedError, CoreAdminApi
 from orbit.core.errors import ErrorCode, OrbitError
 from orbit.core.events.bus import EventBus
 from orbit.core.http.app import create_core_http_app
-from orbit.core.plugins.manager.results import PluginDiagnostics, Result, ResultCode
+from orbit.core.plugins.installation.archive import (
+    ArchiveTooLargeError,
+    InstallPreflightReport,
+)
+from orbit.core.plugins.manager.results import (
+    CapabilityMetadata,
+    PluginDiagnostics,
+    PluginManifestMetadata,
+    Result,
+    ResultCode,
+)
 from orbit.core.plugins.registry.states import PluginState
 from orbit.core.plugins.registry.summary import PluginSummary
 
@@ -32,12 +46,39 @@ pytestmark = pytest.mark.unit
 _TOKEN = "test-loopback-token"
 
 
+def _preflight_report(*, blocking: bool) -> InstallPreflightReport:
+    return InstallPreflightReport(
+        plugin_id="demo",
+        name="Demo",
+        version="1.0.0",
+        description="A demo plugin.",
+        author="Orbit Team",
+        license="MIT",
+        execution_mode="in-process",
+        sha256="abc123",
+        packages=(),
+        recommended_permissions=("tool:core.http-request",),
+        recommended_tools=(),
+        tools=("ping",),
+        capabilities=("tool:ping",),
+        manifest_valid=True,
+        manifest_issues=(),
+        dependencies_ok=not blocking,
+        dependency_conflicts=("pydantic conflict",) if blocking else (),
+        packages_checked=("pydantic",),
+        dependency_warning="conflict" if blocking else "",
+        blocking=blocking,
+        blocked_reason="pydantic conflict" if blocking else "",
+    )
+
+
 class FakePluginManager:
     """Fake administration facade: records the delegated operations."""
 
     def __init__(self) -> None:
         self.plugins: dict[str, PluginSummary] = {}
         self.operations: list[tuple[str, str, dict[str, Any]]] = []
+        self.archives: list[bytes] = []
 
     def add(self, plugin_id: str, state: PluginState, version: str = "1.0.0") -> PluginSummary:
         summary = PluginSummary(
@@ -91,6 +132,65 @@ class FakePluginManager:
             ("uninstall", plugin_id, {"purge_data": purge_data, "confirmed": confirmed})
         )
         return Result(ok=True, code=ResultCode.OK, plugin_id=plugin_id, operation="uninstall")
+
+    async def resume(self, plugin_id: str) -> Result:
+        self.operations.append(("resume", plugin_id, {}))
+        self.plugins[plugin_id] = self.plugins[plugin_id].model_copy(
+            update={"state": PluginState.ACTIVE}
+        )
+        return Result(ok=True, code=ResultCode.OK, plugin_id=plugin_id, operation="resume")
+
+    async def purge_data(self, plugin_id: str, *, confirmed: bool = False) -> Result:
+        self.operations.append(("purge-data", plugin_id, {"confirmed": confirmed}))
+        return Result(ok=True, code=ResultCode.OK, plugin_id=plugin_id, operation="purge-data")
+
+    def manifest_metadata(self, plugin_id: str):
+        return PluginManifestMetadata(
+            description="Fake plugin metadata.",
+            author="Orbit Team",
+            license="MIT",
+            execution_mode="in-process",
+            capabilities=[CapabilityMetadata(kind="tool", name="ping")],
+            recommended_permissions=("tool:core.http-request",),
+        )
+
+    def install_preflight(self, archive: bytes):
+        self.archives.append(archive)
+        if archive == b"not-a-zip":
+            raise ArchiveTooLargeError("unreadable")  # any ArchiveError subclass
+        return _preflight_report(blocking=False)
+
+    async def install_archive(self, archive: bytes) -> Result:
+        self.archives.append(archive)
+        if archive == b"conflict":
+            return Result(
+                ok=False,
+                code=ResultCode.REFUSED_DEPENDENCY_CONFLICT,
+                plugin_id="demo",
+                operation="install",
+                message="Installation blocked (RT-005): pydantic conflict",
+                details={"conflicts": ["pydantic conflict"], "sha256": "abc"},
+            )
+        self.plugins["demo"] = PluginSummary(
+            plugin_id="demo",
+            name="Demo",
+            version="1.0.0",
+            state=PluginState.INSTALLED,
+            cause=None,
+            execution_mode="in-process",
+            installed_at="2026-12-02T10:00:00+00:00",
+            state_changed_at="2026-12-02T10:01:00+00:00",
+            folder_path="/plugins/demo",
+        )
+        return Result(
+            ok=True,
+            code=ResultCode.OK,
+            plugin_id="demo",
+            operation="install",
+            state=PluginState.INSTALLED,
+            message="installed",
+            details={"activated": False},
+        )
 
     def diagnostics(self, plugin_id: str) -> PluginDiagnostics:
         summary = self.plugins[plugin_id]
@@ -514,3 +614,107 @@ class TestPluginListResponseModel:
         payload = PluginListResponse(items=[], total=0, next_cursor="4")
         assert payload.next_cursor == "4"
         assert PluginDataSummary(data_dir_exists=False, size_bytes=0).size_bytes == 0
+
+
+class TestResumeAndPurgeData:
+    """Prompt 04-06: the ``resume`` and ``purge-data`` operations of the
+    facade are reachable through the generic action route."""
+
+    async def test_resume_is_accepted_and_delegated(
+        self, app: FastAPI, manager: FakePluginManager
+    ) -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            response = await client.post("/api/core/plugins/alpha/resume", headers=_headers())
+
+        assert response.status_code == 202
+        assert [(op, pid) for op, pid, _ in manager.operations] == [("resume", "alpha")]
+
+    async def test_purge_data_requires_confirmation(
+        self, app: FastAPI, manager: FakePluginManager
+    ) -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            refused = await client.post(
+                "/api/core/plugins/alpha/purge-data", headers=_headers(), json={}
+            )
+            ok = await client.post(
+                "/api/core/plugins/alpha/purge-data",
+                headers=_headers(),
+                json={"confirmed": True},
+            )
+
+        assert refused.status_code == 409
+        assert refused.json()["error"]["code"] == "VALIDATION_FAILED"
+        assert ok.status_code == 202
+        assert manager.operations == [("purge-data", "alpha", {"confirmed": True})]
+
+
+class TestArchiveInstallation:
+    """Prompt 04-06: the SEC-005 preflight report and the archive
+    installation endpoint (DEC-V21, same pipeline as a folder drop)."""
+
+    async def test_preflight_returns_the_sec005_report(self, app: FastAPI) -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            response = await client.post(
+                "/api/core/plugins/install/preflight",
+                headers={**_headers(), "Content-Type": "application/zip"},
+                content=b"archive-bytes",
+            )
+
+        assert response.status_code == 200
+        report = response.json()
+        assert report["plugin_id"] == "demo"
+        assert report["blocking"] is False
+        assert report["sha256"] == "abc123"
+        assert report["recommended_permissions"] == ["tool:core.http-request"]
+        assert report["tools"] == ["ping"]
+
+    async def test_preflight_of_an_unreadable_archive_is_400(
+        self, app: FastAPI, manager: FakePluginManager
+    ) -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            response = await client.post(
+                "/api/core/plugins/install/preflight",
+                headers={**_headers(), "Content-Type": "application/zip"},
+                content=b"not-a-zip",
+            )
+
+        assert response.status_code == 400
+        error = response.json()["error"]
+        assert error["code"] == "VALIDATION_FAILED"
+
+    async def test_install_success_returns_the_resulting_state(
+        self, app: FastAPI, manager: FakePluginManager
+    ) -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            response = await client.post(
+                "/api/core/plugins/install",
+                headers={**_headers(), "Content-Type": "application/zip"},
+                content=b"archive-bytes",
+            )
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["plugin_id"] == "demo"
+        assert body["state"] == "installed"
+        assert body["activated"] is False
+
+    async def test_install_blocked_by_rt005_answers_409_with_the_report(
+        self, app: FastAPI, manager: FakePluginManager
+    ) -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            response = await client.post(
+                "/api/core/plugins/install",
+                headers={**_headers(), "Content-Type": "application/zip"},
+                content=b"conflict",
+            )
+
+        assert response.status_code == 409
+        error = response.json()["error"]
+        assert error["code"] == "VALIDATION_FAILED"
+        assert error["details"]["conflicts"] == ["pydantic conflict"]

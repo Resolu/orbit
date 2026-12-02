@@ -7,11 +7,15 @@ the plugin ApiGateway arrives in phase 07):
 |---|---|
 | ``GET /api/core/health`` | Global health (components, plugin census, uptime) |
 | ``GET /api/core/plugins`` | Paginated plugin list with registry states (06 §1) |
-| ``GET /api/core/plugins/{id}`` | Detail: diagnostics (02-06), views (03-02), data sizes |
+| ``GET /api/core/plugins/{id}`` | Detail: diagnostics, views, data sizes, manifest metadata |
 | ``POST /api/core/plugins/{id}/activate`` | Async activation (202 + handle) |
 | ``POST /api/core/plugins/{id}/deactivate`` | Async deactivation (202 + handle) |
 | ``POST /api/core/plugins/{id}/stop`` | Async stop back to ``Installed`` (202 + handle) |
+| ``POST /api/core/plugins/{id}/resume`` | Async resume of a paused plugin (202 + handle) |
 | ``POST /api/core/plugins/{id}/uninstall`` | Async uninstall; purge needs ``confirmed`` (LC-008) |
+| ``POST /api/core/plugins/{id}/purge-data`` | Async purge of the data space, needs ``confirmed`` |
+| ``POST /api/core/plugins/install/preflight`` | SEC-005 report before acceptance (CUI-505) |
+| ``POST /api/core/plugins/install`` | Archive installation (DEC-V21, folder-drop pipeline) |
 | ``GET /api/core/plugins/{id}/health`` | Plugin health + bounded history (16 §7) |
 | ``WS /api/core/events`` | Single multiplexed event channel (DEC-T05) |
 
@@ -31,13 +35,17 @@ from orbit.core.api.models import (
     ActionAcceptedResponse,
     ComponentHealthModel,
     GlobalHealthResponse,
+    InstallPreflightResponse,
+    InstallResponse,
     PluginDetailResponse,
     PluginHealthResponse,
     PluginListResponse,
+    PurgeDataRequest,
     UninstallRequest,
 )
 from orbit.core.api.service import CoreAdminApi
 from orbit.core.errors import ErrorCode, OrbitError
+from orbit.core.plugins.installation.archive import MAX_ARCHIVE_BYTES
 
 #: The admin router; every route requires the loopback token.
 admin_router = APIRouter(prefix="/api/core")
@@ -122,6 +130,44 @@ async def plugin_health(plugin_id: str, admin: AdminDep) -> PluginHealthResponse
     return admin.plugin_health(plugin_id)
 
 
+# ---------------------------------------------------------------- install ----
+#
+# Declared BEFORE the generic ``/plugins/{id}/{operation}`` route so that
+# ``/plugins/install/…`` is never captured by the ``{plugin_id}`` path
+# parameter. The archive is uploaded as a raw ``application/zip`` body
+# (loopback-only surface): no multipart dependency is needed.
+
+
+def _archive_body(data: bytes) -> bytes:
+    """Enforce the documented size cap on the uploaded archive (SEC-005:
+    hard cap, loopback-only surface)."""
+    if len(data) > MAX_ARCHIVE_BYTES:
+        msg = f"The archive exceeds the {MAX_ARCHIVE_BYTES} byte cap (SEC-005)."
+        raise OrbitError(msg, code=ErrorCode.VALIDATION_FAILED)
+    return data
+
+
+@admin_router.post("/plugins/install/preflight", dependencies=[Authorized])
+async def install_preflight(request: Request, admin: AdminDep) -> InstallPreflightResponse:
+    """SEC-005 report of an archive installation **before** acceptance
+    (UI 05 §2.3, CUI-505): pure inspection — nothing is registered. The
+    response carries the manifest identity, the declared pip packages, the
+    recommended permissions (suggestions, DEC-V11/CUI-506), the tools and
+    the RT-005 dependency report (``blocking=True`` + ``blocked_reason``
+    when the installation must be refused)."""
+    return admin.install_preflight(_archive_body(await request.body()))
+
+
+@admin_router.post("/plugins/install", dependencies=[Authorized])
+async def install_archive(request: Request, admin: AdminDep) -> InstallResponse:
+    """Install a plugin from an uploaded archive (DEC-V21: raw folder +
+    zip import v1) through the same pipeline as a folder drop: same
+    validation, same RT-005 blocking report (409 with the explicit report —
+    never a partial installation), same auto-activation policy (arch. 06 §7).
+    """
+    return await admin.install_archive(_archive_body(await request.body()))
+
+
 @admin_router.post(
     "/plugins/{plugin_id}/{operation}",
     status_code=202,
@@ -132,17 +178,18 @@ async def plugin_action(
     operation: str,
     admin: AdminDep,
     request: Request,
-    body: UninstallRequest | None = None,
+    body: UninstallRequest | PurgeDataRequest | None = None,
 ) -> ActionAcceptedResponse:
     """Asynchronous lifecycle action (``202`` + operation handle).
 
     The HTTP request never blocks on the transition (arch. 06 §4): the
     outcome is observed through the WebSocket events (LC-004) and the GET
     reconciliation. ``uninstall`` carries the optional
-    ``{"purge_data": bool, "confirmed": bool}`` body. An unknown operation
+    ``{"purge_data": bool, "confirmed": bool}`` body; ``purge-data``
+    (prompt 04-06) carries ``{"confirmed": bool}``. An unknown operation
     answers ``404 NOT_FOUND``.
     """
-    if operation not in ("activate", "deactivate", "stop", "uninstall"):
+    if operation not in ("activate", "deactivate", "stop", "resume", "uninstall", "purge-data"):
         msg = f"Unknown administration operation {operation!r}."
         raise OrbitError(msg, code=ErrorCode.NOT_FOUND, plugin_id=plugin_id)
     return admin.request_action(plugin_id, operation, body=body, request_id=_request_id(request))

@@ -4,6 +4,8 @@ import { computed } from 'vue'
 import { translate } from '@/i18n'
 import type { TranslationKey } from '@/i18n'
 import DashboardPage from '@/components/dashboard/DashboardPage.vue'
+import PluginsPage from '@/components/plugins/PluginsPage.vue'
+import PluginDetailPage from '@/components/plugins/PluginDetailPage.vue'
 import { iconNameFromName, type IconName } from '@/icons/registry'
 import { settingsCategory } from '@/services/settings'
 import { useNavigationStore } from '@/stores/navigation'
@@ -155,6 +157,14 @@ function goHome(): void {
 
   <!-- 04-05: the Dashboard replaces the 04-03 placeholder. -->
   <DashboardPage v-else-if="props.route.name === 'dashboard'" />
+
+  <!-- 04-06: the Plugins pages replace the 04-03 placeholders. -->
+  <PluginsPage v-else-if="props.route.name === 'plugins'" />
+
+  <PluginDetailPage
+    v-else-if="props.route.name === 'plugin-detail'"
+    :plugin-id="props.route.params['id'] ?? ''"
+  />
 
   <PlaceholderPage
     v-else

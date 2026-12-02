@@ -110,6 +110,8 @@ export interface PluginDetail {
   partial_unload_message: string | null
   views: PluginViewRegistration[]
   data: PluginDataSummary
+  /** Manifest metadata projection (04-06, CUI-507) — null when unreadable. */
+  manifest: ManifestMetadata | null
 }
 
 /** Body of `POST /api/core/plugins/{id}/uninstall` (LC-008/DATA-001). */
@@ -117,6 +119,78 @@ export interface UninstallOptions {
   purge_data?: boolean
   /** Required alongside `purge_data: true` (irreversible purge). */
   confirmed?: boolean
+}
+
+/**
+ * One declared capability of a plugin manifest (detail projection, 04-06
+ * — CUI-507 expositions and CUI-508 adaptive tabs).
+ */
+export interface CapabilityMetadata {
+  kind: string
+  name: string
+  description: string | null
+}
+
+/** Manifest metadata projection of the plugin detail (04-06, CUI-507). */
+export interface ManifestMetadata {
+  description: string | null
+  author: string | null
+  license: string | null
+  homepage: string | null
+  execution_mode: string | null
+  orbit_min: string | null
+  orbit_max: string | null
+  sdk_min: string | null
+  capabilities: CapabilityMetadata[]
+  recommended_permissions: string[]
+  recommended_tools: string[]
+  config_schema_path: string | null
+}
+
+/** One declared pip package of the SEC-005 installation report (04-06). */
+export interface InstallPackage {
+  name: string
+  version: string | null
+  optional: boolean
+}
+
+/**
+ * `POST /api/core/plugins/install/preflight` — the SEC-005 report shown
+ * **before** acceptance (CUI-505). `blocking=true` forbids the
+ * installation (invalid manifest or RT-005 conflict). The recommended
+ * permissions are suggestions (DEC-V11) — checking them never authorises
+ * anything (CUI-506).
+ */
+export interface InstallPreflightReport {
+  plugin_id: string
+  name: string
+  version: string
+  description: string
+  author: string | null
+  license: string | null
+  execution_mode: string
+  sha256: string
+  packages: InstallPackage[]
+  recommended_permissions: string[]
+  recommended_tools: string[]
+  tools: string[]
+  capabilities: string[]
+  manifest_valid: boolean
+  manifest_issues: string[]
+  dependencies_ok: boolean
+  dependency_conflicts: string[]
+  packages_checked: string[]
+  dependency_warning: string
+  blocking: boolean
+  blocked_reason: string
+}
+
+/** `POST /api/core/plugins/install` — outcome of an accepted installation. */
+export interface InstallOutcome {
+  plugin_id: string | null
+  state: string | null
+  activated: boolean
+  message: string
 }
 
 /** `202` answer of an asynchronous lifecycle action (arch. 06 §4, LC-004). */

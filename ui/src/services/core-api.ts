@@ -16,6 +16,8 @@ import {
   type ApiErrorBody,
   type CoreApiErrorCode,
   type GlobalHealthReport,
+  type InstallOutcome,
+  type InstallPreflightReport,
   type PluginDetail,
   type PluginHealthReport,
   type PluginListResponse,
@@ -23,6 +25,9 @@ import {
 } from '@/types/core-api'
 
 export const CORE_API_BASE = '/api/core'
+
+/** SEC-005 hard cap of an uploaded plugin archive (mirrors the Core). */
+export const MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
 
 /** Fetch seam (injection for tests and for future transports). */
 export type FetchLike = typeof fetch
@@ -91,6 +96,12 @@ export function parseApiError(raw: unknown, status: number | null): CoreApiError
   })
 }
 
+/** Sources consumed by the install dialog (SEC-005 endpoints, 04-06). */
+export interface InstallClient {
+  installPreflight(archive: Blob): Promise<InstallPreflightReport>
+  installArchive(archive: Blob): Promise<InstallOutcome>
+}
+
 export interface CoreAdminApiClientOptions {
   /** Loopback token source (OQ-05); requests without token get a 401. */
   tokenProvider: TokenProvider
@@ -143,6 +154,23 @@ export class CoreAdminApiClient {
   }
 
   /**
+   * `POST …/resume` — asynchronous resume of a paused plugin (prompt 04-06,
+   * UI 05 §2.2 « Reprendre »): returns the operation handle.
+   */
+  async resume(pluginId: string): Promise<ActionAccepted> {
+    return await this.postAction(pluginId, 'resume')
+  }
+
+  /**
+   * `POST …/purge-data` — irreversible purge of the data space **without**
+   * uninstalling (LC-008/DATA-001, CONFIRM-002): requires the explicit
+   * confirmation flag; the Core refuses the call without it.
+   */
+  async purgeData(pluginId: string): Promise<ActionAccepted> {
+    return await this.postAction(pluginId, 'purge-data', { confirmed: true })
+  }
+
+  /**
    * `POST …/uninstall` — keeps the data space by default (LC-008);
    * `purge_data: true` requires `confirmed: true` (DATA-001).
    */
@@ -165,6 +193,23 @@ export class CoreAdminApiClient {
     )
   }
 
+  /**
+   * `POST /api/core/plugins/install/preflight` — the SEC-005 report shown
+   * **before** acceptance (CUI-505): pure inspection, nothing registered.
+   */
+  async installPreflight(archive: Blob): Promise<InstallPreflightReport> {
+    return await this.sendArchive<InstallPreflightReport>('/plugins/install/preflight', archive)
+  }
+
+  /**
+   * `POST /api/core/plugins/install` — accepted installation through the
+   * same pipeline as a folder drop (DEC-V21). A blocked installation
+   * (RT-005) surfaces as a `CoreApiError` carrying the explicit report.
+   */
+  async installArchive(archive: Blob): Promise<InstallOutcome> {
+    return await this.sendArchive<InstallOutcome>('/plugins/install', archive)
+  }
+
   private async postAction(
     pluginId: string,
     operation: string,
@@ -176,6 +221,45 @@ export class CoreAdminApiClient {
       `${this.baseUrl}/plugins/${encodeURIComponent(pluginId)}/${operation}`,
       init,
     )
+  }
+
+  private async sendArchive<T>(path: string, archive: Blob): Promise<T> {
+    if (archive.size > MAX_ARCHIVE_BYTES) {
+      throw new CoreApiError({
+        code: 'VALIDATION_FAILED',
+        message: 'The plugin archive exceeds the 64 MiB cap (SEC-005).',
+      })
+    }
+    const headers = new Headers()
+    headers.set('Content-Type', 'application/zip')
+    headers.set('Accept', 'application/json')
+    const token = await this.tokenProvider()
+    if (token !== null && token !== '') {
+      headers.set('Authorization', `Bearer ${token}`)
+    }
+    let response: Response
+    try {
+      response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+        method: 'POST',
+        body: archive,
+        headers,
+      })
+    } catch {
+      throw new CoreApiError({ code: 'NETWORK', message: 'The Core is unreachable.' })
+    }
+    if (!response.ok) {
+      throw await this.errorFrom(response)
+    }
+    try {
+      return await response.json()
+    } catch {
+      throw new CoreApiError({
+        code: 'INVALID_RESPONSE',
+        message: 'The Core returned a malformed JSON payload.',
+        status: response.status,
+        requestId: response.headers.get('X-Request-Id'),
+      })
+    }
   }
 
   private async getJson<T>(url: string, init?: FetchInit): Promise<T> {

@@ -17,8 +17,13 @@ from orbit.core.plugins.registry.states import PluginState
 
 __all__ = [
     "ActionAcceptedResponse",
+    "CapabilityMetadataModel",
     "ComponentHealthModel",
     "GlobalHealthResponse",
+    "InstallPackageModel",
+    "InstallPreflightResponse",
+    "InstallResponse",
+    "ManifestMetadataModel",
     "PluginDataSummary",
     "PluginDetailResponse",
     "PluginHealthResponse",
@@ -26,6 +31,7 @@ __all__ = [
     "PluginListItem",
     "PluginListResponse",
     "PluginViewRegistration",
+    "PurgeDataRequest",
     "UninstallRequest",
 ]
 
@@ -111,6 +117,9 @@ class PluginDetailResponse(BaseModel):
     partial_unload_message: str | None = None
     views: list[PluginViewRegistration] = Field(default_factory=list)
     data: PluginDataSummary
+    #: Manifest metadata projection (prompt 04-06, CUI-507) — ``None`` when
+    #: the manifest cannot be read at all.
+    manifest: ManifestMetadataModel | None = None
 
 
 class UninstallRequest(BaseModel):
@@ -125,6 +134,117 @@ class UninstallRequest(BaseModel):
 
     purge_data: bool = False
     confirmed: bool = False
+
+
+class PurgeDataRequest(BaseModel):
+    """Body of ``POST /api/core/plugins/{id}/purge-data`` (prompt 04-06).
+
+    The dedicated, irreversible purge of the plugin data space **without**
+    uninstalling it (LC-008/DATA-001, UI 05 §2.2/§3): it requires the
+    explicit ``confirmed=True`` flag carried by the API call (the double UX
+    confirmation — typed plugin id — is enforced by the Core UI dialogue,
+    CONFIRM-002).
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    confirmed: bool = False
+
+
+class InstallPackageModel(BaseModel):
+    """One declared pip package of the SEC-005 installation report."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    version: str | None = None
+    optional: bool = False
+
+
+class InstallPreflightResponse(BaseModel):
+    """``POST /api/core/plugins/install/preflight`` (prompt 04-06, SEC-005
+    extension point): the report shown **before** acceptance (CUI-505).
+
+    ``blocking=True`` means the installation must be refused (invalid
+    manifest or RT-005 conflict) — the UI renders the report as blocking
+    and never offers a partial installation. ``recommended_permissions``
+    are suggestions (DEC-V11): checking them in the UI never authorises
+    anything by itself (CUI-506 — the PermissionManager arrives in
+    phase 05).
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    plugin_id: str
+    name: str
+    version: str
+    description: str
+    author: str | None = None
+    license: str | None = None
+    execution_mode: str
+    sha256: str
+    packages: list[InstallPackageModel] = Field(default_factory=list)
+    recommended_permissions: list[str] = Field(default_factory=list)
+    recommended_tools: list[str] = Field(default_factory=list)
+    tools: list[str] = Field(default_factory=list)
+    capabilities: list[str] = Field(default_factory=list)
+    manifest_valid: bool
+    manifest_issues: list[str] = Field(default_factory=list)
+    dependencies_ok: bool
+    dependency_conflicts: list[str] = Field(default_factory=list)
+    packages_checked: list[str] = Field(default_factory=list)
+    dependency_warning: str = ""
+    blocking: bool
+    blocked_reason: str = ""
+
+
+class InstallResponse(BaseModel):
+    """``POST /api/core/plugins/install`` (prompt 04-06): the outcome of an
+    accepted archive installation. ``state`` is the registry state after
+    the pipeline ran (``installed``/``active`` per the auto-activation
+    policy, arch. 06 §7); ``activated`` reports an automatic activation.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    plugin_id: str | None = None
+    state: str | None = None
+    activated: bool = False
+    message: str = ""
+
+
+class CapabilityMetadataModel(BaseModel):
+    """One declared capability of a plugin manifest (detail projection)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: str
+    name: str
+    description: str | None = None
+
+
+class ManifestMetadataModel(BaseModel):
+    """Manifest metadata projection of ``GET /api/core/plugins/{id}``
+    (prompt 04-06, CUI-507): the "À propos" side panel (author, licence,
+    homepage, mode, version constraints) and the expositions (declared
+    capabilities). ``None`` when the manifest cannot be read at all (e.g. a
+    syntax-level ``InstalledInvalid``).
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    description: str | None = None
+    author: str | None = None
+    license: str | None = None
+    homepage: str | None = None
+    execution_mode: str | None = None
+    orbit_min: str | None = None
+    orbit_max: str | None = None
+    sdk_min: str | None = None
+    capabilities: list[CapabilityMetadataModel] = Field(default_factory=list)
+    recommended_permissions: list[str] = Field(default_factory=list)
+    recommended_tools: list[str] = Field(default_factory=list)
+    config_schema_path: str | None = None
 
 
 class ActionAcceptedResponse(BaseModel):

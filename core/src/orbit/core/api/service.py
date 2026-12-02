@@ -52,6 +52,11 @@ from orbit.core.api.events_ws import (
 )
 from orbit.core.api.models import (
     ActionAcceptedResponse,
+    CapabilityMetadataModel,
+    InstallPackageModel,
+    InstallPreflightResponse,
+    InstallResponse,
+    ManifestMetadataModel,
     PluginDataSummary,
     PluginDetailResponse,
     PluginHealthResponse,
@@ -59,6 +64,7 @@ from orbit.core.api.models import (
     PluginListItem,
     PluginListResponse,
     PluginViewRegistration,
+    PurgeDataRequest,
     UninstallRequest,
 )
 from orbit.core.errors import ErrorCode, NotFoundError, OrbitError
@@ -284,6 +290,10 @@ class CoreAdminApi(Service):
             diagnostics = manager.diagnostics(plugin_id)
         except Exception as error:
             raise _not_found(plugin_id, error) from error
+        # Manifest metadata projection (prompt 04-06, CUI-507): read-only,
+        # ``None`` when the manifest cannot be read at all (never fatal for
+        # the detail of an ``InstalledInvalid`` plugin).
+        manifest = manager.manifest_metadata(plugin_id)
         summary = next(
             (item for item in manager.list_plugins() if item.plugin_id == plugin_id),
             None,
@@ -325,6 +335,31 @@ class CoreAdminApi(Service):
                 for view in self._registered_views(plugin_id)
             ],
             data=self._data_summary(plugin_id),
+            manifest=(
+                ManifestMetadataModel(
+                    description=manifest.description,
+                    author=manifest.author,
+                    license=manifest.license,
+                    homepage=manifest.homepage,
+                    execution_mode=manifest.execution_mode,
+                    orbit_min=manifest.orbit_min,
+                    orbit_max=manifest.orbit_max,
+                    sdk_min=manifest.sdk_min,
+                    capabilities=[
+                        CapabilityMetadataModel(
+                            kind=capability.kind,
+                            name=capability.name,
+                            description=capability.description,
+                        )
+                        for capability in manifest.capabilities
+                    ],
+                    recommended_permissions=list(manifest.recommended_permissions),
+                    recommended_tools=list(manifest.recommended_tools),
+                    config_schema_path=manifest.config_schema_path,
+                )
+                if manifest is not None
+                else None
+            ),
         )
 
     def plugin_health(self, plugin_id: str) -> PluginHealthResponse:
@@ -370,6 +405,93 @@ class CoreAdminApi(Service):
             history=history[-PLUGIN_HEALTH_HISTORY_LIMIT:],
         )
 
+    # ------------------------------------------------------------ install ---
+
+    def install_preflight(self, archive: bytes) -> InstallPreflightResponse:
+        """SEC-005 report of an archive installation, **before** acceptance
+        (prompt 04-06, UI 05 §2.3, CUI-505): pure inspection through the
+        facade — the plugins directory, the registry and the lifecycle are
+        never touched.
+
+        Raises:
+            ActionRefusedError: The archive cannot be inspected (readable
+                cause; HTTP 400, code ``VALIDATION_FAILED``).
+        """
+        manager = self._deps.plugin_manager
+        try:
+            report = manager.install_preflight(archive)
+        except Exception as error:
+            msg = f"The plugin archive cannot be inspected: {error}"
+            raise ActionRefusedError(
+                msg, code=ErrorCode.VALIDATION_FAILED, http_status=400
+            ) from error
+        return InstallPreflightResponse(
+            plugin_id=report.plugin_id,
+            name=report.name,
+            version=report.version,
+            description=report.description,
+            author=report.author,
+            license=report.license,
+            execution_mode=report.execution_mode,
+            sha256=report.sha256,
+            packages=[
+                InstallPackageModel(
+                    name=package.name, version=package.version, optional=package.optional
+                )
+                for package in report.packages
+            ],
+            recommended_permissions=list(report.recommended_permissions),
+            recommended_tools=list(report.recommended_tools),
+            tools=list(report.tools),
+            capabilities=list(report.capabilities),
+            manifest_valid=report.manifest_valid,
+            manifest_issues=list(report.manifest_issues),
+            dependencies_ok=report.dependencies_ok,
+            dependency_conflicts=list(report.dependency_conflicts),
+            packages_checked=list(report.packages_checked),
+            dependency_warning=report.dependency_warning,
+            blocking=report.blocking,
+            blocked_reason=report.blocked_reason,
+        )
+
+    async def install_archive(self, archive: bytes) -> InstallResponse:
+        """Install a plugin from an archive through the facade (prompt
+        04-06, DEC-V21): the same pipeline as a folder drop — same
+        validation, same RT-005 blocking report (never a partial
+        installation), same auto-activation policy.
+
+        Raises:
+            ActionRefusedError: The archive is unreadable (400) or the
+                installation was blocked (409, explicit report in
+                ``details``).
+        """
+        manager = self._deps.plugin_manager
+        try:
+            result = await manager.install_archive(archive)
+        except Exception as error:
+            msg = f"The plugin archive cannot be installed: {error}"
+            raise ActionRefusedError(
+                msg, code=ErrorCode.VALIDATION_FAILED, http_status=400
+            ) from error
+        if not result.ok:
+            raise ActionRefusedError(
+                result.message or "The archive installation was refused.",
+                code=(
+                    ErrorCode.VALIDATION_FAILED
+                    if result.code.value == "refused-dependency-conflict"
+                    else ErrorCode.PLUGIN_ERROR
+                ),
+                plugin_id=result.plugin_id or None,
+                details=result.details,
+                http_status=409,
+            )
+        return InstallResponse(
+            plugin_id=result.plugin_id or None,
+            state=result.state.value if result.state is not None else None,
+            activated=bool(result.details.get("activated", False)),
+            message=result.message,
+        )
+
     def plugins_by_state(self) -> dict[str, int]:
         """Census of the registered plugins by state (health report)."""
         census: dict[str, int] = {}
@@ -390,7 +512,7 @@ class CoreAdminApi(Service):
         operation: str,
         *,
         request_id: str,
-        body: UninstallRequest | None = None,
+        body: UninstallRequest | PurgeDataRequest | None = None,
     ) -> ActionAcceptedResponse:
         """Accept an asynchronous lifecycle action (arch. 06 §4).
 
@@ -448,7 +570,7 @@ class CoreAdminApi(Service):
         manager: PluginManager,
         plugin_id: str,
         operation: str,
-        body: UninstallRequest | None,
+        body: UninstallRequest | PurgeDataRequest | None,
     ) -> Callable[[], Awaitable[Result]]:
         """Resolve the facade call of ``operation`` — the API takes **no**
         transition decision itself (CORE-002): everything goes through the
@@ -459,9 +581,23 @@ class CoreAdminApi(Service):
             return functools.partial(manager.deactivate, plugin_id)
         if operation == "stop":
             return functools.partial(manager.stop_plugin, plugin_id)
-        if operation == "uninstall":
-            purge_data = bool(body.purge_data) if body is not None else False
+        if operation == "resume":
+            return functools.partial(manager.resume, plugin_id)
+        if operation == "purge-data":
+            # Both request models carry the same `confirmed` flag (the union
+            # coerces to the first member — the flag is what matters here).
             confirmed = bool(body.confirmed) if body is not None else False
+            if not confirmed:
+                msg = (
+                    f"Data purge of plugin {plugin_id!r} requires confirmed=true "
+                    "(irreversible, LC-008/DATA-001)."
+                )
+                raise ActionRefusedError(msg, code=ErrorCode.VALIDATION_FAILED, plugin_id=plugin_id)
+            return functools.partial(manager.purge_data, plugin_id, confirmed=True)
+        if operation == "uninstall":
+            uninstall_body = body if isinstance(body, UninstallRequest) else None
+            purge_data = bool(uninstall_body.purge_data) if uninstall_body is not None else False
+            confirmed = bool(uninstall_body.confirmed) if uninstall_body is not None else False
             if purge_data and not confirmed:
                 msg = (
                     f"Data purge of plugin {plugin_id!r} requires confirmed=true "
