@@ -6,7 +6,7 @@
 | **Phase** | 03 — Plugin SDK (conception de contrat, peu de code) |
 | **Ordre** | 19 / 53 — intercalé après 03-02, **avant la phase 04** |
 | **Prérequis** | 03-02 VALIDATED · décisions DEC-T10 (mécanisme de rendu) et DEC-J02 (isolation Shadow DOM) enregistrées dans `prompts/reports/decisions-journal.md` |
-| **Statut** | À faire |
+| **Statut** | VALIDATED |
 
 ## 1. Rappel du contexte projet
 

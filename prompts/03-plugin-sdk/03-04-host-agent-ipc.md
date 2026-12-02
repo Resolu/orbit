@@ -6,7 +6,7 @@
 | **Phase** | 03 — Plugin SDK |
 | **Ordre** | 19 / 51 |
 | **Prérequis** | 03-03 VALIDATED |
-| **Statut** | À faire |
+| **Statut** | VALIDATED |
 
 ## 1. Rappel du contexte projet
 

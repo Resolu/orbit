@@ -418,9 +418,9 @@ Règle : un prompt ne passe à VALIDATED qu'après revue humaine explicite. Le f
 | 02-04 | Plugin System | VALIDATED | 2026-11-29 (LifecycleManager, machine à états, 543 tests verts) |
 | 02-05 | Plugin System | VALIDATED | 2026-11-29 (watcher + pipeline installation, 626 tests verts) |
 | 02-06 | Plugin System | VALIDATED | 2026-11-29 (PluginManager facade + CLI plugins, 651 tests verts) |
-| 03-01 | Plugin SDK | À faire | Non validé |
-| 03-02 | Plugin SDK | À faire | Non validé |
-| 03-03 | Plugin SDK | À faire | Non validé |
+| 03-01 | Plugin SDK | VALIDATED | 2026-11-29 (socle SDK, PluginContext, commit 169100b..cf0ce32) |
+| 03-02 | Plugin SDK | VALIDATED | 2026-11-29 (UiBridge + ctx.ui, commit 169100b) |
+| 03-03 | Plugin SDK | VALIDATED | 2026-11-29 (plugin démo hello-world, commit cf0ce32) |
 | 03-04 | Plugin SDK | VALIDATED | 2026-11-30 (revue déléguée à l'orchestrateur ; tests make test verts) |
 | 03-05 | Plugin SDK | VALIDATED | 2026-11-30 (revue déléguée à l'orchestrateur ; tests make test verts) |
 | 03-06 | Plugin SDK | VALIDATED | 2026-11-30 (revue déléguée à l'orchestrateur ; spécification exploitable par 04-07) |
