@@ -23,6 +23,7 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any
 
+from orbit.core.api.service import CoreAdminApi
 from orbit.core.config.errors import ConfigurationError
 from orbit.core.config.manager import ConfigurationManager
 from orbit.core.defaults import (
@@ -125,6 +126,8 @@ class OrbitApp:
         self._state = ApplicationState()
         self._registry = ServiceRegistry()
         self._pipeline: InstallationPipeline | None = None
+        self._admin_api: CoreAdminApi | None = None
+        self._sdk_context_factory: SdkContextFactory | None = None
 
     @property
     def state(self) -> AppState:
@@ -176,6 +179,27 @@ class OrbitApp:
     def installation_watcher(self) -> InstallationWatcher:
         """The registered InstallationWatcher (prompt 02-05, arch. 08 §2)."""
         return self._registry.get(InstallationWatcher)
+
+    @property
+    def sdk_context_factory(self) -> SdkContextFactory | None:
+        """The SdkContextFactory wired by the bootstrap (prompt 03-01) —
+        exposes the UiBridge the admin API projects (prompt 04-04)."""
+        return self._sdk_context_factory
+
+    @property
+    def admin_api(self) -> CoreAdminApi | None:
+        """The registered CoreAdminApi (prompt 04-04), ``None`` before start."""
+        return self._admin_api
+
+    @property
+    def loopback_token(self) -> str:
+        """The loopback token of the admin API (prompt 04-04, DEC-V23).
+
+        Raises:
+            ServiceNotFoundError: Before the first successful start.
+        """
+        admin = self._registry.get(CoreAdminApi)
+        return admin.loopback_token
 
     @property
     def plugin_manager(self) -> PluginManager:
@@ -287,6 +311,7 @@ class OrbitApp:
                 storage=storage,
                 logging_system=logging_system,
             )
+            self._sdk_context_factory = sdk_context_factory
             # Prompt 03-05: the RuntimeManager owns the satellite Host Agent
             # processes; the LifecycleManager delegates the lifecycle dialogue
             # to it for manifests declaring runtime.mode: subprocess (RT-001).
@@ -330,6 +355,22 @@ class OrbitApp:
             #    uninstallation/purge sequences to the installation pipeline
             #    (arch. 08 §6), and reads the components of truth only.
             self._registry.register(PluginManager(plugin_registry, lifecycle, pipeline, event_bus))
+            # 7. core-admin-api — prompt 04-04 (CoreAdminApi, arch. 10
+            #    §4/§8/§9/§10bis): the /api/core/* administration surface of
+            #    the Core UI (loopback token, common error format, the
+            #    /api/core/events WebSocket). A pure projection: it reads
+            #    the components of truth (PluginManager facade, UiBridge,
+            #    EventBus) and never mirrors their state.
+            admin_api = CoreAdminApi(
+                home=self._paths.home,
+                plugin_manager=self._registry.get(PluginManager),
+                event_bus=event_bus,
+                ui_bridge=sdk_context_factory.ui_bridge,
+                plugins_data_dir=storage.paths.plugins_data_dir,
+            )
+            self._admin_api = admin_api
+            self._registry.register(admin_api)
+            server.app.state.core_admin_api = admin_api
             # None of them may delay the `running` transition (GLOB-004).
             failures = await self._registry.start_all()
         except ConfigurationError as error:

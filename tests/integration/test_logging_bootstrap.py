@@ -129,8 +129,9 @@ async def test_health_endpoint_lists_the_logging_component(
     await app.start()
     try:
         transport = httpx.ASGITransport(app=app.http_app)  # type: ignore[arg-type]
+        headers = {"Authorization": f"Bearer {app.loopback_token}"}
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-            response = await client.get("/api/core/health")
+            response = await client.get("/api/core/health", headers=headers)
         assert response.status_code == 200
         names = [component["name"] for component in response.json()["components"]]
         assert "logging" in names

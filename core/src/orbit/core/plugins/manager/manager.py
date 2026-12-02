@@ -101,6 +101,7 @@ _PARTIAL_UNLOAD_MARKER: Final[str] = "partially-unloaded"
 
 _OPERATION_ACTIVATE: Final[str] = "activate"
 _OPERATION_DEACTIVATE: Final[str] = "deactivate"
+_OPERATION_STOP: Final[str] = "stop"
 _OPERATION_UNINSTALL: Final[str] = "uninstall"
 
 
@@ -127,6 +128,19 @@ class IPluginManager(ABC):
     @abstractmethod
     async def deactivate(self, plugin_id: str) -> Result:
         """Deactivate a plugin (Stop + Unload + durable ``Disabled``)."""
+
+    @abstractmethod
+    async def stop_plugin(self, plugin_id: str) -> Result:
+        """Stop a plugin (Stop → ``Installed``, no durable decision).
+
+        Added by prompt 04-04: the Core admin API exposes
+        ``POST /api/core/plugins/{id}/stop`` and must delegate it to this
+        facade (never directly to the LifecycleManager, arch. 03 §1). Stop
+        is a lifecycle operation back to the chargeable ``Installed`` state
+        (arch. 06 §1.3) — unlike ``deactivate`` it is **not** a durable
+        administration decision. Named ``stop_plugin`` because
+        :meth:`orbit.core.services.Service.stop` is already taken by the
+        component lifecycle."""
 
     @abstractmethod
     async def uninstall(
@@ -258,6 +272,31 @@ class PluginManager(Service, IPluginManager):
                 ),
             )
         return await self._run_transition(plugin_id, _OPERATION_DEACTIVATE, PluginState.DISABLED)
+
+    async def stop_plugin(self, plugin_id: str) -> Result:
+        """Stop a plugin (Stop → ``Installed``, arch. 06 §1.3).
+
+        Added by prompt 04-04 for the Core admin API (``POST …/stop``):
+        pure delegation to the LifecycleManager with target ``Installed``
+        (the operation table maps it to ``_stop(deactivate=False)``), like
+        every other transition — the facade never mutates a state (LC-002).
+        Stop on an already-``Installed`` plugin is documented as idempotent
+        (the requested situation is already reached, no unload is run);
+        any other illegal source state is refused by the LifecycleManager.
+        """
+        record = self._registry.get(plugin_id)
+        if record is None:
+            return self._unknown(plugin_id, _OPERATION_STOP)
+        if record.state is PluginState.INSTALLED:
+            return Result(
+                ok=True,
+                code=ResultCode.NOOP,
+                plugin_id=plugin_id,
+                operation=_OPERATION_STOP,
+                state=PluginState.INSTALLED,
+                message=f"Plugin {plugin_id!r} is already stopped ('installed')",
+            )
+        return await self._run_transition(plugin_id, _OPERATION_STOP, PluginState.INSTALLED)
 
     async def uninstall(
         self, plugin_id: str, *, purge_data: bool = False, confirmed: bool = False

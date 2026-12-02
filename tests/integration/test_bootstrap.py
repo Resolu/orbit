@@ -92,8 +92,9 @@ async def test_nominal_start_running_and_health_endpoint(
     await app.start()
 
     assert app.state is AppState.RUNNING
+    headers = {"Authorization": f"Bearer {app.loopback_token}"}
     async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}") as client:
-        response = await client.get("/api/core/health")
+        response = await client.get("/api/core/health", headers=headers)
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "running"
@@ -112,8 +113,9 @@ async def test_health_reflects_component_states_after_degraded_component(
 
     await app.start()
 
+    headers = {"Authorization": f"Bearer {app.loopback_token}"}
     async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}") as client:
-        response = await client.get("/api/core/health")
+        response = await client.get("/api/core/health", headers=headers)
     assert response.status_code == 200
     body = response.json()
     components = {component["name"]: component["state"] for component in body["components"]}
@@ -131,8 +133,9 @@ async def test_health_after_stop_uses_common_error_format(
     await app.stop()
 
     transport = httpx.ASGITransport(app=app.http_app)
+    headers = {"Authorization": f"Bearer {app.loopback_token}"}
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-        response = await client.get("/api/core/health")
+        response = await client.get("/api/core/health", headers=headers)
 
     assert response.status_code == 503
     error = response.json()["error"]

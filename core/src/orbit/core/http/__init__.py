@@ -8,17 +8,12 @@ mounted in this phase.
 
 from __future__ import annotations
 
-from orbit.core.http.app import (
-    CoreSnapshotProvider,
-    HealthReport,
-    create_core_http_app,
-)
+from orbit.core.http.app import CoreSnapshotProvider, create_core_http_app
 from orbit.core.http.server import CoreHttpServer, OrbitHttpError
 
 __all__ = [
     "CoreHttpServer",
     "CoreSnapshotProvider",
-    "HealthReport",
     "OrbitHttpError",
     "create_core_http_app",
 ]

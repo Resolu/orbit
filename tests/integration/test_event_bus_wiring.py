@@ -157,7 +157,11 @@ async def test_bus_stops_before_the_http_server(make_app) -> None:
     # LifecycleManager (which delegates its subprocess satellites to it): it
     # therefore stops right after the lifecycle manager and before the
     # plugin loader (prompt 03-05 §5).
+    # Since 04-04 the CoreAdminApi is registered after the PluginManager
+    # (it consumes the facade and the event bus): it stops first, before
+    # any component it reads through (prompt 04-04 §5).
     assert stop_order == [
+        "core-admin-api",
         "plugin-manager",
         "installation-watcher",
         "lifecycle-manager",

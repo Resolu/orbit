@@ -68,8 +68,9 @@ async def test_bootstrap_consumes_config_file_for_server_port(
         manager = app.registry.get(ConfigurationManager)
         assert manager.get_global().server.port == port
         assert manager.state is ServiceState.RUNNING
+        headers = {"Authorization": f"Bearer {app.loopback_token}"}
         async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}") as client:
-            response = await client.get("/api/core/health")
+            response = await client.get("/api/core/health", headers=headers)
         assert response.status_code == 200
         components = {
             component["name"]: component["state"] for component in response.json()["components"]
