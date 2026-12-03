@@ -250,6 +250,42 @@ class PermissionManager(Service):
             consumer, capability, invocation_id=invocation_id, request_id=request_id
         )
 
+    def evaluate(
+        self,
+        consumer: str,
+        capability: str | CapabilityRef,
+    ) -> PermissionDecision:
+        """Evaluate one access **without auditing it** — the consultation
+        path of prompt 05-03 (discovery state, ``ctx.permissions.
+        is_authorized`` / ``ctx.capabilities.is_authorized``).
+
+        A consultation is not an access attempt (arch. 12 §7 audits the
+        *invocation* decisions): journalising every read-only state probe
+        would flood the append-only journal with non-decision entries. The
+        evaluation itself is **identical** to :meth:`check` — same policy,
+        same grant re-read on every call (PERM-003/CAP-005: no cache), and
+        it **creates and modifies nothing** (prompt 05-03 §8 test 6).
+
+        Raises:
+            Nothing: a malformed reference is an explicit ``denied``
+            decision, like :meth:`check`.
+        """
+        try:
+            ref = (
+                capability
+                if isinstance(capability, CapabilityRef)
+                else parse_capability_ref(capability)
+            )
+        except CapabilityRefError as error:
+            return PermissionDecision(
+                allowed=False,
+                cause=DecisionCause.INVALID_REFERENCE,
+                consumer=consumer,
+                capability=str(capability),
+                reason=str(error),
+            )
+        return self._evaluate(consumer, ref)
+
     def _check_now(
         self,
         consumer: str,

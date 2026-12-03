@@ -172,6 +172,9 @@ async def test_bus_stops_before_the_http_server(make_app) -> None:
     # Since 05-02 the PermissionManager (the authorization engine) is
     # registered right after the AuthorizationRegistry (it reads its grants
     # through): it stops just before it (prompt 05-02, arch. 12 §2).
+    # Since 05-03 the AccessRequestRegistry is registered right after the
+    # PermissionManager (it reads the authorization truth through): it
+    # stops just before it (prompt 05-03, arch. 11 §4).
     assert stop_order == [
         "view-descriptors",
         "core-admin-api",
@@ -182,6 +185,7 @@ async def test_bus_stops_before_the_http_server(make_app) -> None:
         "plugin-loader",
         "plugin-registry",
         "capability-availability",
+        "access-request-registry",
         "permission-manager",
         "authorization-registry",
         "capability-registry",

@@ -340,3 +340,44 @@ class PluginHealthResponse(BaseModel):
     state: PluginState
     timestamp: str
     history: list[PluginHealthSample] = Field(default_factory=list)
+
+
+class AccessRequestModel(BaseModel):
+    """One access request projected for the administration UI (prompt
+    05-03 task 3, arch. 11 §4; ui 08 §4 — the decision modale semantics:
+    CUI-803/CUI-804). Data only — the decision itself is taken through the
+    dedicated ``grant``/``reject`` endpoints."""
+
+    model_config = ConfigDict(frozen=True)
+
+    request_id: str
+    consumer: str
+    capability: str
+    reason: str
+    state: str
+    created_at: str
+    updated_at: str
+    decided_at: str | None = None
+    decided_by: str | None = None
+    grant_id: str | None = None
+
+
+class AccessRequestListResponse(BaseModel):
+    """``GET /api/core/permissions/requests`` — the access requests, with
+    the pending ones first in the UI (ui 08 §2 tab "Demandes en attente")."""
+
+    model_config = ConfigDict(frozen=True)
+
+    items: list[AccessRequestModel]
+    total: int
+
+
+class AccessRequestDecisionResponse(BaseModel):
+    """``POST /api/core/permissions/requests/{id}/grant|reject`` — the
+    updated request (CUI-804: both outcomes journalised and the consumer
+    notified; a granted request carries the created ``grant_id``)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    request: AccessRequestModel
+    grant_id: str | None = None

@@ -100,6 +100,15 @@ class AuditAction(StrEnum):
     GRANT_SUSPENDED = "grant.suspended"
     #: Suspended grants restored after explicit confirmation (PERM-006).
     GRANT_RESTORED = "grant.restored"
+    #: An access request was created by a consumer (prompt 05-03, arch. 11 §4,
+    #: CAP-003 — the request itself is a permission-layer fact, not a grant).
+    ACCESS_REQUEST_CREATED = "access_request.created"
+    #: An access request was granted by a human decision (prompt 05-03,
+    #: CUI-804: both outcomes of a request decision are audited).
+    ACCESS_REQUEST_GRANTED = "access_request.granted"
+    #: An access request was rejected by a human decision (prompt 05-03,
+    #: CUI-804); the request stays consultable in state ``rejected``.
+    ACCESS_REQUEST_REJECTED = "access_request.rejected"
     #: A plugin identity change (installation provenance, OQ-04/DEC-V22).
     PLUGIN_INSTALLED = "plugin.installed"
     #: An invocation of a sensitive tool (phase 06, arch. 12 §7).

@@ -330,9 +330,14 @@ async def test_no_sdk_surface_creates_modifies_or_revokes_a_grant(
                     f"{type(surface).__name__}.{name} looks like a permission mutation"
                 )
     # The whole context too: no attribute reachable from the SDK creates,
-    # modifies or revokes a grant (SDK-004).
+    # modifies or revokes a grant (SDK-004). Since 05-03 (prompt 05-03
+    # task 5) ``ctx.permissions`` is a legitimate surface of the context:
+    # it is a strictly read-side consultation (its own no-mutation sweep
+    # lives in test_access_requests_flow.py), so it is exempt here.
     for name in dir(consumer):
         if name.startswith("_"):
+            continue
+        if name == "permissions":
             continue
         assert not any(token in name.lower() for token in forbidden_names)
     # The grant itself is untouched by any SDK call made above.

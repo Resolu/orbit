@@ -51,6 +51,9 @@ from orbit.core.api.events_ws import (
     run_connection,
 )
 from orbit.core.api.models import (
+    AccessRequestDecisionResponse,
+    AccessRequestListResponse,
+    AccessRequestModel,
     ActionAcceptedResponse,
     CapabilityMetadataModel,
     InstallPackageModel,
@@ -70,6 +73,13 @@ from orbit.core.api.models import (
 )
 from orbit.core.errors import ErrorCode, NotFoundError, OrbitError
 from orbit.core.events.bus import EventBus
+from orbit.core.permissions.authorization import AuthorizationRegistry
+from orbit.core.permissions.errors import (
+    AccessRequestNotFoundError,
+    AccessRequestStateError,
+    DuplicateGrantError,
+)
+from orbit.core.permissions.requests import AccessRequestRegistry, AccessRequestState
 from orbit.core.plugins.manager.manager import PluginManager
 from orbit.core.plugins.manager.results import Result
 from orbit.core.plugins.registry.states import FAILURE_STATES, TRANSIENT_STATES, PluginState
@@ -132,6 +142,12 @@ class _Dependencies:
     event_bus: EventBus
     ui_bridge: UiBridge | None
     plugins_data_dir: Path
+    # Prompt 05-03: the authorization truth behind the access-request
+    # administration endpoints (arch. 12 §6 — the UI/CLI administration
+    # surface, never the SDK). ``None`` keeps the endpoints answering
+    # CAPABILITY_UNAVAILABLE instead of silently skipping the checks.
+    authorization_registry: AuthorizationRegistry | None = None
+    access_request_registry: AccessRequestRegistry | None = None
     heartbeat_seconds: float = DEFAULT_HEARTBEAT_SECONDS
 
 
@@ -162,6 +178,8 @@ class CoreAdminApi(Service):
         event_bus: EventBus,
         ui_bridge: UiBridge | None = None,
         plugins_data_dir: Path,
+        authorization_registry: AuthorizationRegistry | None = None,
+        access_request_registry: AccessRequestRegistry | None = None,
         started_at: datetime | None = None,
         heartbeat_seconds: float = DEFAULT_HEARTBEAT_SECONDS,
         state_coalesce_seconds: float = 0.1,
@@ -176,6 +194,8 @@ class CoreAdminApi(Service):
             event_bus=event_bus,
             ui_bridge=ui_bridge,
             plugins_data_dir=plugins_data_dir,
+            authorization_registry=authorization_registry,
+            access_request_registry=access_request_registry,
             heartbeat_seconds=heartbeat_seconds,
         )
         self._token_store = token_store if token_store is not None else LoopbackTokenStore(home)
@@ -434,6 +454,77 @@ class CoreAdminApi(Service):
             state=state,
             timestamp=datetime.now(UTC).isoformat(),
             history=history[-PLUGIN_HEALTH_HISTORY_LIMIT:],
+        )
+
+    # ------------------------------------------------- access requests (05-03) --
+
+    def list_access_requests(
+        self,
+        *,
+        state: str | None = None,
+        consumer: str | None = None,
+    ) -> AccessRequestListResponse:
+        """The access requests (prompt 05-03 task 3, arch. 11 §4): the
+        read side of the decision UI (ui 08 §2 tab "Demandes en attente",
+        ui 08 §4 — CUI-803/CUI-804 semantics). A read-only projection: no
+        decision is taken here.
+
+        Raises:
+            OrbitError: ``CAPABILITY_UNAVAILABLE`` when the permission
+                truth is not wired in this deployment.
+        """
+        registry = self._deps.access_request_registry
+        if registry is None:
+            raise OrbitError(
+                "The access-request administration is not wired in this deployment.",
+                code=ErrorCode.CAPABILITY_UNAVAILABLE,
+            )
+        requested_state = AccessRequestState(state) if state is not None else None
+        requests = registry.list(consumer=consumer, state=requested_state)
+        items = [AccessRequestModel(**_request_model(request)) for request in requests]
+        return AccessRequestListResponse(items=items, total=len(items))
+
+    def decide_access_request(
+        self, request_id: str, *, granted: bool
+    ) -> AccessRequestDecisionResponse:
+        """Apply the **human** decision on one access request (prompt
+        05-03 task 3, CAP-004/PERM-002, CUI-804): a grant creates an
+        ``active`` grant through ``IAuthorizationRegistry.grant`` (naming
+        ``granted_by`` and the request reason, arch. 12 §6); a rejection
+        leaves the request consultable in state ``rejected``. Both outcomes
+        are audited and published (``core.grant.changed`` /
+        ``core.access.request.decided``).
+
+        Raises:
+            NotFoundError: The request does not exist.
+            ActionRefusedError: The request was already decided (409 — the
+                decision is final, CUI-804) or a grant already covers the
+                pair (409 — revoke it first).
+            OrbitError: ``CAPABILITY_UNAVAILABLE`` when the permission
+                truth is not wired in this deployment.
+        """
+        registry = self._deps.access_request_registry
+        if registry is None:
+            raise OrbitError(
+                "The access-request administration is not wired in this deployment.",
+                code=ErrorCode.CAPABILITY_UNAVAILABLE,
+            )
+        try:
+            decided = registry.decide(request_id, granted=granted, decided_by=LOCAL_PRINCIPAL)
+        except AccessRequestNotFoundError as error:
+            raise NotFoundError(str(error)) from error
+        except (AccessRequestStateError, DuplicateGrantError) as error:
+            raise ActionRefusedError(
+                str(error), code=ErrorCode.VALIDATION_FAILED, details={"request_id": request_id}
+            ) from error
+        except Exception as error:  # pragma: no cover - defensive (GLOB-003)
+            raise OrbitError(
+                f"The access-request decision failed: {error}",
+                code=ErrorCode.INTERNAL,
+            ) from error
+        return AccessRequestDecisionResponse(
+            request=AccessRequestModel(**_request_model(decided)),
+            grant_id=decided.grant_id,
         )
 
     # ------------------------------------------------------------ install ---
@@ -783,3 +874,19 @@ def _decode_cursor(cursor: str | None) -> int:
         msg = f"Invalid pagination cursor {cursor!r}: must be >= 0."
         raise OrbitError(msg, code=ErrorCode.VALIDATION_FAILED)
     return offset
+
+
+def _request_model(request: Any) -> dict[str, Any]:
+    """JSON-ready projection of one access request for the API models."""
+    return {
+        "request_id": request.request_id,
+        "consumer": request.consumer,
+        "capability": request.capability,
+        "reason": request.reason,
+        "state": request.state.value,
+        "created_at": request.created_at,
+        "updated_at": request.updated_at,
+        "decided_at": request.decided_at,
+        "decided_by": request.decided_by,
+        "grant_id": request.grant_id,
+    }

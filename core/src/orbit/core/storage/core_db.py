@@ -285,12 +285,44 @@ _MIGRATION_4_PERMISSION_REGISTERS = Migration(
     ),
 )
 
+#: Access-request table (prompt 05-03, arch. 11 §4, CAP-003/004): the
+#: persisted access requests ("who asked for what, when, and what was
+#: decided?"). The request state lives **here** — never in the notification
+#: system (arch. 11 §4: the notification is only an information channel, so
+#: the request would disappear with the notification cleanup). States:
+#: ``pending`` | ``granted`` | ``rejected``; a decision is final (CUI-804:
+#: a decided request is consulted, never silently removed).
+_MIGRATION_5_ACCESS_REQUESTS = Migration(
+    version=5,
+    name="access-requests-table",
+    statements=(
+        """
+        CREATE TABLE access_requests (
+            request_id TEXT PRIMARY KEY,
+            consumer TEXT NOT NULL,
+            capability TEXT NOT NULL,
+            reason TEXT NOT NULL DEFAULT '',
+            state TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            decided_at TEXT,
+            decided_by TEXT,
+            grant_id TEXT
+        )
+        """,
+        "CREATE INDEX idx_access_requests_consumer ON access_requests (consumer)",
+        "CREATE INDEX idx_access_requests_capability ON access_requests (capability)",
+        "CREATE INDEX idx_access_requests_state ON access_requests (state)",
+    ),
+)
+
 #: Ordered list of all applied migrations (append-only, never rewritten).
 MIGRATIONS: tuple[Migration, ...] = (
     _MIGRATION_1_INITIAL_SCHEMA,
     _MIGRATION_2_KV_INDEXES,
     _MIGRATION_3_PLUGIN_REGISTRY,
     _MIGRATION_4_PERMISSION_REGISTERS,
+    _MIGRATION_5_ACCESS_REQUESTS,
 )
 
 #: Highest migration version known to this build.

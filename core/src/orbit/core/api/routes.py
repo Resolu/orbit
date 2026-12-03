@@ -17,6 +17,9 @@ the plugin ApiGateway arrives in phase 07):
 | ``POST /api/core/plugins/install/preflight`` | SEC-005 report before acceptance (CUI-505) |
 | ``POST /api/core/plugins/install`` | Archive installation (DEC-V21, folder-drop pipeline) |
 | ``GET /api/core/plugins/{id}/health`` | Plugin health + bounded history (16 §7) |
+| ``GET /api/core/permissions/requests`` | Access requests (05-03, ui 08 §2) |
+| ``POST /api/core/permissions/requests/{id}/grant`` | Grant a pending request (CUI-804) |
+| ``POST /api/core/permissions/requests/{id}/reject`` | Reject a pending request (CUI-804) |
 | ``WS /api/core/events`` | Single multiplexed event channel (DEC-T05) |
 
 Every route authenticates the loopback token first (API-AUTH-001) and every
@@ -32,6 +35,8 @@ from typing import Annotated, cast
 from fastapi import APIRouter, Depends, Query, Request, WebSocket
 
 from orbit.core.api.models import (
+    AccessRequestDecisionResponse,
+    AccessRequestListResponse,
     ActionAcceptedResponse,
     ComponentHealthModel,
     GlobalHealthResponse,
@@ -212,6 +217,49 @@ async def plugin_action(
 def _request_id(request: Request) -> str:
     """The correlation id stamped by the middleware (best-effort)."""
     return str(request.state.request_id) if hasattr(request.state, "request_id") else ""
+
+
+# ------------------------------------------------------ permissions (05-03) ---
+#
+# Administration surface of the access requests (prompt 05-03 task 3,
+# arch. 11 §4 / arch. 12 §6): list the requests, grant or reject — the
+# human decision points consumed by the UI of prompt 05-04 (ui 08 §2/§4,
+# CUI-803/CUI-804). Declared before nothing conflicts: the path namespace
+# ``/permissions`` is disjoint from ``/plugins``.
+
+
+@admin_router.get("/permissions/requests", dependencies=[Authorized])
+async def list_access_requests(
+    admin: AdminDep,
+    state: Annotated[
+        str | None,
+        Query(description="Filter by state: pending | granted | rejected"),
+    ] = None,
+    consumer: Annotated[
+        str | None,
+        Query(description="Filter by consumer principal (plugin:<id>)"),
+    ] = None,
+) -> AccessRequestListResponse:
+    """List the access requests (read-only projection; the pending ones
+    feed the "Demandes en attente" tab of the permissions page)."""
+    return admin.list_access_requests(state=state, consumer=consumer)
+
+
+@admin_router.post("/permissions/requests/{request_id}/grant", dependencies=[Authorized])
+async def grant_access_request(request_id: str, admin: AdminDep) -> AccessRequestDecisionResponse:
+    """Grant a pending access request (CUI-804): creates an ``active``
+    grant naming ``granted_by`` and the request reason; audited and
+    published (``core.grant.changed`` + ``core.access.request.decided``).
+    A double decision answers ``409`` (the decision is final)."""
+    return admin.decide_access_request(request_id, granted=True)
+
+
+@admin_router.post("/permissions/requests/{request_id}/reject", dependencies=[Authorized])
+async def reject_access_request(request_id: str, admin: AdminDep) -> AccessRequestDecisionResponse:
+    """Reject a pending access request (CUI-804): the request stays
+    consultable in state ``rejected`` (never removed); audited and
+    published. A double decision answers ``409``."""
+    return admin.decide_access_request(request_id, granted=False)
 
 
 # --------------------------------------------------------------- websocket ---

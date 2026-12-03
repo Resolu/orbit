@@ -3,6 +3,46 @@
 Format: [Keep a Changelog](https://keepachangelog.com/) — versioning:
 [SemVer 2.0.0](https://semver.org/) (DEC-P10, SDK-005, arch. 18 §2.1).
 
+## [1.2.0] — 2026-12-03 (prompt 05-03)
+
+Backward-compatible MINOR (DEC-P10, arch. 18 §2.1): the **consumption** side
+of arch. 07 §3.7 and arch. 12 §6 — discovery, access requests and
+consultation of one's own grants. Access requests are **non-blocking**
+(CAP-003) and persisted in the Core; only a human decision through the Core
+administration (API admin, prompt 05-03 task 4) turns a request into a grant
+(PERM-002, ARCH-004).
+
+### Added
+
+- `ctx.capabilities.discover()` — synchronous and `discover_async()`
+  variants: the active capabilities visible to the calling plugin, each as a
+  `CapabilityDescription` (reference, name, kind, description, versions) with
+  the **authorization state** of the plugin for it
+  (`AuthorizationState`: `authorized`, `pending_request`, `rejected`,
+  `not_authorized`). A pure consultation (ARCH-004): it creates and audits
+  nothing.
+- `ctx.capabilities.request_access(capability, reason)` (and
+  `request_access_async()`) — creates or refreshes a persisted access
+  request in the Core and returns the `AccessRequest` view
+  (`request_id`, `capability`, `state`, timestamps). Non-blocking: the call
+  never waits for a decision (CAP-003). A second request on the same
+  (capability, plugin) pair while one is pending refreshes the reason and
+  returns the existing request.
+- `ctx.capabilities.is_authorized(capability)` (and
+  `is_authorized_async()`) — point-in-time consultation (CAP-005, never a
+  token), creates and audits nothing.
+- `ctx.permissions` — new `PluginContext` surface (arch. 07 §3.9, arch. 12
+  §6): `my_grants()` (the grants of the calling plugin, as `GrantView`s —
+  the principal is the Core-verified identity, PERM-004: no identity
+  parameter is accepted), `is_authorized()` (same consultation as above)
+  and `request()` (alias of `ctx.capabilities.request_access`). Strictly
+  read-side (SDK-004, DEC-V11): no create, no revoke, no self-attribution.
+- Host-side protocol `PermissionsProvider` (private module `orbit.sdk._host`)
+  and the `permissions` field of `SdkProviders` (default `None`: the proxy
+  raises `CapabilityUnavailable` when not wired), plus the three new
+  abstract methods of `CapabilitiesProvider` (`discover_capabilities`,
+  `request_access`, `is_authorized`).
+
 ## [1.1.0] — 2026-11-30 (prompt 05-01)
 
 Backward-compatible MINOR (DEC-P10, arch. 18 §2.1): the capability
@@ -76,7 +116,7 @@ will be added in future MINOR versions (an addition is never breaking):
 | `ctx.tools` | phase 06 (tools, arch. 14) |
 | `ctx.mcp` | phase 08 (MCP gateway, arch. 13) |
 | `ctx.capabilities` | phase 05 (capability system, arch. 11; contract format per `prompts/reports/interface-contracts-design.md`) |
-| `ctx.permissions` | phase 05 (permission consultation, arch. 12 §6) |
+| `ctx.permissions` | **delivered in 1.2.0** (prompt 05-03 — permission consultation and access requests, arch. 07 §3.9, arch. 12 §6) |
 | `ctx.ui` | phase 03-02 (UI bridge, design-system component API) |
 | `ctx.secrets` | phase 11 (OQ-07/DEC-V25 — **absence is a decision**, not an omission) |
 

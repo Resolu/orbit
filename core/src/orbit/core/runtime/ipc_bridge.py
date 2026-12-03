@@ -323,6 +323,77 @@ class HostAgentBridge:
         )
         return {"result": _json_ready_result(result)}
 
+    def _capabilities_discover(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Proxy the capability discovery (prompt 05-03 task 2, CAP-001):
+        the authorization state is computed Core-side, per call, from the
+        verified identity of this plugin (PERM-004)."""
+        capabilities = self._providers.capabilities
+        if capabilities is None:
+            raise SdkError("The capabilities service is not wired in this deployment")
+        kind = params.get("kind")
+        rows = capabilities.discover_capabilities(
+            plugin_id=self._plugin_id, kind=str(kind) if kind is not None else None
+        )
+        return {"capabilities": rows}
+
+    def _capabilities_request_access(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Proxy the non-blocking access request (prompt 05-03 task 1,
+        CAP-003): the pending request is persisted Core-side."""
+        capabilities = self._providers.capabilities
+        if capabilities is None:
+            raise SdkError("The capabilities service is not wired in this deployment")
+        request = capabilities.request_access(
+            plugin_id=self._plugin_id,
+            capability=str(params["capability"]),
+            reason=str(params["reason"]),
+        )
+        return {"request": request}
+
+    def _capabilities_is_authorized(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Proxy the point-in-time consultation (prompt 05-03, CAP-005):
+        evaluated Core-side at every call, never cached."""
+        capabilities = self._providers.capabilities
+        if capabilities is None:
+            raise SdkError("The capabilities service is not wired in this deployment")
+        return {
+            "authorized": capabilities.is_authorized(
+                plugin_id=self._plugin_id, capability=str(params["capability"])
+            )
+        }
+
+    def _permissions_my_grants(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Proxy the grant consultation (prompt 05-03 task 5, arch. 07
+        §3.9): the verified caller's grants, read Core-side (SDK-004)."""
+        permissions = self._providers.permissions
+        if permissions is None:
+            raise SdkError("The permissions service is not wired in this deployment")
+        return {"grants": permissions.my_grants(plugin_id=self._plugin_id)}
+
+    def _permissions_is_authorized(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Proxy the point-in-time consultation through ``ctx.permissions``
+        (CAP-005)."""
+        permissions = self._providers.permissions
+        if permissions is None:
+            raise SdkError("The permissions service is not wired in this deployment")
+        return {
+            "authorized": permissions.is_authorized(
+                plugin_id=self._plugin_id, capability=str(params["capability"])
+            )
+        }
+
+    def _permissions_request(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Proxy the non-blocking access request through ``ctx.permissions``
+        (arch. 07 §3.9 alias of ``request_access``, CAP-003)."""
+        permissions = self._providers.permissions
+        if permissions is None:
+            raise SdkError("The permissions service is not wired in this deployment")
+        request = permissions.request_access(
+            plugin_id=self._plugin_id,
+            capability=str(params["capability"]),
+            reason=str(params["reason"]),
+        )
+        return {"request": request}
+
     def _resource_read_bytes(self, params: Mapping[str, Any]) -> dict[str, Any]:
         resources = self._require_resources()
         data = resources.read_bytes(self._plugin_id, str(params["relative"]))
@@ -388,6 +459,12 @@ class HostAgentBridge:
         "sdk/config.changed": _config_changed,
         "sdk/events.publish": _events_publish,
         "sdk/capabilities.invoke": _capabilities_invoke,
+        "sdk/capabilities.discover": _capabilities_discover,
+        "sdk/capabilities.requestAccess": _capabilities_request_access,
+        "sdk/capabilities.isAuthorized": _capabilities_is_authorized,
+        "sdk/permissions.myGrants": _permissions_my_grants,
+        "sdk/permissions.isAuthorized": _permissions_is_authorized,
+        "sdk/permissions.request": _permissions_request,
         "sdk/resource.read_bytes": _resource_read_bytes,
         "sdk/resource.read_text": _resource_read_text,
         "sdk/resource.exists": _resource_exists,

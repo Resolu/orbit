@@ -32,6 +32,8 @@ from orbit.core.events.patterns import (
 )
 
 __all__ = [
+    "AccessRequestCreatedData",
+    "AccessRequestDecidedData",
     "CapabilityRegisteredData",
     "CapabilityWithdrawnData",
     "ConfigChange",
@@ -302,6 +304,38 @@ class GrantChangedData(BaseModel):
     action: str
 
 
+class AccessRequestCreatedData(BaseModel):
+    """Payload of ``core.access.request.created`` (prompt 05-03 task 4,
+    arch. 11 §4, CAP-003): a consumer requested access to an active
+    capability. **Degraded notification variant**: the NotificationCenter of
+    phase 09 (UI-EVOL-01) is not delivered yet, so the user notification is
+    this Core event plus the persisted request in ``orbit.db`` (the request
+    state lives in the AccessRequestRegistry, never in the notification
+    system — prompt 09-02 will replace the provisional path)."""
+
+    request_id: str
+    consumer: str
+    capability: str
+    reason: str
+    created_at: str
+
+
+class AccessRequestDecidedData(BaseModel):
+    """Payload of ``core.access.request.decided`` (prompt 05-03 task 6,
+    CUI-804): a human decision was taken on an access request — granted
+    (an ``active`` grant was created, also published as
+    ``core.grant.changed``) or rejected (the request stays consultable in
+    state ``rejected``). The plugin consumer is notified of the decision in
+    both cases through this event (arch. 11 §4)."""
+
+    request_id: str
+    consumer: str
+    capability: str
+    decision: str
+    decided_by: str
+    grant_id: str | None = None
+
+
 class EventTypeCatalogue:
     """Typed catalogue mapping event types to their payload schema.
 
@@ -375,6 +409,8 @@ def build_core_catalogue() -> EventTypeCatalogue:
     catalogue.register("plugin.*.capability.registered", CapabilityRegisteredData)
     catalogue.register("plugin.*.capability.withdrawn", CapabilityWithdrawnData)
     catalogue.register("core.grant.changed", GrantChangedData)
+    catalogue.register("core.access.request.created", AccessRequestCreatedData)
+    catalogue.register("core.access.request.decided", AccessRequestDecidedData)
     catalogue.register("ui.navigation.changed", UiNavigationChangedData)
     catalogue.register("ui.view.changed", UiViewChangedData)
     # Plugin event namespace (prompt 03-01): one pattern per allowed depth

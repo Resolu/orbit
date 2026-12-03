@@ -19,7 +19,10 @@ Surfaces deliberately **NOT exposed** in SDK 1.0 (prompt 03-01 task 12):
 ``ctx.secrets`` (OQ-07: absence is a decision, not an omission) - they
 arrive in phases 05-08 as backward-compatible MINOR additions (DEC-P10,
 arch. 18 §2.1; see ``sdk/CHANGELOG.md``). ``ctx.capabilities`` (exposure
-side in SDK 1.1 by prompt 05-01; invocation side by prompt 05-02).
+side in SDK 1.1 by prompt 05-01; invocation side by prompt 05-02). Since
+prompt 05-03 (SDK 1.2) ``ctx.permissions`` is exposed as the
+**consultation-only** view of the caller's own authorization (arch. 07
+§3.9, SDK-004).
 """
 
 from __future__ import annotations
@@ -35,6 +38,7 @@ from orbit.sdk.config import PluginConfig
 from orbit.sdk.events import EventBusAccess
 from orbit.sdk.lifecycle import LifecycleAccess
 from orbit.sdk.logger import Logger
+from orbit.sdk.permissions import PermissionAccess
 from orbit.sdk.resources import ResourceReader
 from orbit.sdk.storage import PluginStorage
 from orbit.sdk.ui import UiAccess
@@ -59,6 +63,7 @@ class PluginContext:
         "_lifecycle",
         "_logger",
         "_operation_timeout",
+        "_permissions",
         "_providers",
         "_resources",
         "_state",
@@ -110,6 +115,7 @@ class PluginContext:
         self._lifecycle = LifecycleAccess(state, providers.lifecycle)
         self._ui = UiAccess(state, providers.ui, registration_recorder)
         self._capabilities = CapabilityAccess(state, providers.capabilities, registration_recorder)
+        self._permissions = PermissionAccess(state, providers.permissions)
 
     # ------------------------------------------------------- identity (SDK-001) ---
 
@@ -189,6 +195,18 @@ class PluginContext:
         re-evaluated at every call (no cache, CAP-005). The SDK exposes no
         grant mutation whatsoever (SDK-004)."""
         return self._capabilities
+
+    @property
+    def permissions(self) -> PermissionAccess:
+        """Consultation-only view of this plugin's own authorization
+        (prompt 05-03, arch. 07 §3.9, SDK-004/DEC-V11): ``my_grants`` (the
+        caller's grants), ``is_authorized`` (point-in-time consultation —
+        never a token, never a cache, CAP-005) and ``request`` (the alias
+        of ``ctx.capabilities.request_access``, the non-blocking access
+        request, CAP-003). **No mutation method exists** on this surface:
+        a plugin can never create, modify or revoke a permission
+        (PERM-002, ARCH-004)."""
+        return self._permissions
 
     # -------------------------------------------------- internals (Core-side) ---
 

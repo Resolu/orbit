@@ -231,19 +231,44 @@ class PermissionComponents(SimpleNamespace):
     """Started permission truth layer over a shared StorageManager."""
 
 
-async def build_permission_stack(storage: StorageManager) -> PermissionComponents:
+async def build_permission_stack(
+    storage: StorageManager, *, event_bus: EventBus | None = None
+) -> PermissionComponents:
     """Build and start the real permission components over ``storage``.
 
     Since 05-02 the SDK host refuses every capability invocation and event
     publish/subscription without an authorization engine (arch. 12 §2): the
     integration stacks that wire an ``SdkContextFactory`` therefore build this
     stack and pass ``permission_manager``/``audit_log`` to the factory.
+
+    With ``event_bus`` the grant changes are published on the bus
+    (``core.grant.changed``, prompt 05-01) through the injected callback —
+    the same wiring as the bootstrap (the registry never imports the
+    EventBus, CORE-003).
     """
     audit = AuditLog(storage)
     await audit.start()
     capabilities = CapabilityRegistry(storage)
     await capabilities.start()
-    authorization = AuthorizationRegistry(storage, audit)
+    grant_on_change = None
+    if event_bus is not None:
+        grant_producer = event_bus.create_producer("core.authorization")
+
+        def grant_on_change(grant: Any, action: str) -> None:
+            event_bus.publish_threadsafe(
+                "core.grant.changed",
+                {
+                    "grant_id": grant.grant_id,
+                    "consumer": grant.consumer,
+                    "provider": grant.provider,
+                    "capability": grant.capability,
+                    "state": grant.state.value,
+                    "action": action,
+                },
+                producer=grant_producer,
+            )
+
+    authorization = AuthorizationRegistry(storage, audit, on_change=grant_on_change)
     await authorization.start()
     manager = PermissionManager(
         capability_registry=capabilities,

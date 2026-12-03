@@ -23,7 +23,15 @@ DEC-V25: keyring + encrypted files, SDK frontier), not an omission. See
 
 from __future__ import annotations
 
-from orbit.sdk.capabilities import CAPABILITIES_VERSION, CapabilityAccess, CapabilityDefinition
+from orbit.sdk.capabilities import (
+    ACCESS_REQUESTS_VERSION,
+    CAPABILITIES_VERSION,
+    AccessRequest,
+    AuthorizationState,
+    CapabilityAccess,
+    CapabilityDefinition,
+    CapabilityDescription,
+)
 from orbit.sdk.config import PluginConfig
 from orbit.sdk.context import PluginContext
 from orbit.sdk.contracts import (
@@ -46,6 +54,7 @@ from orbit.sdk.errors import (
 from orbit.sdk.events import EventBusAccess
 from orbit.sdk.lifecycle import LifecycleAccess, TaskInventory, ThreadHandle
 from orbit.sdk.logger import Logger
+from orbit.sdk.permissions import PERMISSIONS_VERSION, GrantView, PermissionAccess
 from orbit.sdk.resources import I18n, ResourceReader
 from orbit.sdk.storage import BlobStore, Page, PluginStorage, TmpSpace
 from orbit.sdk.ui import UI_VERSION, NavigationView, UiAccess, UiRegistrationError
@@ -54,18 +63,24 @@ from orbit.sdk.version import SDK_VERSION
 __version__ = SDK_VERSION
 
 __all__ = [
+    "ACCESS_REQUESTS_VERSION",
     "CAPABILITIES_VERSION",
+    "PERMISSIONS_VERSION",
     "SDK_VERSION",
     "UI_VERSION",
+    "AccessRequest",
+    "AuthorizationState",
     "BlobStore",
     "CapabilityAccess",
     "CapabilityDefinition",
+    "CapabilityDescription",
     "CapabilityExposeError",
     "CapabilityNotFound",
     "CapabilityUnavailable",
     "ConfigChange",
     "Event",
     "EventBusAccess",
+    "GrantView",
     "HealthReport",
     "I18n",
     "LifecycleAccess",
@@ -74,6 +89,7 @@ __all__ = [
     "OperationTimeout",
     "OrbitPlugin",
     "Page",
+    "PermissionAccess",
     "PermissionDenied",
     "PluginConfig",
     "PluginContext",

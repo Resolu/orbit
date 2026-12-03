@@ -29,19 +29,33 @@ from typing import Any
 from orbit.core.events.bus import EventBus, EventBusNotRunningError, InvalidEventPayloadError
 from orbit.core.events.model import UnknownEventTypeError
 from orbit.core.permissions.audit import AuditLog
-from orbit.core.permissions.capabilities import CapabilityDefinition, CapabilityRegistry
+from orbit.core.permissions.authorization import AuthorizationRegistry
+from orbit.core.permissions.capabilities import (
+    CapabilityDefinition,
+    CapabilityRecord,
+    CapabilityRegistry,
+)
 from orbit.core.permissions.errors import (
+    CapabilityNotFoundError,
     CapabilityRefError,
     CapabilityRegistryError,
     DuplicateCapabilityError,
+    PermissionLayerError,
 )
 from orbit.core.permissions.manager import PermissionManager
 from orbit.core.permissions.quotas import QuotaEnforcer
-from orbit.core.permissions.refs import parse_capability_ref
+from orbit.core.permissions.refs import CapabilityRef, parse_capability_ref
+from orbit.core.permissions.requests import AccessRequestRegistry, AccessRequestState
 from orbit.core.sdkhost.invocation import CapabilityInvocationPipeline, InvocationOptions
 from orbit.sdk._host import CapabilitiesProvider
+from orbit.sdk.capabilities import AuthorizationState as SdkAuthorizationState
 from orbit.sdk.capabilities import CapabilityDefinition as SdkCapabilityDefinition
-from orbit.sdk.errors import CapabilityExposeError, CapabilityUnavailable
+from orbit.sdk.errors import (
+    CapabilityExposeError,
+    CapabilityNotFound,
+    CapabilityUnavailable,
+    SdkError,
+)
 
 __all__ = ["SdkCapabilitiesProvider"]
 
@@ -62,6 +76,8 @@ class SdkCapabilitiesProvider(CapabilitiesProvider):
         permission_manager: PermissionManager | None = None,
         audit_log: AuditLog | None = None,
         invocation_options: InvocationOptions | None = None,
+        authorization_registry: AuthorizationRegistry | None = None,
+        request_registry: AccessRequestRegistry | None = None,
     ) -> None:
         self._registry = registry
         self._event_bus = event_bus
@@ -71,6 +87,11 @@ class SdkCapabilitiesProvider(CapabilitiesProvider):
         self._permission_manager = permission_manager
         self._invocation_options = invocation_options
         self._audit_log = audit_log
+        # Prompt 05-03: the discovery/request/consultation surface is wired
+        # only when the authorization truth is provided — without it the
+        # read surface stays closed rather than answering without checks.
+        self._authorization_registry = authorization_registry
+        self._request_registry = request_registry
         self._pipeline: CapabilityInvocationPipeline | None = None
         self._host_loop: asyncio.AbstractEventLoop | None = None
 
@@ -249,6 +270,133 @@ class SdkCapabilitiesProvider(CapabilitiesProvider):
         except CapabilityRefError:  # pragma: no cover - defensive
             return ""
 
+    # ------------------------------------------------- discovery/requests ---
+
+    def _require_read_surface(
+        self,
+    ) -> tuple[PermissionManager, AuthorizationRegistry, AccessRequestRegistry]:
+        """Resolve the collaborators of the read surface (prompt 05-03).
+
+        Raises:
+            CapabilityUnavailable: The authorization truth is not wired in
+                this deployment — the read surface stays closed rather than
+                answering without the checks (ARCH-004).
+        """
+        if (
+            self._permission_manager is None
+            or self._authorization_registry is None
+            or self._request_registry is None
+        ):
+            msg = "The capability discovery/requests are not wired in this deployment"
+            raise CapabilityUnavailable(msg)
+        return self._permission_manager, self._authorization_registry, self._request_registry
+
+    def discover_capabilities(
+        self, *, plugin_id: str, kind: str | None = None
+    ) -> list[dict[str, Any]]:
+        """List the active capabilities with the caller's authorization
+        state (prompt 05-03 task 2, arch. 11 §3, CAP-001/002).
+
+        The wide read serves the access request: every active capability is
+        listed, including the ones this consumer may not invoke. Each row
+        carries the **declared** contract only (CAP-002) plus the fresh
+        authorization state — ``authorized`` (active grant or documented
+        policy exception), ``pending_request`` (CAP-003), ``rejected``
+        (consultable refusal, CUI-804) or ``not_authorized``. The state is
+        a **consultation**, evaluated on every call and never cached
+        (CAP-005); it is computed with the non-auditing consultation path
+        of the PermissionManager (:meth:`PermissionManager.evaluate`) — a
+        discovery is not an access attempt (arch. 12 §7).
+
+        Raises:
+            CapabilityUnavailable: The authorization truth is not wired.
+        """
+        manager, _authorization, requests = self._require_read_surface()
+        consumer = f"plugin:{plugin_id}"
+        rows: list[dict[str, Any]] = []
+        for record in self._registry.list(kind=kind):
+            rows.append(
+                {
+                    **_record_row(record),
+                    "authorization_state": self._authorization_state(
+                        manager, requests, consumer, record.ref
+                    ).value,
+                }
+            )
+        rows.sort(key=lambda row: row["ref"])
+        return rows
+
+    def request_access(self, *, plugin_id: str, capability: str, reason: str) -> dict[str, Any]:
+        """Persist one access request for the **verified** consumer
+        (prompt 05-03 task 1, arch. 11 §4, CAP-003): the pending request is
+        created (or its reason refreshed) and returned immediately — nobody
+        waits for the human decision (CAP-004/PERM-002).
+
+        The principal is derived from the Core-verified ``plugin_id``
+        (PERM-004); the request may target a capability the consumer never
+        declared (arch. 12 §5, DEC-V11) but must target an **active**
+        capability — an unknown or malformed reference is the canonical
+        ``CapabilityNotFound``, never a pending request.
+
+        Raises:
+            CapabilityNotFound: Unknown/malformed capability reference.
+            CapabilityUnavailable: The authorization truth is not wired.
+            SdkError: Any other Core-internal failure, converted (GLOB-003).
+        """
+        _manager, _authorization, requests = self._require_read_surface()
+        consumer = f"plugin:{plugin_id}"
+        try:
+            request = requests.create(consumer, capability, reason)
+        except CapabilityRefError as error:
+            raise CapabilityNotFound(f"Unknown capability reference {capability!r}") from error
+        except CapabilityNotFoundError as error:
+            # An inactive capability is a typed error, never a pending
+            # request (prompt 05-03 §8 test 4).
+            raise CapabilityNotFound(str(error)) from error
+        except PermissionLayerError as error:
+            raise SdkError(f"The access request of {consumer!r} failed: {error}") from error
+        return {
+            "request_id": request.request_id,
+            "capability": request.capability,
+            "reason": request.reason,
+            "state": request.state.value,
+            "created_at": request.created_at,
+        }
+
+    def is_authorized(self, *, plugin_id: str, capability: str) -> bool:
+        """Point-in-time consultation for the **verified** consumer
+        (prompt 05-03, CAP-005): a fresh evaluation on every call, creating
+        and modifying nothing — never a token, never a cache.
+
+        Raises:
+            CapabilityNotFound: The reference is malformed (an unknown but
+                well-formed capability simply answers ``False``).
+            CapabilityUnavailable: The authorization truth is not wired.
+        """
+        manager, _authorization, _requests = self._require_read_surface()
+        try:
+            ref = parse_capability_ref(capability)
+        except CapabilityRefError as error:
+            raise CapabilityNotFound(f"Unknown capability reference {capability!r}") from error
+        return manager.evaluate(f"plugin:{plugin_id}", ref).allowed
+
+    def _authorization_state(
+        self,
+        manager: PermissionManager,
+        requests: AccessRequestRegistry,
+        consumer: str,
+        ref: CapabilityRef,
+    ) -> SdkAuthorizationState:
+        """Compute the fresh authorization state of ``(consumer, ref)``
+        (prompt 05-03 task 2)."""
+        if manager.evaluate(consumer, ref).allowed:
+            return SdkAuthorizationState.AUTHORIZED
+        if requests.pending_request(consumer, str(ref)) is not None:
+            return SdkAuthorizationState.PENDING_REQUEST
+        if requests.latest_request(consumer, str(ref), AccessRequestState.REJECTED) is not None:
+            return SdkAuthorizationState.REJECTED
+        return SdkAuthorizationState.NOT_AUTHORIZED
+
     # ------------------------------------------------------------ publishing --
 
     def _publish(self, event_type: str, data: dict[str, Any]) -> None:
@@ -260,3 +408,21 @@ class SdkCapabilitiesProvider(CapabilitiesProvider):
             self._event_bus.publish_threadsafe(event_type, data, producer=self._producer)
         except (EventBusNotRunningError, InvalidEventPayloadError, UnknownEventTypeError) as error:
             logger.error("Cannot publish %s: %s", event_type, error)
+
+
+def _record_row(record: CapabilityRecord) -> dict[str, Any]:
+    """JSON-ready row of one capability record, without the authorization
+    state (CAP-002: only the declared contract leaves the Core)."""
+    return {
+        "ref": str(record.ref),
+        "kind": record.ref.kind,
+        "provider": record.ref.provider,
+        "name": record.ref.name,
+        "major": record.ref.major,
+        "version": record.version,
+        "description": record.description,
+        "input_schema": record.input_schema,
+        "output_schema": record.output_schema,
+        "idempotent": record.idempotent,
+        "status": record.status.value,
+    }

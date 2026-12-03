@@ -42,6 +42,7 @@ from orbit.core.permissions.authorization import AuthorizationRegistry
 from orbit.core.permissions.availability import CapabilityAvailabilityWatcher
 from orbit.core.permissions.capabilities import CapabilityRegistry
 from orbit.core.permissions.manager import PermissionManager
+from orbit.core.permissions.requests import AccessRequestRegistry
 from orbit.core.plugins.installation.pipeline import InstallationPipeline
 from orbit.core.plugins.installation.watcher import InstallationWatcher
 from orbit.core.plugins.lifecycle.manager import LifecycleManager
@@ -384,6 +385,56 @@ class OrbitApp:
                 audit_log=audit_log,
             )
             self._registry.register(permission_manager)
+            # Prompt 05-03 (phase 05): the AccessRequestRegistry — the
+            # persisted access requests (arch. 11 §4). The request state
+            # lives here (orbit.db), never in the notification system.
+            # **Degraded notification variant** (prompt 05-03 task 4): the
+            # NotificationCenter of phase 09 (UI-EVOL-01) is not delivered
+            # yet, so the user notification is the ``core.access.request.
+            # created`` EventBus publication below plus the persisted
+            # request; prompt 09-02 will replace this provisional path (the
+            # AuthorizationRegistry/AccessRequestRegistry stay the source of
+            # truth in any case). Like the grants, the publications go
+            # through injected callbacks: the registry never imports the
+            # EventBus (CORE-003).
+            access_producer = event_bus.create_producer("core.access")
+
+            def _publish_request_created(request: Any) -> None:
+                event_bus.publish_threadsafe(
+                    "core.access.request.created",
+                    {
+                        "request_id": request.request_id,
+                        "consumer": request.consumer,
+                        "capability": request.capability,
+                        "reason": request.reason,
+                        "created_at": request.created_at,
+                    },
+                    producer=access_producer,
+                )
+
+            def _publish_request_decided(request: Any) -> None:
+                event_bus.publish_threadsafe(
+                    "core.access.request.decided",
+                    {
+                        "request_id": request.request_id,
+                        "consumer": request.consumer,
+                        "capability": request.capability,
+                        "decision": request.state.value,
+                        "decided_by": request.decided_by or "",
+                        "grant_id": request.grant_id,
+                    },
+                    producer=access_producer,
+                )
+
+            access_request_registry = AccessRequestRegistry(
+                storage,
+                audit_log,
+                capability_registry,
+                authorization_registry,
+                on_created=_publish_request_created,
+                on_decided=_publish_request_decided,
+            )
+            self._registry.register(access_request_registry)
             # Arch. 11 §6: Pause → inventoried but not invokable; the
             # adapter drives the availability from the plugin state events.
             self._registry.register(CapabilityAvailabilityWatcher(event_bus, capability_registry))
@@ -402,6 +453,8 @@ class OrbitApp:
                 capability_registry=capability_registry,
                 permission_manager=permission_manager,
                 audit_log=audit_log,
+                authorization_registry=authorization_registry,
+                access_request_registry=access_request_registry,
             )
             self._sdk_context_factory = sdk_context_factory
             # Prompt 03-05: the RuntimeManager owns the satellite Host Agent
@@ -463,6 +516,8 @@ class OrbitApp:
                 event_bus=event_bus,
                 ui_bridge=sdk_context_factory.ui_bridge,
                 plugins_data_dir=storage.paths.plugins_data_dir,
+                authorization_registry=authorization_registry,
+                access_request_registry=access_request_registry,
             )
             self._admin_api = admin_api
             self._registry.register(admin_api)

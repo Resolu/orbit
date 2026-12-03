@@ -37,6 +37,7 @@ __all__ = [
     "EventProvider",
     "LifecycleProvider",
     "LoggerProvider",
+    "PermissionsProvider",
     "ResourceProvider",
     "SdkProviders",
     "StorageProvider",
@@ -268,6 +269,55 @@ class CapabilitiesProvider:
         ``CapabilityUnavailable``, ``QuotaExceeded``, ``OperationTimeout``)."""
         raise NotImplementedError
 
+    @abstractmethod
+    def discover_capabilities(
+        self, *, plugin_id: str, kind: str | None = None
+    ) -> list[dict[str, Any]]:
+        """List the active capabilities with the caller's authorization
+        state (prompt 05-03 task 2, arch. 11 §3, CAP-001/002): JSON-ready
+        rows consumed by ``ctx.capabilities.discover``."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def request_access(
+        self, *, plugin_id: str, capability: str, reason: str
+    ) -> dict[str, Any]:
+        """Persist one access request — **non-blocking** (prompt 05-03
+        task 1, CAP-003): returns the JSON-ready ``pending`` request row
+        immediately; the human decision comes later (CAP-004/PERM-002)."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def is_authorized(self, *, plugin_id: str, capability: str) -> bool:
+        """Point-in-time consultation (prompt 05-03, CAP-005: no cache, no
+        token; creates and modifies nothing)."""
+        raise NotImplementedError
+
+
+class PermissionsProvider:
+    """Host-side consultation view of the caller's own authorization
+    (prompt 05-03 task 5, arch. 07 §3.9, SDK-004: consultation, **never**
+    mutation — no method creates, modifies or revokes a grant)."""
+
+    @abstractmethod
+    def my_grants(self, *, plugin_id: str) -> list[dict[str, Any]]:
+        """The grants of the verified caller (JSON-ready rows for
+        ``ctx.permissions.my_grants``)."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def is_authorized(self, *, plugin_id: str, capability: str) -> bool:
+        """Point-in-time consultation (CAP-005: no cache, no token)."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def request_access(
+        self, *, plugin_id: str, capability: str, reason: str
+    ) -> dict[str, Any]:
+        """The non-blocking access request (CAP-003) — the alias target of
+        ``ctx.permissions.request`` (arch. 07 §3.9)."""
+        raise NotImplementedError
+
 
 @dataclass(frozen=True, slots=True)
 class SdkProviders:
@@ -285,3 +335,4 @@ class SdkProviders:
     lifecycle: LifecycleProvider | None = None
     ui: UiProvider | None = None
     capabilities: CapabilitiesProvider | None = None
+    permissions: PermissionsProvider | None = None

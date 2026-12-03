@@ -42,6 +42,14 @@ from orbit.core.events.bus import EventBusNotRunningError, InvalidEventPayloadEr
 from orbit.core.events.model import OrbitEvent, UnknownEventTypeError
 from orbit.core.events.patterns import parse_event_type, parse_pattern
 from orbit.core.logging.context import bind_context, plugin_logger
+from orbit.core.permissions.authorization import AuthorizationRegistry
+from orbit.core.permissions.errors import (
+    CapabilityRefError,
+    PermissionLayerError,
+)
+from orbit.core.permissions.manager import PermissionManager
+from orbit.core.permissions.refs import parse_capability_ref
+from orbit.core.permissions.requests import AccessRequestRegistry
 from orbit.core.storage.errors import StorageIsolationError
 from orbit.core.storage.kv import DocumentStore, KvPage
 from orbit.core.ui.bridge import IUiBridge, UiBridgeError
@@ -50,6 +58,7 @@ from orbit.sdk._host import (
     EventProvider,
     LifecycleProvider,
     LoggerProvider,
+    PermissionsProvider,
     ResourceProvider,
     StorageProvider,
     UiProvider,
@@ -78,6 +87,7 @@ __all__ = [
     "SdkEventProvider",
     "SdkLifecycleProvider",
     "SdkLoggerProvider",
+    "SdkPermissionsProvider",
     "SdkResourceProvider",
     "SdkStorageProvider",
     "SdkUiProvider",
@@ -762,3 +772,84 @@ class SdkUiProvider(UiProvider):
         # exception to plugin code.  The lifecycle compensation isolates any
         # unexpected failure through ActivationLedger.
         self._bridge.unregister_view(plugin_id, view_id)
+
+
+class SdkPermissionsProvider(PermissionsProvider):
+    """Core-side consultation view of the caller's own authorization
+    (prompt 05-03 task 5, arch. 07 §3.9, SDK-004).
+
+    Strictly **read-side**: ``my_grants`` projects the grants of the
+    verified ``plugin:<id>`` principal from the AuthorizationRegistry,
+    ``is_authorized`` is the point-in-time consultation (CAP-005: fresh
+    evaluation on every call, creates and modifies nothing) and
+    ``request_access`` delegates to the non-blocking access request
+    (CAP-003) — the same Core surface as ``ctx.capabilities.request_access``
+    (arch. 07 §3.9 alias). **No mutation method exists**: a grant is created
+    only by a human decision through the administration (PERM-002,
+    DEC-V11).
+
+    Core-internal failures are converted into canonical SDK errors
+    (GLOB-003).
+    """
+
+    def __init__(
+        self,
+        *,
+        authorization_registry: AuthorizationRegistry,
+        permission_manager: PermissionManager,
+        request_registry: AccessRequestRegistry,
+    ) -> None:
+        self._authorization = authorization_registry
+        self._manager = permission_manager
+        self._requests = request_registry
+
+    def my_grants(self, *, plugin_id: str) -> list[dict[str, Any]]:
+        """The grants of the verified caller (all states, CUI-801: nothing
+        disappears silently — the plugin reads the ``state`` field)."""
+        consumer = f"plugin:{plugin_id}"
+        try:
+            grants = self._authorization.list(consumer=consumer)
+        except PermissionLayerError as error:
+            raise SdkError(f"The grant consultation of {consumer!r} failed: {error}") from error
+        return [
+            {
+                "grant_id": grant.grant_id,
+                "capability": grant.capability,
+                "provider": grant.provider,
+                "state": grant.state.value,
+                "granted_by": grant.granted_by,
+                "granted_at": grant.granted_at,
+                "reason": grant.reason,
+                "scope": grant.scope,
+            }
+            for grant in grants
+        ]
+
+    def is_authorized(self, *, plugin_id: str, capability: str) -> bool:
+        """Point-in-time consultation (CAP-005). A malformed reference is
+        the canonical ``CapabilityNotFound`` (consistent with the
+        invocation pipeline); a well-formed unknown capability simply
+        answers ``False``."""
+        try:
+            ref = parse_capability_ref(capability)
+        except CapabilityRefError as error:
+            raise CapabilityNotFound(f"Unknown capability reference {capability!r}") from error
+        return self._manager.evaluate(f"plugin:{plugin_id}", ref).allowed
+
+    def request_access(self, *, plugin_id: str, capability: str, reason: str) -> dict[str, Any]:
+        """The non-blocking access request (CAP-003) — the alias target of
+        ``ctx.permissions.request`` (arch. 07 §3.9)."""
+        consumer = f"plugin:{plugin_id}"
+        try:
+            request = self._requests.create(consumer, capability, reason)
+        except CapabilityRefError as error:
+            raise CapabilityNotFound(f"Unknown capability reference {capability!r}") from error
+        except PermissionLayerError as error:
+            raise SdkError(f"The access request of {consumer!r} failed: {error}") from error
+        return {
+            "request_id": request.request_id,
+            "capability": request.capability,
+            "reason": request.reason,
+            "state": request.state.value,
+            "created_at": request.created_at,
+        }

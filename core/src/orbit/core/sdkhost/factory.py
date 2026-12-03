@@ -17,8 +17,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from orbit.core.permissions.audit import AuditLog
+from orbit.core.permissions.authorization import AuthorizationRegistry
 from orbit.core.permissions.manager import PermissionManager
 from orbit.core.permissions.quotas import QuotaEnforcer, QuotaOptions
+from orbit.core.permissions.requests import AccessRequestRegistry
 from orbit.core.sdkhost.capabilities import SdkCapabilitiesProvider
 from orbit.core.sdkhost.invocation import InvocationOptions
 from orbit.core.sdkhost.providers import (
@@ -26,6 +28,7 @@ from orbit.core.sdkhost.providers import (
     SdkEventProvider,
     SdkLifecycleProvider,
     SdkLoggerProvider,
+    SdkPermissionsProvider,
     SdkResourceProvider,
     SdkStorageProvider,
     SdkUiProvider,
@@ -59,6 +62,8 @@ class SdkContextFactory:
         capability_registry: CapabilityRegistry | None = None,
         permission_manager: PermissionManager | None = None,
         audit_log: AuditLog | None = None,
+        authorization_registry: AuthorizationRegistry | None = None,
+        access_request_registry: AccessRequestRegistry | None = None,
         quota_options: QuotaOptions | None = None,
         invocation_options: InvocationOptions | None = None,
     ) -> None:
@@ -76,6 +81,10 @@ class SdkContextFactory:
         # Prompt 05-02: the invocation side (CORE-006 pipeline) is wired
         # only when the PermissionManager is provided too — the invocation
         # surface stays closed rather than bypassing the authorization.
+        # Prompt 05-03: the discovery/request/consultation surface is wired
+        # only when the authorization truth (grants + requests) is provided
+        # as well — the read surface stays closed rather than answering
+        # without the checks (ARCH-004).
         self._capabilities_provider = (
             SdkCapabilitiesProvider(
                 capability_registry,
@@ -83,8 +92,25 @@ class SdkContextFactory:
                 permission_manager=permission_manager,
                 audit_log=audit_log,
                 invocation_options=invocation_options,
+                authorization_registry=authorization_registry,
+                request_registry=access_request_registry,
             )
             if capability_registry is not None
+            else None
+        )
+        # Prompt 05-03: the consultation-only ``ctx.permissions`` view
+        # (arch. 07 §3.9, SDK-004) is wired only with the full truth layer.
+        self._permissions_provider = (
+            SdkPermissionsProvider(
+                authorization_registry=authorization_registry,
+                permission_manager=permission_manager,
+                request_registry=access_request_registry,
+            )
+            if (
+                authorization_registry is not None
+                and permission_manager is not None
+                and access_request_registry is not None
+            )
             else None
         )
         self._permission_manager = permission_manager
@@ -107,6 +133,12 @@ class SdkContextFactory:
     def permission_manager(self) -> PermissionManager | None:
         """The PermissionManager wired into the providers (prompt 05-02)."""
         return self._permission_manager
+
+    @property
+    def permissions_provider(self) -> SdkPermissionsProvider | None:
+        """The Core-side consultation provider of ``ctx.permissions``
+        (prompt 05-03, arch. 07 §3.9)."""
+        return self._permissions_provider
 
     @property
     def quota_enforcer(self) -> QuotaEnforcer:
@@ -161,6 +193,7 @@ class SdkContextFactory:
             lifecycle=SdkLifecycleProvider(self._event_bus),
             ui=ui_provider,
             capabilities=self._capabilities_provider,
+            permissions=self._permissions_provider,
         )
 
     def reconcile_ui(self, plugin_id: str) -> None:

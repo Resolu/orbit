@@ -9,6 +9,8 @@ boundary.
 from __future__ import annotations
 
 __all__ = [
+    "AccessRequestNotFoundError",
+    "AccessRequestStateError",
     "AuditAccessError",
     "AuthorizationRegistryError",
     "CapabilityNotFoundError",
@@ -73,6 +75,17 @@ class GrantNotFoundError(AuthorizationRegistryError, LookupError):
 class GrantStateError(AuthorizationRegistryError):
     """The requested transition is illegal for the grant's current state
     (ex. restoring a grant that is not suspended, PERM-006)."""
+
+
+class AccessRequestNotFoundError(AuthorizationRegistryError, LookupError):
+    """The access-request identifier does not exist (prompt 05-03,
+    arch. 11 §4)."""
+
+
+class AccessRequestStateError(AuthorizationRegistryError):
+    """A decision was attempted on an access request that is not
+    ``pending`` anymore — an explicit rejection, never a silent no-op
+    (prompt 05-03 §8 test 4: CUI-804 idempotence of the human decision)."""
 
 
 class AuditAccessError(PermissionLayerError):

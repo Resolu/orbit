@@ -60,8 +60,8 @@ class TestIdentitySdk001:
         assert context.plugin_id == "fake-plugin"
         assert context.plugin_version == "1.2.3"
         assert context.instance_id == "instance-1"
-        # 1.1.0 adds the capability surface (prompt 05-01, SDK-1.1).
-        assert context.sdk_version == SDK_VERSION == "1.1.0"
+        # 1.2.0 adds the access-request surface (prompt 05-03, SDK-1.2).
+        assert context.sdk_version == SDK_VERSION == "1.2.0"
         with pytest.raises(AttributeError):
             context.plugin_id = "other-plugin"  # type: ignore[misc]
         with pytest.raises(AttributeError):
@@ -89,7 +89,7 @@ class TestIdentitySdk001:
 class TestSurfacesNotExposed:
     @pytest.mark.parametrize(
         "surface",
-        ["api", "tools", "mcp", "permissions", "secrets"],
+        ["api", "tools", "mcp", "secrets"],
     )
     def test_absent_surfaces_raise(self, surface: str) -> None:
         context = make_context()
@@ -108,6 +108,7 @@ class TestSurfacesNotExposed:
             "ui",
             "capabilities",  # SDK 1.1 (prompt 05-01): the surface exists; its
             # provider may be unwired — refusal then happens at use time.
+            "permissions",  # SDK 1.2 (prompt 05-03): same pattern.
         ):
             assert getattr(context, service) is not None
 

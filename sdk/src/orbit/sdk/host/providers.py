@@ -26,6 +26,7 @@ from orbit.sdk._host import (
     EventProvider,
     LifecycleProvider,
     LoggerProvider,
+    PermissionsProvider,
     ResourceProvider,
     SdkProviders,
     StorageProvider,
@@ -450,6 +451,57 @@ class IpcCapabilitiesProvider(_IpcProvider, CapabilitiesProvider):
         result = self._call("sdk/capabilities.invoke", ref=ref, payload=dict(payload))
         return result["result"]
 
+    def discover_capabilities(
+        self, *, plugin_id: str, kind: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Discovery proxied to the Core (prompt 05-03, CAP-001): the
+        authorization state is computed Core-side, per call, never cached."""
+        _ = plugin_id
+        result = self._call("sdk/capabilities.discover", kind=kind)
+        return list(result["capabilities"])
+
+    def request_access(self, *, plugin_id: str, capability: str, reason: str) -> dict[str, Any]:
+        """Non-blocking access request proxied to the Core (CAP-003): the
+        pending request is persisted Core-side and returned immediately."""
+        _ = plugin_id
+        return dict(
+            self._call("sdk/capabilities.requestAccess", capability=capability, reason=reason)[
+                "request"
+            ]
+        )
+
+    def is_authorized(self, *, plugin_id: str, capability: str) -> bool:
+        """Point-in-time consultation proxied to the Core (CAP-005: no
+        cache, evaluated at every call Core-side)."""
+        _ = plugin_id
+        return bool(
+            self._call("sdk/capabilities.isAuthorized", capability=capability)["authorized"]
+        )
+
+
+class IpcPermissionsProvider(_IpcProvider, PermissionsProvider):
+    """Consultation view of the caller's own authorization over
+    ``orbit.ipc/1`` (prompt 05-03 task 5, arch. 07 §3.9, SDK-004: strictly
+    read-side — the channel exposes no mutation of the grants)."""
+
+    def my_grants(self, *, plugin_id: str) -> list[dict[str, Any]]:
+        """The verified caller's grants, read Core-side."""
+        _ = plugin_id
+        return list(self._call("sdk/permissions.myGrants")["grants"])
+
+    def is_authorized(self, *, plugin_id: str, capability: str) -> bool:
+        """Point-in-time consultation proxied to the Core (CAP-005)."""
+        _ = plugin_id
+        return bool(self._call("sdk/permissions.isAuthorized", capability=capability)["authorized"])
+
+    def request_access(self, *, plugin_id: str, capability: str, reason: str) -> dict[str, Any]:
+        """The non-blocking access request (CAP-003) — same Core surface
+        as ``ctx.capabilities.request_access`` (arch. 07 §3.9 alias)."""
+        _ = plugin_id
+        return dict(
+            self._call("sdk/permissions.request", capability=capability, reason=reason)["request"]
+        )
+
 
 class IpcProviders:
     """Bundle of IPC-backed providers plus notification dispatch."""
@@ -477,6 +529,7 @@ class IpcProviders:
         self.lifecycle = IpcLifecycleProvider(connection, state, timeout_ms)
         self.ui = IpcUiProvider(connection, state, timeout_ms)
         self.capabilities = IpcCapabilitiesProvider(connection, state, timeout_ms)
+        self.permissions = IpcPermissionsProvider(connection, state, timeout_ms)
 
     def rebind_state(self, state: ContextState) -> None:
         """Point every provider at the context's single liveness guard.
@@ -494,6 +547,7 @@ class IpcProviders:
             self.lifecycle,
             self.ui,
             self.capabilities,
+            self.permissions,
         ):
             provider._state = state
 
@@ -508,6 +562,7 @@ class IpcProviders:
             lifecycle=self.lifecycle,
             ui=self.ui,
             capabilities=self.capabilities,
+            permissions=self.permissions,
         )
 
     def notification(self, method: str, params: Mapping[str, Any]) -> None:
