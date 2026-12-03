@@ -169,6 +169,9 @@ async def test_bus_stops_before_the_http_server(make_app) -> None:
     # after the StorageManager and before the PluginRegistry: these
     # components stop right after the plugin registry and before the
     # StorageManager closes the internal base (CORE-003).
+    # Since 05-02 the PermissionManager (the authorization engine) is
+    # registered right after the AuthorizationRegistry (it reads its grants
+    # through): it stops just before it (prompt 05-02, arch. 12 §2).
     assert stop_order == [
         "view-descriptors",
         "core-admin-api",
@@ -179,6 +182,7 @@ async def test_bus_stops_before_the_http_server(make_app) -> None:
         "plugin-loader",
         "plugin-registry",
         "capability-availability",
+        "permission-manager",
         "authorization-registry",
         "capability-registry",
         "audit-log",

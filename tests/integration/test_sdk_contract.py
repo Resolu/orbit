@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from conftest import LifecycleStack, register_lifecycle_plugin
+from conftest import LifecycleStack, build_permission_stack, register_lifecycle_plugin
 from orbit.core.plugins.registry.states import PluginState
 from orbit.core.sdkhost.factory import SdkContextFactory
 from orbit.sdk.errors import PluginUnloadedError
@@ -21,9 +21,15 @@ async def test_plugin_sdk_contract_cycle(
     make_lifecycle_plugin: Any,
 ) -> None:
     stack: LifecycleStack = await lifecycle_stack_factory()
+    # Since 05-02 the SDK host is wired with the real authorization stack:
+    # the plugin's own event space is the PERM-001 exception, everything
+    # else is denied by default (prompt 05-02, arch. 12 §3).
+    stack.permissions = await build_permission_stack(stack.storage)
     stack.manager._context_factory = SdkContextFactory(
         event_bus=stack.bus,
         storage=stack.storage,
+        permission_manager=stack.permissions.manager,
+        audit_log=stack.permissions.audit,
     )
     source = """\
 import asyncio

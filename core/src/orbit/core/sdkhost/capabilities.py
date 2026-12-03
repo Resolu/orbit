@@ -1,41 +1,47 @@
-"""SDK host provider of the capability exposure (prompt 05-01, arch. 03 §4,
-arch. 11 §2).
+"""SDK host provider of the capability surface (prompt 05-01 exposure,
+prompt 05-02 invocation; arch. 03 §4, arch. 11 §2/§5).
 
-The provider is the Core-side half of ``ctx.capabilities.expose``: it
-stamps the **verified** plugin identity onto the capability reference
-(PERM-004 — the plugin never transmits its identity), registers the
-capability in the CapabilityRegistry with its runtime handler, publishes
+The provider is the Core-side half of ``ctx.capabilities``: it stamps the
+**verified** plugin identity onto the capability reference (PERM-004 — the
+plugin never transmits its identity), registers the capability in the
+CapabilityRegistry with its runtime handler, publishes
 ``plugin.<id>.capability.registered`` / ``.withdrawn`` on the EventBus and
 performs the withdrawal (LC-006: before ``on_stop``, and on any activation
 compensation — the undo callbacks of the activation ledger).
 
 The handlers are kept in a **runtime** map only: the CapabilityRegistry
-stays the declarative truth (CORE-003); the invocation pipeline
-(identification → authorization → encadrement → audit, arch. 03 §4) is
-built by the PermissionManager (prompt 05-02) on top of
-:meth:`SdkCapabilitiesProvider.handler_for`.
+stays the declarative truth (CORE-003). The consumption side —
+:meth:`invoke_capability` — delegates to the
+:class:`~orbit.core.sdkhost.invocation.CapabilityInvocationPipeline`, which
+applies the full CORE-006 sequence (identification → authorization →
+encadrement → audit) at every invocation.
 
 Core-internal failures are converted into canonical SDK errors (GLOB-003).
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable, Mapping
 from typing import Any
 
 from orbit.core.events.bus import EventBus, EventBusNotRunningError, InvalidEventPayloadError
 from orbit.core.events.model import UnknownEventTypeError
+from orbit.core.permissions.audit import AuditLog
 from orbit.core.permissions.capabilities import CapabilityDefinition, CapabilityRegistry
 from orbit.core.permissions.errors import (
     CapabilityRefError,
     CapabilityRegistryError,
     DuplicateCapabilityError,
 )
+from orbit.core.permissions.manager import PermissionManager
+from orbit.core.permissions.quotas import QuotaEnforcer
 from orbit.core.permissions.refs import parse_capability_ref
+from orbit.core.sdkhost.invocation import CapabilityInvocationPipeline, InvocationOptions
 from orbit.sdk._host import CapabilitiesProvider
 from orbit.sdk.capabilities import CapabilityDefinition as SdkCapabilityDefinition
-from orbit.sdk.errors import CapabilityExposeError
+from orbit.sdk.errors import CapabilityExposeError, CapabilityUnavailable
 
 __all__ = ["SdkCapabilitiesProvider"]
 
@@ -46,14 +52,69 @@ CapabilityHandler = Callable[[Mapping[str, Any]], Any]
 
 
 class SdkCapabilitiesProvider(CapabilitiesProvider):
-    """Core-side registration of the plugin capabilities (PERM-004)."""
+    """Core-side capability surface: exposure (05-01) + invocation (05-02)."""
 
-    def __init__(self, registry: CapabilityRegistry, event_bus: EventBus | None) -> None:
+    def __init__(
+        self,
+        registry: CapabilityRegistry,
+        event_bus: EventBus | None,
+        *,
+        permission_manager: PermissionManager | None = None,
+        audit_log: AuditLog | None = None,
+        invocation_options: InvocationOptions | None = None,
+    ) -> None:
         self._registry = registry
         self._event_bus = event_bus
         self._producer = event_bus.create_producer("core.permissions") if event_bus else None
         # Runtime handlers: (plugin_id, ref) → handler. Cleared on withdrawal.
         self._handlers: dict[tuple[str, str], CapabilityHandler] = {}
+        self._permission_manager = permission_manager
+        self._invocation_options = invocation_options
+        self._audit_log = audit_log
+        self._pipeline: CapabilityInvocationPipeline | None = None
+        self._host_loop: asyncio.AbstractEventLoop | None = None
+
+    # ---------------------------------------------------------------- wiring --
+
+    def set_host_loop(self, host_loop: asyncio.AbstractEventLoop) -> None:
+        """Bind the Core asyncio loop (DEC-P02) used to run the handlers.
+
+        Called by the factory at each activation assembly (the loop is
+        running there); the handlers are marshalled onto it by the
+        invocation pipeline.
+        """
+        self._host_loop = host_loop
+        self._pipeline = None  # rebuilt lazily with the fresh loop
+
+    def _ensure_pipeline(self) -> CapabilityInvocationPipeline:
+        """Build (or rebuild) the invocation pipeline.
+
+        Raises:
+            CapabilityUnavailable: The permission layer is not wired in this
+                deployment — the invocation surface stays closed rather than
+                bypassing the authorization.
+        """
+        if self._permission_manager is None or self._audit_log is None:
+            msg = "The capability invocation is not wired in this deployment"
+            raise CapabilityUnavailable(msg)
+        if self._host_loop is None:
+            msg = "The capability invocation has no running Core loop"
+            raise CapabilityUnavailable(msg)
+        if self._pipeline is None:
+            self._pipeline = CapabilityInvocationPipeline(
+                capability_registry=self._registry,
+                permission_manager=self._permission_manager,
+                audit_log=self._audit_log,
+                quota_enforcer=QuotaEnforcer(
+                    self._invocation_options.quota_options
+                    if self._invocation_options is not None
+                    else None
+                ),
+                handler_for=self.handler_for_ref,
+                host_loop=self._host_loop,
+                options=self._invocation_options,
+            )
+        return self._pipeline
 
     # ------------------------------------------------------------- expose --
 
@@ -148,9 +209,38 @@ class SdkCapabilitiesProvider(CapabilitiesProvider):
     # ------------------------------------------------------------ handlers --
 
     def handler_for(self, ref: str) -> CapabilityHandler | None:
-        """Return the runtime handler of one exposed capability (consumed
-        by the invocation pipeline of prompt 05-02)."""
+        """Return the runtime handler of one exposed capability, addressed
+        by its canonical reference string."""
         return self._handlers.get((self._provider_id_of(ref), ref))
+
+    def handler_for_ref(self, ref: Any) -> CapabilityHandler | None:
+        """Return the runtime handler of one parsed capability reference
+        (consumed by the invocation pipeline of prompt 05-02)."""
+        return self._handlers.get((ref.provider, str(ref)))
+
+    # ----------------------------------------------------------- invocation --
+
+    def invoke_capability(self, *, plugin_id: str, ref: str, payload: Mapping[str, Any]) -> Any:
+        """Invoke one capability **for the verified consumer** (prompt 05-02).
+
+        The consumer principal is derived from the Core-verified
+        ``plugin_id`` (PERM-004: the plugin never transmits its identity);
+        the full CORE-006 sequence (identification → authorization →
+        encadrement → audit) runs in
+        :class:`~orbit.core.sdkhost.invocation.CapabilityInvocationPipeline`.
+
+        Raises:
+            PermissionDenied: No active grant and no policy exception.
+            CapabilityNotFound: The capability is absent from the registry.
+            CapabilityUnavailable: The provider is paused/stopping, or the
+                invocation surface is not wired in this deployment.
+            QuotaExceeded: Frequency or payload-size quota exceeded.
+            OperationTimeout: The handler exceeded the configured timeout.
+            SdkError: Any other Core-internal failure, converted.
+        """
+        pipeline = self._ensure_pipeline()
+        consumer = f"plugin:{plugin_id}"
+        return pipeline.invoke(consumer=consumer, ref=ref, payload=dict(payload))
 
     @staticmethod
     def _provider_id_of(ref: str) -> str:

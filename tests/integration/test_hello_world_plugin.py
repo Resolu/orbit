@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from conftest import build_permission_stack, stop_permission_stack
 from orbit.core.app import OrbitApp
 from orbit.core.config.manager import ConfigurationManager
 from orbit.core.logging.system import LoggingSystem
@@ -54,11 +55,17 @@ async def _build_wired_stack(
 
     stack = await installation_stack_factory(home=home, configuration=config_manager)
     config_manager.set_event_bus(stack.bus)
+    # Since 05-02 the SDK host is wired with the real authorization stack:
+    # every capability invocation and event publish/subscription is guarded
+    # by the PermissionManager (prompt 05-02, arch. 12 §2).
+    permissions = await build_permission_stack(stack.storage)
     factory = SdkContextFactory(
         event_bus=stack.bus,
         configuration=config_manager,
         storage=stack.storage,
         logging_system=logging_system,
+        permission_manager=permissions.manager,
+        audit_log=permissions.audit,
     )
     stack.manager._context_factory = factory
     facade = PluginManager(stack.registry, stack.manager, stack.pipeline, stack.bus)
@@ -68,11 +75,13 @@ async def _build_wired_stack(
     stack.sdk_factory = factory
     stack.config_manager = config_manager
     stack.logging_system = logging_system
+    stack.permissions = permissions
     return stack
 
 
 async def _teardown_wired_stack(stack: SimpleNamespace) -> None:
     await stack.facade.stop()
+    await stop_permission_stack(stack.permissions)
     await stack.logging_system.stop()
 
 

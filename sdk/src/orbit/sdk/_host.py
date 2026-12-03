@@ -228,11 +228,15 @@ class UiProvider:
 
 
 class CapabilitiesProvider:
-    """Host-side capability registration (prompt 05-01, arch. 11 §2).
+    """Host-side capability surface (prompt 05-01 exposure, prompt 05-02
+    invocation; arch. 11 §2/§5).
 
     The Core-side provider stamps the **verified** plugin identity onto the
     reference (PERM-004) — the plugin never transmits it — and registers
-    the capability in the CapabilityRegistry together with its handler.
+    the capability in the CapabilityRegistry together with its handler. The
+    invocations run the CORE-006 sequence (identification → authorization →
+    encadrement → audit) Core-side, identically for in-process and
+    subprocess activations (arch. 03 §4).
     """
 
     @abstractmethod
@@ -252,6 +256,16 @@ class CapabilitiesProvider:
     def withdraw_capability(self, plugin_id: str, ref: str) -> None:
         """Withdraw one capability (LC-006: before ``on_stop`` — and on any
         activation compensation, arch. 06 §6). Idempotent."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def invoke_capability(
+        self, *, plugin_id: str, ref: str, payload: Mapping[str, Any]
+    ) -> Any:
+        """Invoke one capability for the **verified** consumer (prompt
+        05-02): the full CORE-006 sequence runs Core-side and the canonical
+        SDK errors cross back (``PermissionDenied``, ``CapabilityNotFound``,
+        ``CapabilityUnavailable``, ``QuotaExceeded``, ``OperationTimeout``)."""
         raise NotImplementedError
 
 

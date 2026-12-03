@@ -46,9 +46,11 @@ from orbit.core.storage.manager import StorageManager
 
 __all__ = [
     "CapabilityDefinition",
+    "CapabilityNotFoundError",
     "CapabilityRecord",
     "CapabilityRegistry",
     "CapabilityStatus",
+    "CapabilityUnavailableError",
 ]
 
 logger = logging.getLogger("orbit.core.permissions.capabilities")

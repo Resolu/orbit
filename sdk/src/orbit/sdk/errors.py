@@ -41,9 +41,12 @@ class PermissionDenied(SdkError):
 
     Raised by the proxies when the Core-side check refuses the operation
     (arch. 03 §4, sequence *identification → authorization*). Treat this as
-    a normal state (arch. 07 §6): in v1 this covers the plugin event
-    namespace (``event.<id>.*``) and the sandboxed path spaces (STOR-001,
-    STRUCT-003); the full PermissionManager wiring arrives in phase 05.
+    a normal state (arch. 07 §6): since prompt 05-02 the full
+    PermissionManager policy applies (arch. 12 §3 — refus par défaut): a
+    capability of another plugin, a native tool, a foreign event type or a
+    subscription to the events of others is refused unless a human grant
+    covers the object. Every refusal is audited in the append-only
+    AuditLog (PERM-007).
     """
 
 
@@ -83,11 +86,13 @@ class PluginUnloadedError(SdkError):
 
 
 class QuotaExceeded(SdkError):
-    """The call-rate limit was exceeded (arch. 07 §7, arch. 12 §6).
+    """A quota limit was exceeded (arch. 07 §7, arch. 12 §8).
 
-    The quota mechanism itself is wired by the permission/tool phases
-    (05/06); the canonical error exists in SDK 1.0 so plugins can already
-    handle it.
+    Wired by prompt 05-02 for the capability invocations: the frequency
+    quota per (consumer, capability) and the payload-size quota per
+    capability kind. Quotas are a **stability** mechanism, not a security
+    one (arch. 12 §8): one saturated consumer never penalises the others,
+    and a quota refusal is journalised (audit + logs) but never cached.
     """
 
 

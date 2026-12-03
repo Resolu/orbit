@@ -425,9 +425,21 @@ class CoreDatabase:
 
     @staticmethod
     def _connect(path: Path) -> sqlite3.Connection:
-        """Open the SQLite connection in explicit-transaction mode with WAL."""
+        """Open the SQLite connection in explicit-transaction mode with WAL.
+
+        The connection is opened ``check_same_thread=False``: the internal
+        threads of the Core (DEC-V20 — a sync lifecycle hook via
+        ``asyncio.to_thread``, the IPC serve thread of a subprocess plugin,
+        the SDK guard executor) reach the Core-internal registers through
+        the same single connection (STOR-002 is untouched: one connection
+        per database file, one process). SQLite runs in serialized mode
+        (``sqlite3.threadsafety == 3``): sharing the connection across
+        threads is safe; every statement runs in autocommit
+        (``isolation_level=None``), so no cross-thread transaction
+        interleaving occurs.
+        """
         try:
-            connection = sqlite3.connect(path, isolation_level=None)
+            connection = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
             connection.execute("PRAGMA journal_mode=WAL")
             connection.execute("PRAGMA foreign_keys=ON")
             connection.execute("PRAGMA synchronous=FULL")

@@ -26,7 +26,7 @@ from typing import Any
 
 import pytest
 
-from conftest import LIFECYCLE_TEST_TIMEOUTS
+from conftest import LIFECYCLE_TEST_TIMEOUTS, build_permission_stack, stop_permission_stack
 from orbit.core.config.manager import ConfigurationManager
 from orbit.core.events.bus import EventBus
 from orbit.core.manifest.validation import validate_manifest
@@ -63,6 +63,9 @@ class _Stack(SimpleNamespace):
         await self.manager.stop()
         await self.runtime.stop()
         await self.config.stop()
+        # The permission components stop before the bus and the registries
+        # they read through (prompt 05-02, arch. 12 §2).
+        await stop_permission_stack(self.permissions)
         await self.bus.stop()
         await self.loader.stop()
         await self.registry.stop()
@@ -99,7 +102,18 @@ async def _make_stack(
     config = ConfigurationManager(resolve_orbit_paths())
     config.load()
     await config.start()
-    factory = SdkContextFactory(event_bus=bus, configuration=config, storage=storage)
+    # Since 05-02 the SDK host is wired with the real authorization stack:
+    # the subprocess satellites relay their SDK calls to this core, whose
+    # PermissionManager guards every invocation and event surface
+    # (prompt 05-02, arch. 12 §2).
+    permissions = await build_permission_stack(storage)
+    factory = SdkContextFactory(
+        event_bus=bus,
+        configuration=config,
+        storage=storage,
+        permission_manager=permissions.manager,
+        audit_log=permissions.audit,
+    )
     runtime = RuntimeManager(bus, configuration=config, context_factory=factory)
     await runtime.start()
     manager = LifecycleManager(
@@ -135,6 +149,7 @@ async def _make_stack(
         runtime=runtime,
         manager=manager,
         pipeline=pipeline,
+        permissions=permissions,
     )
 
 

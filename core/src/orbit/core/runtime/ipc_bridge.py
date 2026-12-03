@@ -39,6 +39,8 @@ def _error(error: Exception) -> RpcError:
         "PermissionDenied",
         "CapabilityNotFound",
         "CapabilityUnavailable",
+        "QuotaExceeded",
+        "SdkError",
         "PluginImportFailed",
         "PluginInitializationFailed",
         "IdentityMismatch",
@@ -55,6 +57,18 @@ def _event_mapping(event: Event) -> dict[str, Any]:
         "timestamp": event.timestamp,
         "producer": event.producer,
     }
+
+
+def _json_ready_result(result: Any) -> Any:
+    """Guard the IPC boundary: a capability result must be JSON-ready
+    (the invocation pipeline enforces it; this is defence in depth)."""
+    import json
+
+    try:
+        json.dumps(result, ensure_ascii=False)
+    except (TypeError, ValueError) as error:
+        raise SdkError(f"The capability result must be JSON-ready: {error}") from error
+    return result
 
 
 class HostAgentBridge:
@@ -293,6 +307,22 @@ class HostAgentBridge:
         event = events.publish(self._plugin_id, str(params["event_type"]), dict(params["payload"]))
         return {"event": _event_mapping(event)}
 
+    def _capabilities_invoke(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Proxy one capability invocation to the Core providers (prompt
+        05-02, arch. 03 §4): the CORE-006 sequence — identification (the
+        principal is this plugin's verified identity, never a message
+        field), authorization, encadrement, audit — runs **Core-side**, so
+        an IPC-proxied call can never short-circuit the check."""
+        capabilities = self._providers.capabilities
+        if capabilities is None:
+            raise SdkError("The capabilities service is not wired in this deployment")
+        result = capabilities.invoke_capability(
+            plugin_id=self._plugin_id,
+            ref=str(params["ref"]),
+            payload=dict(params["payload"]),
+        )
+        return {"result": _json_ready_result(result)}
+
     def _resource_read_bytes(self, params: Mapping[str, Any]) -> dict[str, Any]:
         resources = self._require_resources()
         data = resources.read_bytes(self._plugin_id, str(params["relative"]))
@@ -357,6 +387,7 @@ class HostAgentBridge:
         "sdk/config.get": _config_get,
         "sdk/config.changed": _config_changed,
         "sdk/events.publish": _events_publish,
+        "sdk/capabilities.invoke": _capabilities_invoke,
         "sdk/resource.read_bytes": _resource_read_bytes,
         "sdk/resource.read_text": _resource_read_text,
         "sdk/resource.exists": _resource_exists,

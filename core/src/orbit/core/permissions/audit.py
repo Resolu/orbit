@@ -89,6 +89,9 @@ class AuditAction(StrEnum):
     ACCESS_GRANTED = "access.granted"
     #: Access refused at invocation time (written by the 05-02 proxies).
     ACCESS_DENIED = "access.denied"
+    #: A quota (frequency or payload size) was exceeded (prompt 05-02,
+    #: arch. 12 §8 — stability mechanism, journalised in the audit journal).
+    QUOTA_EXCEEDED = "quota.exceeded"
     #: A grant was created by a human decision (PERM-002).
     GRANT_CREATED = "grant.created"
     #: A grant was revoked.

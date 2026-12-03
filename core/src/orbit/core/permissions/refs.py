@@ -34,6 +34,7 @@ __all__ = [
     "CAPABILITY_KINDS",
     "EVENT_ACTIONS",
     "CapabilityRef",
+    "CapabilityRefError",
     "parse_capability_ref",
 ]
 

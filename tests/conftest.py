@@ -14,6 +14,10 @@ from typing import Any, Final
 import pytest
 
 from orbit.core.events.bus import EventBus
+from orbit.core.permissions.audit import AuditLog
+from orbit.core.permissions.authorization import AuthorizationRegistry
+from orbit.core.permissions.capabilities import CapabilityRegistry
+from orbit.core.permissions.manager import PermissionManager
 from orbit.core.plugins.installation.pipeline import InstallationPipeline
 from orbit.core.plugins.installation.watcher import InstallationWatcher
 from orbit.core.plugins.lifecycle.manager import LifecycleManager
@@ -220,6 +224,46 @@ def _make_lifecycle_entry_source_fixture():
     return _make_lifecycle_entry_source
 
 
+# --- Permission stack helper (prompt 05-02 integration tests) -------------------
+
+
+class PermissionComponents(SimpleNamespace):
+    """Started permission truth layer over a shared StorageManager."""
+
+
+async def build_permission_stack(storage: StorageManager) -> PermissionComponents:
+    """Build and start the real permission components over ``storage``.
+
+    Since 05-02 the SDK host refuses every capability invocation and event
+    publish/subscription without an authorization engine (arch. 12 §2): the
+    integration stacks that wire an ``SdkContextFactory`` therefore build this
+    stack and pass ``permission_manager``/``audit_log`` to the factory.
+    """
+    audit = AuditLog(storage)
+    await audit.start()
+    capabilities = CapabilityRegistry(storage)
+    await capabilities.start()
+    authorization = AuthorizationRegistry(storage, audit)
+    await authorization.start()
+    manager = PermissionManager(
+        capability_registry=capabilities,
+        authorization_registry=authorization,
+        audit_log=audit,
+    )
+    await manager.start()
+    return PermissionComponents(
+        audit=audit, capabilities=capabilities, authorization=authorization, manager=manager
+    )
+
+
+async def stop_permission_stack(permissions: PermissionComponents) -> None:
+    """Stop the permission components in reverse start order."""
+    await permissions.manager.stop()
+    await permissions.authorization.stop()
+    await permissions.capabilities.stop()
+    await permissions.audit.stop()
+
+
 # --- Lifecycle stack factory (prompt 02-04 unit + integration tests) -----------
 
 #: Short timeouts so the timeout scenarios stay fast; the reference values of
@@ -233,6 +277,11 @@ class LifecycleStack(SimpleNamespace):
     """Wired lifecycle stack: storage → registry → loader → bus → manager."""
 
     async def aclose(self) -> None:
+        # Since 05-02 the SDK host may be wired with the real authorization
+        # stack (prompt 05-02): the permission components, when present, stop
+        # before the bus and the registries they read through.
+        if getattr(self, "permissions", None) is not None:
+            await stop_permission_stack(self.permissions)
         await self.manager.stop()
         await self.bus.stop()
         await self.loader.stop()

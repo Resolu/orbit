@@ -16,7 +16,11 @@ import asyncio
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from orbit.core.permissions.audit import AuditLog
+from orbit.core.permissions.manager import PermissionManager
+from orbit.core.permissions.quotas import QuotaEnforcer, QuotaOptions
 from orbit.core.sdkhost.capabilities import SdkCapabilitiesProvider
+from orbit.core.sdkhost.invocation import InvocationOptions
 from orbit.core.sdkhost.providers import (
     SdkConfigProvider,
     SdkEventProvider,
@@ -53,6 +57,10 @@ class SdkContextFactory:
         logging_system: LoggingSystem | None = None,
         ui_bridge: UiBridge | None = None,
         capability_registry: CapabilityRegistry | None = None,
+        permission_manager: PermissionManager | None = None,
+        audit_log: AuditLog | None = None,
+        quota_options: QuotaOptions | None = None,
+        invocation_options: InvocationOptions | None = None,
     ) -> None:
         self._event_bus = event_bus
         self._configuration = configuration
@@ -65,10 +73,23 @@ class SdkContextFactory:
         # Prompt 05-01: the Core-side capability exposure (PERM-004) is
         # wired when the CapabilityRegistry is provided; without it the
         # SDK proxy raises CapabilityUnavailable (not wired deployment).
+        # Prompt 05-02: the invocation side (CORE-006 pipeline) is wired
+        # only when the PermissionManager is provided too — the invocation
+        # surface stays closed rather than bypassing the authorization.
         self._capabilities_provider = (
-            SdkCapabilitiesProvider(capability_registry, event_bus)
+            SdkCapabilitiesProvider(
+                capability_registry,
+                event_bus,
+                permission_manager=permission_manager,
+                audit_log=audit_log,
+                invocation_options=invocation_options,
+            )
             if capability_registry is not None
             else None
+        )
+        self._permission_manager = permission_manager
+        self._quota_enforcer = (
+            QuotaEnforcer(quota_options) if quota_options is not None else QuotaEnforcer()
         )
 
     @property
@@ -79,9 +100,18 @@ class SdkContextFactory:
     @property
     def capabilities_provider(self) -> SdkCapabilitiesProvider | None:
         """The Core-side capability provider (runtime handlers of the
-        exposed capabilities; consumed by the invocation pipeline of
-        prompt 05-02)."""
+        exposed capabilities; invocation pipeline of prompt 05-02)."""
         return self._capabilities_provider
+
+    @property
+    def permission_manager(self) -> PermissionManager | None:
+        """The PermissionManager wired into the providers (prompt 05-02)."""
+        return self._permission_manager
+
+    @property
+    def quota_enforcer(self) -> QuotaEnforcer:
+        """The quota enforcer used by the event publication encadrement."""
+        return self._quota_enforcer
 
     def create_providers(
         self, *, plugin_id: str, manifest: PluginManifest, folder: Path
@@ -103,6 +133,19 @@ class SdkContextFactory:
         if self._ui_bridge is not None:
             self._ui_bridge.prepare_plugin(plugin_id, manifest)
             ui_provider = SdkUiProvider(self._ui_bridge)
+        # Prompt 05-02: the handlers of the capability invocations run on the
+        # Core loop (DEC-P02); the loop is running here (activation assembly).
+        if self._capabilities_provider is not None:
+            self._capabilities_provider.set_host_loop(asyncio.get_running_loop())
+        # Authorization of the event surfaces: the PermissionManager wired by
+        # the bootstrap (prompt 05-02). Without it the events provider is not
+        # handed to the context at all: no event surface may exist without
+        # its authorization check (ARCH-004).
+        events_provider = (
+            SdkEventProvider(self._event_bus, self._permission_manager)
+            if self._permission_manager is not None
+            else None
+        )
         return SdkProviders(
             logger=SdkLoggerProvider(self._logging_system),
             config=SdkConfigProvider(
@@ -113,7 +156,7 @@ class SdkContextFactory:
                 host_loop=asyncio.get_running_loop(),
             ),
             storage=self._storage_provider,
-            events=SdkEventProvider(self._event_bus),
+            events=events_provider,
             resources=SdkResourceProvider(folder),
             lifecycle=SdkLifecycleProvider(self._event_bus),
             ui=ui_provider,

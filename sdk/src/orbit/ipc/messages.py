@@ -18,6 +18,7 @@ from orbit.sdk.errors import (
     OperationTimeout,
     PermissionDenied,
     PluginUnloadedError,
+    QuotaExceeded,
     SdkError,
 )
 
@@ -53,6 +54,10 @@ ERROR_CODES: dict[str, int] = {
     "PluginImportFailed": -32106,
     "PluginInitializationFailed": -32107,
     "IdentityMismatch": -32108,
+    # Prompt 05-02 (protocol MINOR, DEC-P10): the canonical quota error of
+    # the capability invocations crosses the channel (arch. 07 §7).
+    "QuotaExceeded": -32109,
+    "SdkError": -32110,
 }
 
 
@@ -111,6 +116,7 @@ def canonical_to_sdk_error(error: RpcError) -> SdkError:
         "PermissionDenied": PermissionDenied,
         "CapabilityNotFound": CapabilityNotFound,
         "CapabilityUnavailable": CapabilityUnavailable,
+        "QuotaExceeded": QuotaExceeded,
     }
     kind = kinds.get(error.canonical, SdkError)
     return kind(error.message)

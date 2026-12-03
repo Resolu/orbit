@@ -1,15 +1,16 @@
 """``ctx.events`` — publication/subscription through the Core bus
 (arch. 07 §3.6, CORE-005, ARCH-004).
 
-**Authorization perimeter — TEMPORARY (prompt 03-01 task 10).** Until the
-PermissionManager exists (phase 05, arch. 12 §5, ARCH-004), the check is
-limited to the plugin's own event namespace: publication is allowed for
-``event.<plugin_id>.*`` types only, and subscription patterns must lie
-inside the same space. Anything else is refused with
-:class:`~orbit.sdk.errors.PermissionDenied` and journalised Core-side.
-**This is a provisional scope, not a final authorization decision**: the
-full per-event-type permission model will replace it in phase 05 (and will
-be a behavior change for plugins relying on it).
+**Authorization (prompt 05-02, arch. 12 §3/§5).** Every publication and
+every subscription is checked Core-side by the PermissionManager, at every
+call and without cache (PERM-003, CAP-005). The default policy (refus par
+défaut) allows — without a grant — only the plugin's **own event space**
+(``event.<plugin_id>.*`` types, the PERM-001 documented exception);
+publishing into the space of another plugin or subscribing to the events of
+others is refused by default (:class:`~orbit.sdk.errors.PermissionDenied`)
+unless a human grant covers the event object. Every decision is audited in
+the append-only AuditLog (PERM-007). This replaces the TEMPORARY
+namespace-only perimeter delivered by prompt 03-01.
 
 Delivery (CORE-005): a subscriber never blocks a producer — the Core bus
 buffers per subscriber (drop-oldest on saturation) and isolates handler
@@ -60,17 +61,19 @@ class EventBusAccess:
     def publish(self, event_type: str, data: dict[str, Any] | None = None) -> Event:
         """Publish one event (payload must be JSON-ready).
 
-        The event type must lie in the plugin's own namespace
-        (``event.<plugin_id>.*`` — temporary perimeter, see module docstring);
-        the Core stamps producer identity and timestamp, never the caller.
+        The event type must be authorized by the Core PermissionManager:
+        by default only the plugin's own space (``event.<plugin_id>.*``,
+        the PERM-001 exception); a foreign type requires a human grant
+        (arch. 12 §3). The Core stamps producer identity and timestamp,
+        never the caller.
 
         Returns:
             The Core-stamped event (its ``event_id``/``timestamp``/``producer``
             are authoritative).
 
         Raises:
-            PermissionDenied: Type outside the plugin namespace (refused and
-                journalised Core-side).
+            PermissionDenied: Type refused by the default policy and not
+                covered by a grant (audited Core-side, PERM-007).
             PluginUnloadedError: Context invalidated (SDK-002).
             ValueError: Malformed type or non-JSON-ready payload.
         """
@@ -83,14 +86,17 @@ class EventBusAccess:
     ) -> Unsubscribe:
         """Subscribe ``handler`` to ``pattern`` inside the plugin namespace.
 
-        The pattern must lie in the plugin's own space (``event.<id>.*`` —
-        temporary perimeter). Sync and async handlers are accepted; a
-        failing handler affects neither the producer nor the other
-        subscribers (CORE-005, isolated Core-side). Returns an idempotent
-        unsubscription callable.
+        The pattern must be authorized by the Core PermissionManager: by
+        default only inside the plugin's own space (``event.<id>.*``) —
+        subscribing to the events of others is refused by default
+        (arch. 12 §3) unless a grant covers the object. Sync and async
+        handlers are accepted; a failing handler affects neither the
+        producer nor the other subscribers (CORE-005, isolated Core-side).
+        Returns an idempotent unsubscription callable.
 
         Raises:
-            PermissionDenied: Pattern outside the plugin namespace.
+            PermissionDenied: Pattern refused by the default policy and not
+                covered by a grant (audited Core-side, PERM-007).
             PluginUnloadedError: Context invalidated (SDK-002).
             ValueError: Malformed pattern.
         """

@@ -11,6 +11,11 @@ journal.
   what?");
 - :mod:`orbit.core.permissions.audit` — :class:`AuditLog`, the append-only
   journal (PERM-007);
+- :mod:`orbit.core.permissions.manager` — :class:`PermissionManager`, the
+  authorization evaluation engine (prompt 05-02, arch. 03 §3/§4: refus par
+  défaut, re-evaluated at every invocation, no cache);
+- :mod:`orbit.core.permissions.quota`-related symbols — the encadrement
+  quotas of the invocation pipeline (prompt 05-02, arch. 12 §8);
 - :mod:`orbit.core.permissions.availability` — the wiring adapter driving
   the capability availability from the plugin state events (Pause/Resume,
   arch. 11 §6); the adapter is not one of the registries.
@@ -41,6 +46,16 @@ from orbit.core.permissions.capabilities import (
     CapabilityRegistry,
     CapabilityStatus,
 )
+from orbit.core.permissions.manager import (
+    DecisionCause,
+    PermissionDecision,
+    PermissionManager,
+    PermissionOptions,
+)
+from orbit.core.permissions.quotas import (
+    QuotaEnforcer,
+    QuotaOptions,
+)
 from orbit.core.permissions.refs import CAPABILITY_KINDS, CapabilityRef, parse_capability_ref
 
 __all__ = [
@@ -56,8 +71,14 @@ __all__ = [
     "CapabilityRef",
     "CapabilityRegistry",
     "CapabilityStatus",
+    "DecisionCause",
     "Grant",
     "GrantRequest",
     "GrantState",
+    "PermissionDecision",
+    "PermissionManager",
+    "PermissionOptions",
+    "QuotaEnforcer",
+    "QuotaOptions",
     "parse_capability_ref",
 ]

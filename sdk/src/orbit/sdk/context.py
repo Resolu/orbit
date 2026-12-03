@@ -19,7 +19,7 @@ Surfaces deliberately **NOT exposed** in SDK 1.0 (prompt 03-01 task 12):
 ``ctx.secrets`` (OQ-07: absence is a decision, not an omission) - they
 arrive in phases 05-08 as backward-compatible MINOR additions (DEC-P10,
 arch. 18 §2.1; see ``sdk/CHANGELOG.md``). ``ctx.capabilities`` (exposure
-side only) is added in SDK 1.1 by prompt 05-01.
+side in SDK 1.1 by prompt 05-01; invocation side by prompt 05-02).
 """
 
 from __future__ import annotations
@@ -160,8 +160,10 @@ class PluginContext:
     @property
     def events(self) -> EventBusAccess:
         """Publication/subscription through the Core bus (arch. 07 §3.6,
-        CORE-005). Authorization perimeter: **temporary** — the plugin
-        namespace ``event.<id>.*`` only, until the phase 05 PermissionManager."""
+        CORE-005). Authorization (prompt 05-02): the PermissionManager
+        checks every call — the plugin's own space ``event.<id>.*`` is the
+        PERM-001 exception, everything else requires a human grant
+        (arch. 12 §3, refus par défaut)."""
         return self._events
 
     @property
@@ -177,12 +179,15 @@ class PluginContext:
 
     @property
     def capabilities(self) -> CapabilityAccess:
-        """Exposure of the plugin capabilities during Initialize (prompt
-        05-01, arch. 07 §3.7, arch. 11 §2): ``expose(definition, handler)``
-        registers the capability under the **verified** plugin identity
-        (PERM-004) and is withdrawn by the Core before ``on_stop``
-        (LC-006). The consumption side (discover/invoke/permissions)
-        arrives with the PermissionManager (prompt 05-02)."""
+        """Capability exposure (``expose``, during Initialize — prompt
+        05-01) and invocation (``invoke``/``invoke_async`` — prompt 05-02,
+        arch. 07 §3.7, arch. 11 §2/§5). The exposure registers the
+        capability under the **verified** plugin identity (PERM-004) and is
+        withdrawn by the Core before ``on_stop`` (LC-006); the invocation
+        runs the CORE-006 sequence Core-side (identification,
+        authorization, encadrement, audit) with the authorization
+        re-evaluated at every call (no cache, CAP-005). The SDK exposes no
+        grant mutation whatsoever (SDK-004)."""
         return self._capabilities
 
     # -------------------------------------------------- internals (Core-side) ---

@@ -8,11 +8,13 @@ sees the SDK proxies, which guarantee (arch. 03 §4):
 
 1. **identification** — the verified identity is attached by the proxies;
 2. **authorization** — checked here, at every invocation, never cached
-   (ARCH-004): v1 covers the event namespace (temporary, phase 05 will
-   replace it) and the path sandboxes (STOR-001, STRUCT-003);
-3. **encadrement** — timeouts live in the SDK guards (GLOB-003, SDK-003);
-4. **audit** — the append-only AuditLog arrives in phase 05; refusals are
-   journalised in the diagnostic logs meanwhile.
+   (ARCH-004): since prompt 05-02 the event surfaces go through the
+   PermissionManager (arch. 12 §3 policy, audited in the append-only
+   AuditLog); the path sandboxes (STOR-001, STRUCT-003) stay enforced here;
+3. **encadrement** — timeouts live in the SDK guards (GLOB-003, SDK-003)
+   and, for the capability invocations, in the Core invocation pipeline;
+4. **audit** — the append-only AuditLog records the authorization decisions
+   (access granted/denied) and the quota refusals.
 
 Core-internal exceptions never cross to the plugin: every provider converts
 them into SDK canonical errors or plain builtins (GLOB-003).
@@ -82,10 +84,6 @@ __all__ = [
 ]
 
 logger = logging.getLogger("orbit.core.sdkhost")
-
-#: Name pattern of the plugin event namespace (temporary authorization
-#: perimeter until phase 05 — arch. 07 §3.6 note, prompt 03-01 task 10).
-_PLUGIN_EVENT_PRODUCER_PREFIX: str = "plugin."
 
 
 def _deep_merge(base: Mapping[str, Any], overlay: Mapping[str, Any]) -> dict[str, Any]:
@@ -526,17 +524,23 @@ class _PluginStore:
 
 
 # --------------------------------------------------------------------------
-# events (arch. 07 §3.6, CORE-005, ARCH-004 — TEMPORARY perimeter)
+# events (arch. 07 §3.6, CORE-005, ARCH-004 — authorization by the
+# PermissionManager, prompt 05-02)
 # --------------------------------------------------------------------------
 
 
 class SdkEventProvider(EventProvider):
-    """Publication/subscription with the **temporary** namespace check:
-    ``event.<plugin_id>.*`` only (phase 05 replaces it with the full
-    PermissionManager model — prompt 03-01 task 10)."""
+    """Publication/subscription under the PermissionManager policy (prompt
+    05-02, arch. 12 §3/§5): the event object ``event:publish:<type>`` /
+    ``event:subscribe:<pattern>`` is evaluated at **every** call — the
+    plugin's own space is the PERM-001 documented exception, everything else
+    requires an active grant (abonnement à autrui = refus par défaut). Every
+    decision is audited by the manager (append-only, PERM-007). This
+    replaces the TEMPORARY namespace-only perimeter of prompt 03-01."""
 
-    def __init__(self, event_bus: EventBus | None) -> None:
+    def __init__(self, event_bus: EventBus | None, permission_manager: Any) -> None:
         self._event_bus = event_bus
+        self._permission_manager = permission_manager
 
     def _require_bus(self) -> EventBus:
         if self._event_bus is None:
@@ -544,37 +548,24 @@ class SdkEventProvider(EventProvider):
             raise CapabilityUnavailable(msg)
         return self._event_bus
 
-    @staticmethod
-    def _in_namespace(plugin_id: str, segments: tuple[str, ...]) -> bool:
-        return (
-            len(segments) >= 3
-            and segments[0] == "event"
-            and segments[1] == plugin_id
-        )
-
     def publish(self, plugin_id: str, event_type: str, data: Mapping[str, Any]) -> Event:
         bus = self._require_bus()
         try:
-            segments = parse_event_type(event_type)
+            parse_event_type(event_type)
         except ValueError as error:
             raise ValueError(f"Invalid event type {event_type!r}: {error}") from error
-        if not self._in_namespace(plugin_id, segments):
-            # TEMPORARY authorization check (ARCH-004: verified on every
-            # publication, never cached) — phase 05 replaces it.
-            logger.warning(
-                "TEMPORARY events perimeter: publication of %r refused outside the "
-                "namespace of plugin %r (event.%s.*); the full permission model "
-                "arrives in phase 05",
-                event_type,
-                plugin_id,
-                plugin_id,
+        # Authorization (prompt 05-02, ARCH-004: verified on every
+        # publication, never cached) — the decision is audited by the
+        # PermissionManager (PERM-007).
+        decision = self._permission_manager.check(
+            f"plugin:{plugin_id}", f"event:publish:{event_type}"
+        )
+        if not decision.allowed:
+            raise PermissionDenied(
+                f"Publication of {event_type!r} is denied for plugin {plugin_id!r} "
+                f"({decision.cause.value}): the plugin's own space is "
+                f"event.{plugin_id}.* (arch. 12 §3)"
             )
-            msg = (
-                f"Publication of {event_type!r} is outside the event namespace of "
-                f"plugin {plugin_id!r} (event.{plugin_id}.* — temporary perimeter "
-                "until phase 05)"
-            )
-            raise PermissionDenied(msg)
         try:
             published = bus.publish(
                 event_type, dict(data), producer=bus.create_producer(f"plugin.{plugin_id}")
@@ -600,24 +591,21 @@ class SdkEventProvider(EventProvider):
     ) -> Unsubscribe:
         bus = self._require_bus()
         try:
-            parsed = parse_pattern(pattern)
+            parse_pattern(pattern)
         except ValueError as error:
             raise ValueError(f"Invalid subscription pattern {pattern!r}: {error}") from error
-        if not self._in_namespace(plugin_id, parsed.segments):
-            # TEMPORARY authorization check (ARCH-004) — phase 05 replaces it.
-            logger.warning(
-                "TEMPORARY events perimeter: subscription %r refused outside the "
-                "namespace of plugin %r (event.%s.*); the full permission model "
-                "arrives in phase 05",
-                pattern,
-                plugin_id,
-                plugin_id,
+        # Authorization (prompt 05-02): subscription outside the plugin's
+        # own space is refused by default (arch. 12 §3) unless a grant
+        # covers the event object; the decision is audited.
+        decision = self._permission_manager.check(
+            f"plugin:{plugin_id}", f"event:subscribe:{pattern}"
+        )
+        if not decision.allowed:
+            raise PermissionDenied(
+                f"Subscription {pattern!r} is denied for plugin {plugin_id!r} "
+                f"({decision.cause.value}): subscribing to the events of others is "
+                "refused by default (arch. 12 §3)"
             )
-            msg = (
-                f"Subscription {pattern!r} is outside the event namespace of plugin "
-                f"{plugin_id!r} (event.{plugin_id}.* — temporary perimeter until phase 05)"
-            )
-            raise PermissionDenied(msg)
         try:
             async def _dispatch(event: OrbitEvent) -> None:
                 # The wrapper is deliberately async so EventBus delivers it

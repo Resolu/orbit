@@ -41,6 +41,7 @@ from orbit.core.permissions.audit import AuditLog
 from orbit.core.permissions.authorization import AuthorizationRegistry
 from orbit.core.permissions.availability import CapabilityAvailabilityWatcher
 from orbit.core.permissions.capabilities import CapabilityRegistry
+from orbit.core.permissions.manager import PermissionManager
 from orbit.core.plugins.installation.pipeline import InstallationPipeline
 from orbit.core.plugins.installation.watcher import InstallationWatcher
 from orbit.core.plugins.lifecycle.manager import LifecycleManager
@@ -372,6 +373,17 @@ class OrbitApp:
                 storage, audit_log, on_change=_publish_grant_change
             )
             self._registry.register(authorization_registry)
+            # Prompt 05-02 (phase 05): the PermissionManager — the
+            # authorization evaluation engine (arch. 03 §3/§4). It **stores
+            # nothing**: every check() re-reads the grants (PERM-003/CAP-005)
+            # and applies the default policy of arch. 12 §3 with its
+            # documented exceptions; every decision is audited (PERM-007).
+            permission_manager = PermissionManager(
+                capability_registry=capability_registry,
+                authorization_registry=authorization_registry,
+                audit_log=audit_log,
+            )
+            self._registry.register(permission_manager)
             # Arch. 11 §6: Pause → inventoried but not invokable; the
             # adapter drives the availability from the plugin state events.
             self._registry.register(CapabilityAvailabilityWatcher(event_bus, capability_registry))
@@ -388,6 +400,8 @@ class OrbitApp:
                 storage=storage,
                 logging_system=logging_system,
                 capability_registry=capability_registry,
+                permission_manager=permission_manager,
+                audit_log=audit_log,
             )
             self._sdk_context_factory = sdk_context_factory
             # Prompt 03-05: the RuntimeManager owns the satellite Host Agent

@@ -436,7 +436,7 @@ Règle : un prompt ne passe à VALIDATED qu'après revue humaine explicite. Le f
 | 04-10 | Core UI | À faire | Non validé |
 | 04-11 | Core UI | À faire | Non validé |
 | 05-01 | Permissions | VALIDATED | 2026-11-29 (registres capacités/autorisations/audit + SDK 1.1.0, 1001 tests verts) |
-| 05-02 | Permissions | À faire | Non validé |
+| 05-02 | Permissions | VALIDATED | 2026-11-29 (PermissionManager no-cache + CORE-006 + quotas, 1035 tests verts) |
 | 05-03 | Permissions | À faire | Non validé |
 | 05-04 | Permissions | À faire | Non validé |
 | 06-01 | Outils | À faire | Non validé |

@@ -37,6 +37,7 @@ from orbit.core.permissions.errors import (
     CapabilityUnavailableError,
     GrantStateError,
 )
+from orbit.core.permissions.manager import PermissionManager
 from orbit.core.permissions.refs import parse_capability_ref
 from orbit.core.plugins.installation.pipeline import InstallationPipeline
 from orbit.core.plugins.lifecycle.manager import LifecycleManager, LifecycleTransitionFailed
@@ -60,6 +61,7 @@ pytestmark = pytest.mark.integration
 class PermissionStack(SimpleNamespace):
     async def aclose(self) -> None:
         await self.manager.stop()
+        await self.permission_manager.stop()
         if self.watcher is not None:
             await self.watcher.stop()
         await self.bus.stop()
@@ -93,10 +95,21 @@ async def _permission_stack_factory(tmp_path: Path):
         await loader.start()
         bus = EventBus()
         await bus.start()
+        # Since 05-02 the SDK host is wired with the real authorization
+        # stack: the PermissionManager guards every capability invocation
+        # and event publish/subscription (prompt 05-02, arch. 12 §2/§3).
+        permission_manager = PermissionManager(
+            capability_registry=capabilities,
+            authorization_registry=authorization,
+            audit_log=audit,
+        )
+        await permission_manager.start()
         factory = SdkContextFactory(
             event_bus=bus,
             storage=storage,
             capability_registry=capabilities,
+            permission_manager=permission_manager,
+            audit_log=audit,
         )
         manager = LifecycleManager(
             plugin_registry,
@@ -127,6 +140,7 @@ async def _permission_stack_factory(tmp_path: Path):
             bus=bus,
             factory=factory,
             manager=manager,
+            permission_manager=permission_manager,
             pipeline=pipeline,
             plugins_dir=plugins_dir,
             watcher=None,

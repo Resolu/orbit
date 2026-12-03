@@ -21,6 +21,7 @@ from typing import Any, ClassVar, cast
 from orbit.ipc.connection import IpcConnection
 from orbit.ipc.messages import canonical_to_sdk_error
 from orbit.sdk._host import (
+    CapabilitiesProvider,
     ConfigProvider,
     EventProvider,
     LifecycleProvider,
@@ -409,6 +410,47 @@ class IpcUiProvider(_IpcProvider, UiProvider):
         self._call("registry/unregister", registration_id=registration_id, kind="view")
 
 
+class IpcCapabilitiesProvider(_IpcProvider, CapabilitiesProvider):
+    """Capability surface over ``orbit.ipc/1`` (prompt 05-02, arch. 03 §4).
+
+    The invocation is proxied to the Core (``sdk/capabilities.invoke``),
+    where the full CORE-006 sequence runs — the Host Agent never resolves,
+    authorizes or executes anything locally. The canonical SDK errors
+    (``PermissionDenied``, ``QuotaExceeded``...) are rebuilt from the
+    channel errors. Exposure over IPC is **not** supported in v1: the
+    in-process provider registers the runtime handler against the Core
+    registry, which has no IPC channel counterpart yet — the call stays
+    refused with :class:`~orbit.sdk.errors.CapabilityUnavailable` (same
+    behaviour as an unwired service, no silent capability).
+    """
+
+    def expose_capability(
+        self,
+        *,
+        plugin_id: str,
+        plugin_version: str,
+        definition: Any,
+        handler: Callable[[Mapping[str, Any]], Any],
+    ) -> str:
+        msg = (
+            "ctx.capabilities.expose is not supported over orbit.ipc/1 in v1 "
+            "(the runtime handler has no IPC counterpart)"
+        )
+        raise CapabilityUnavailable(msg)
+
+    def withdraw_capability(self, plugin_id: str, ref: str) -> None:
+        # Nothing was registered over IPC: the withdrawal is a no-op (the
+        # exposure itself is refused, see above).
+        _ = (plugin_id, ref)
+
+    def invoke_capability(self, *, plugin_id: str, ref: str, payload: Mapping[str, Any]) -> Any:
+        """Invoke through the Core: the authorization and the encadrement
+        are applied Core-side, identically to the in-process mode."""
+        _ = plugin_id  # the Core derives the verified principal itself
+        result = self._call("sdk/capabilities.invoke", ref=ref, payload=dict(payload))
+        return result["result"]
+
+
 class IpcProviders:
     """Bundle of IPC-backed providers plus notification dispatch."""
 
@@ -434,6 +476,7 @@ class IpcProviders:
         self.resources = IpcResourceProvider(connection, state, timeout_ms)
         self.lifecycle = IpcLifecycleProvider(connection, state, timeout_ms)
         self.ui = IpcUiProvider(connection, state, timeout_ms)
+        self.capabilities = IpcCapabilitiesProvider(connection, state, timeout_ms)
 
     def rebind_state(self, state: ContextState) -> None:
         """Point every provider at the context's single liveness guard.
@@ -450,6 +493,7 @@ class IpcProviders:
             self.resources,
             self.lifecycle,
             self.ui,
+            self.capabilities,
         ):
             provider._state = state
 
@@ -463,6 +507,7 @@ class IpcProviders:
             resources=self.resources,
             lifecycle=self.lifecycle,
             ui=self.ui,
+            capabilities=self.capabilities,
         )
 
     def notification(self, method: str, params: Mapping[str, Any]) -> None:
