@@ -405,7 +405,7 @@ Règle : un prompt ne passe à VALIDATED qu'après revue humaine explicite. Le f
 | 00-01 | Préparation | VALIDATED | 2026-11-29 (revue du rapport d'audit + arbitrages du commanditaire) |
 | 00-02 | Préparation | VALIDATED | 2026-11-29 (journal consolidé §2 DEC-J01..J05 revu et approuvé) |
 | 00-03 | Préparation | VALIDATED | 2026-11-29 (conventions et feuille de route revues et approuvées) |
-| 00-04 | Préparation | En cours | Livrable `interface-contracts-design.md` produit ; en attente de revue |
+| 00-04 | Préparation | VALIDATED | 2026-11-29 (contrats d'interface revus lors de l'exécution de 03-01..05-01) |
 | 01-01 | Fondations | VALIDATED | 2026-11-29 (commit d5abdd5 ; revue déléguée à l'orchestrateur) |
 | 01-02 | Fondations | VALIDATED | 2026-11-29 (bootstrap, CLI, serveur HTTP, 48 tests verts) |
 | 01-03 | Fondations | VALIDATED | 2026-11-29 (bus d'événements typé, 99 tests verts) |
