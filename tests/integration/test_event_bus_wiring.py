@@ -160,7 +160,12 @@ async def test_bus_stops_before_the_http_server(make_app) -> None:
     # Since 04-04 the CoreAdminApi is registered after the PluginManager
     # (it consumes the facade and the event bus): it stops first, before
     # any component it reads through (prompt 04-04 §5).
+    # Since 04-07 the ViewDescriptorRegistry is registered after the
+    # CoreAdminApi (it consumes the plugin registry and the event bus): it
+    # stops first, before the components it reads through (prompt 04-07,
+    # view-descriptor-spec.md §7).
     assert stop_order == [
+        "view-descriptors",
         "core-admin-api",
         "plugin-manager",
         "installation-watcher",

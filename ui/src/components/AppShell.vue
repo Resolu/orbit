@@ -17,7 +17,11 @@ import { useShellShortcuts } from '@/composables/useShellShortcuts'
 import { useViewport } from '@/composables/useViewport'
 import { translate } from '@/i18n'
 import { HIGHLIGHT_DURATION_MS, highlightTarget } from '@/services/highlight'
-import { NOOP_NAVIGATION_SOURCE, type NavigationEventSource } from '@/services/navigation-events'
+import {
+  createCoreNavigationSource,
+  NOOP_NAVIGATION_SOURCE,
+  type NavigationEventSource,
+} from '@/services/navigation-events'
 import { useNavigationStore } from '@/stores/navigation'
 import { currentLocationPath, useRouterStore } from '@/stores/router'
 import { useShellStore } from '@/stores/shell'
@@ -123,11 +127,23 @@ onMounted(() => {
   router.setPath(props.path || currentLocationPath(), { history: 'none' })
   router.listen()
   for (const event of props.navigationEvents) navigation.applyEvent(event)
-  disconnect = navigation.connect(props.navigationSource ?? NOOP_NAVIGATION_SOURCE)
+  // 04-07: production transport of the UiBridge navigation events over the
+  // single 04-04 WebSocket; tests keep the NOOP/injected source.
+  disconnect = navigation.connect(props.navigationSource ?? createCoreNavigationSourceSafely())
   void nextTick(() => {
     scrollArea.value?.setScrollTop(router.readContext(router.path).scroll ?? 0)
   })
 })
+
+function createCoreNavigationSourceSafely(): NavigationEventSource {
+  try {
+    return createCoreNavigationSource()
+  } catch {
+    // No WebSocket in this environment (tests, embedded host): the shell
+    // keeps the static navigation registry.
+    return NOOP_NAVIGATION_SOURCE
+  }
+}
 
 onUnmounted(() => {
   disconnect?.()

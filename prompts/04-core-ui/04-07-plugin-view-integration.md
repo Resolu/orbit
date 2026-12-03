@@ -6,7 +6,7 @@
 | **Phase** | 04 — Core UI |
 | **Ordre** | 27 / 51 |
 | **Prérequis** | 04-06 VALIDATED · **03-06 VALIDATED** (spécification du descriptif déclaratif des vues — décision de mécanisme `DEC-T10`, isolation Shadow DOM `DEC-J02`, journal `prompts/reports/decisions-journal.md` ; sans elle : BLOCKED) |
-| **Statut** | À faire |
+| **Statut** | VALIDATED |
 
 ## 1. Rappel du contexte projet
 

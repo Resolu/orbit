@@ -465,6 +465,8 @@ export const en = {
   'plugins.detail.failed.retry': 'Retry activation',
   'plugins.detail.errorDetails': 'Technical details',
   'plugins.detail.views.empty': 'This plugin does not register any view.',
+  'plugins.detail.views.disabledTooltip':
+    'Open this view from the sidebar: the links are disabled while the plugin is inactive (CUI-1506).',
   'plugins.detail.tools.empty': 'This plugin does not expose any tool.',
   'plugins.detail.api.empty': 'This plugin does not expose any API.',
   'plugins.detail.mcp.empty': 'This plugin does not expose any MCP server.',
@@ -491,6 +493,29 @@ export const en = {
     '{plugin} will be uninstalled. Its data space is kept: reinstalling the plugin restores it.',
   'plugins.detail.uninstall.confirm': 'Uninstall',
   'plugins.detail.health.status': 'Health status',
+  // 04-07 — plugin view rendering (orbit.view/1).
+  'pluginView.loading': 'Loading view…',
+  'pluginView.renderError': 'This zone could not be rendered.',
+  'pluginView.boundary.title': '{plugin} is not responding',
+  'pluginView.boundary.description':
+    'The view of this plugin could not be rendered. The rest of the application is unaffected.',
+  'pluginView.boundary.retry': 'Reload',
+  'pluginView.boundary.logs': 'View the logs',
+  'pluginView.banner.disabled':
+    '{plugin} was deactivated: this view is no longer available. The page content was removed.',
+  'pluginView.banner.detail': 'Go to the plugin details',
+  'pluginView.banner.dashboard': 'Back to Dashboard',
+  'pluginView.unavailable.disabledTitle': '{plugin} is disabled',
+  'pluginView.unavailable.removedTitle': 'The view of {plugin} is no longer available',
+  'pluginView.unavailable.description':
+    'The plugin providing this view was deactivated, stopped or uninstalled while this page was open.',
+  'pluginView.unavailable.action': 'Back to plugins',
+  'pluginView.unavailable.detailTitle': 'Check the plugin',
+  'pluginView.unavailable.detailDescription':
+    'Open the plugin details to see its current state and the recovery actions.',
+  'pluginView.action.failed': 'The action could not be completed.',
+  'pluginView.action.unavailable': 'The service {capability} is not available in this host.',
+  'pluginView.action.unreachable': 'The target view is not registered.',
 } as const
 
 export type TranslationKey = keyof typeof en

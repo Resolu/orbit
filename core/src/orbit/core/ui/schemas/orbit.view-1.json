@@ -1,0 +1,1371 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://orbit.dev/schemas/orbit.view/1.json",
+  "title": "Orbit declarative plugin view descriptor — orbit.view/1",
+  "description": "Descriptif de vue déclaratif, framework-agnostique, rendu par l'UI Host (DEC-T10/DEC-J02). Toute la structure est fermée : additionalProperties: false à chaque niveau. Seules les données (state/payloads) acceptent des clés dynamiques, bornées et typées.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "view_id",
+    "revision",
+    "locale",
+    "state",
+    "root"
+  ],
+  "properties": {
+    "format": {
+      "const": "orbit.view/1"
+    },
+    "view_id": {
+      "$ref": "#/$defs/viewId"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "locale": {
+      "type": "string",
+      "pattern": "^[a-z]{2}(?:-[A-Z]{2})?$",
+      "maxLength": 8
+    },
+    "state": {
+      "$ref": "#/$defs/dataObject"
+    },
+    "payloads": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/invocationId"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/jsonValue"
+      },
+      "maxProperties": 16
+    },
+    "root": {
+      "$ref": "#/$defs/node"
+    },
+    "subscriptions": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/subscription"
+      },
+      "maxProperties": 3
+    },
+    "actions": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/action"
+      },
+      "maxProperties": 16
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$",
+      "maxLength": 64
+    },
+    "nodeId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+      "maxLength": 64
+    },
+    "viewId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,63}\\.[a-z][a-z0-9.-]{0,127}$",
+      "maxLength": 192
+    },
+    "invocationId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "dataPath": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_-]*(?:\\.[A-Za-z_][A-Za-z0-9_-]*|\\[(?:0|[1-9][0-9]{0,2})\\]){0,7}$",
+      "maxLength": 128
+    },
+    "i18nKey": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:\\.[a-z][a-z0-9-]*){1,5}$",
+      "maxLength": 128
+    },
+    "stateEnum": {
+      "enum": [
+        "idle",
+        "pending",
+        "running",
+        "paused",
+        "completed",
+        "failed",
+        "cancelled",
+        "offline",
+        "unknown"
+      ]
+    },
+    "utcTimestamp": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "dataObject": {
+      "type": "object",
+      "propertyNames": {
+        "allOf": [
+          {
+            "$ref": "#/$defs/identifier"
+          },
+          {
+            "not": {
+              "enum": [
+                "__proto__",
+                "constructor",
+                "prototype"
+              ]
+            }
+          }
+        ]
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/jsonValue"
+      },
+      "maxProperties": 64
+    },
+    "jsonValue": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "number",
+          "minimum": -1000000000000,
+          "maximum": 1000000000000
+        },
+        {
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+        },
+        {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        },
+        {
+          "$ref": "#/$defs/dataObject"
+        }
+      ]
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "path"
+      ],
+      "properties": {
+        "source": {
+          "enum": [
+            "state",
+            "payload"
+          ]
+        },
+        "path": {
+          "$ref": "#/$defs/dataPath"
+        },
+        "invocation_id": {
+          "$ref": "#/$defs/invocationId"
+        },
+        "fallback_key": {
+          "$ref": "#/$defs/i18nKey"
+        },
+        "format": {
+          "enum": [
+            "text",
+            "number",
+            "integer",
+            "boolean",
+            "state",
+            "iso8601"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "const": "state"
+              }
+            },
+            "required": [
+              "source"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "invocation_id"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "const": "payload"
+              }
+            },
+            "required": [
+              "source"
+            ]
+          },
+          "then": {
+            "required": [
+              "invocation_id"
+            ]
+          }
+        }
+      ]
+    },
+    "valueSource": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "const": "literal"
+            },
+            "value": {
+              "$ref": "#/$defs/jsonValue"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "binding"
+          ],
+          "properties": {
+            "kind": {
+              "const": "binding"
+            },
+            "binding": {
+              "$ref": "#/$defs/binding"
+            }
+          }
+        }
+      ]
+    },
+    "boolSource": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "const": "literal"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "binding"
+          ],
+          "properties": {
+            "kind": {
+              "const": "binding"
+            },
+            "binding": {
+              "$ref": "#/$defs/binding"
+            }
+          }
+        }
+      ]
+    },
+    "localizedText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key"
+      ],
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/i18nKey"
+        },
+        "params": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/identifier"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/valueSource"
+          },
+          "maxProperties": 8
+        }
+      }
+    },
+    "textSource": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/localizedText"
+        },
+        {
+          "$ref": "#/$defs/binding"
+        }
+      ]
+    },
+    "a11y": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name_key": {
+          "$ref": "#/$defs/i18nKey"
+        },
+        "description_key": {
+          "$ref": "#/$defs/i18nKey"
+        },
+        "live": {
+          "enum": [
+            "off",
+            "polite",
+            "assertive"
+          ]
+        }
+      }
+    },
+    "confirm": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title_key",
+        "message_key",
+        "confirm_key"
+      ],
+      "properties": {
+        "title_key": {
+          "$ref": "#/$defs/i18nKey"
+        },
+        "message_key": {
+          "$ref": "#/$defs/i18nKey"
+        },
+        "confirm_key": {
+          "$ref": "#/$defs/i18nKey"
+        },
+        "danger": {
+          "type": "boolean"
+        }
+      }
+    },
+    "actionOutcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "refresh": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/nodeId"
+          }
+        },
+        "error_key": {
+          "$ref": "#/$defs/i18nKey"
+        }
+      }
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "invocation_id"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "invoke",
+            "ui_service",
+            "navigate"
+          ]
+        },
+        "invocation_id": {
+          "$ref": "#/$defs/invocationId"
+        },
+        "handler": {
+          "$ref": "#/$defs/identifier"
+        },
+        "service": {
+          "enum": [
+            "notify.toast",
+            "notify.request",
+            "dialogs.confirm"
+          ]
+        },
+        "route_ref": {
+          "$ref": "#/$defs/viewId"
+        },
+        "args": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/identifier"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/valueSource"
+          },
+          "maxProperties": 16
+        },
+        "confirm": {
+          "$ref": "#/$defs/confirm"
+        },
+        "on": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "success": {
+              "$ref": "#/$defs/actionOutcome"
+            },
+            "failure": {
+              "$ref": "#/$defs/actionOutcome"
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "invoke"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "handler"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "service"
+                  ]
+                },
+                {
+                  "required": [
+                    "route_ref"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "ui_service"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "service"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "handler"
+                  ]
+                },
+                {
+                  "required": [
+                    "route_ref"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "navigate"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "route_ref"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "handler"
+                  ]
+                },
+                {
+                  "required": [
+                    "service"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "subscription": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event",
+        "nodes"
+      ],
+      "properties": {
+        "event": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*){1,5}$",
+          "maxLength": 128
+        },
+        "nodes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/nodeId"
+          }
+        }
+      },
+      "description": "Un événement est un déclencheur d'invalidation ciblée : il ne modifie jamais l'état. Le Host re-fetch le descriptif par GET (source de vérité) puis ne re-rend que `nodes`."
+    },
+    "nodePanel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "variant",
+        "children"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "type": {
+          "const": "Panel"
+        },
+        "variant": {
+          "enum": [
+            "standard",
+            "full-height"
+          ]
+        },
+        "title": {
+          "$ref": "#/$defs/localizedText"
+        },
+        "when": {
+          "$ref": "#/$defs/boolSource"
+        },
+        "a11y": {
+          "$ref": "#/$defs/a11y"
+        },
+        "children": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/node"
+          }
+        }
+      }
+    },
+    "nodeText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "variant",
+        "text"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "type": {
+          "const": "Text"
+        },
+        "variant": {
+          "enum": [
+            "body-md",
+            "body-sm",
+            "caption",
+            "label",
+            "mono-sm",
+            "title-md"
+          ]
+        },
+        "text": {
+          "$ref": "#/$defs/textSource"
+        },
+        "when": {
+          "$ref": "#/$defs/boolSource"
+        },
+        "a11y": {
+          "$ref": "#/$defs/a11y"
+        }
+      }
+    },
+    "nodeBadge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "variant",
+        "text"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "type": {
+          "const": "Badge"
+        },
+        "variant": {
+          "enum": [
+            "neutral",
+            "state",
+            "accent"
+          ]
+        },
+        "text": {
+          "$ref": "#/$defs/textSource"
+        },
+        "state": {
+          "$ref": "#/$defs/stateEnum"
+        },
+        "dot": {
+          "type": "boolean"
+        },
+        "when": {
+          "$ref": "#/$defs/boolSource"
+        },
+        "a11y": {
+          "$ref": "#/$defs/a11y"
+        }
+      }
+    },
+    "nodeStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "variant",
+        "state",
+        "a11y"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "type": {
+          "const": "Status Indicator"
+        },
+        "variant": {
+          "enum": [
+            "dot",
+            "dot-label"
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/stateEnum"
+        },
+        "label": {
+          "$ref": "#/$defs/textSource"
+        },
+        "when": {
+          "$ref": "#/$defs/boolSource"
+        },
+        "a11y": {
+          "$ref": "#/$defs/a11y"
+        }
+      },
+      "allOf": [
+        {
+          "properties": {
+            "a11y": {
+              "required": [
+                "name_key"
+              ]
+            }
+          },
+          "required": [
+            "a11y"
+          ]
+        }
+      ]
+    },
+    "nodeTable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "variant",
+        "columns"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "type": {
+          "const": "Table"
+        },
+        "variant": {
+          "enum": [
+            "contained",
+            "full-height"
+          ]
+        },
+        "density": {
+          "enum": [
+            "compact",
+            "default",
+            "comfortable"
+          ]
+        },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "label",
+              "primary"
+            ],
+            "properties": {
+              "key": {
+                "$ref": "#/$defs/identifier"
+              },
+              "label": {
+                "$ref": "#/$defs/localizedText"
+              },
+              "primary": {
+                "type": "boolean"
+              },
+              "mono": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "rows": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "cells"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/identifier"
+              },
+              "cells": {
+                "type": "object",
+                "propertyNames": {
+                  "$ref": "#/$defs/identifier"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/valueSource"
+                },
+                "maxProperties": 8
+              }
+            }
+          }
+        },
+        "rows_from": {
+          "description": "Binding vers un tableau de la source de vérité (state ou payload). Remplace rows ; jamais une expression.",
+          "$ref": "#/$defs/binding"
+        },
+        "when": {
+          "$ref": "#/$defs/boolSource"
+        },
+        "a11y": {
+          "$ref": "#/$defs/a11y"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "rows"
+          ],
+          "not": {
+            "required": [
+              "rows_from"
+            ]
+          }
+        },
+        {
+          "required": [
+            "rows_from"
+          ],
+          "not": {
+            "required": [
+              "rows"
+            ]
+          }
+        }
+      ]
+    },
+    "nodeDataList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "variant"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "type": {
+          "const": "Data List"
+        },
+        "variant": {
+          "enum": [
+            "on-surface"
+          ]
+        },
+        "density": {
+          "enum": [
+            "compact",
+            "default"
+          ]
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/identifier"
+              },
+              "title": {
+                "$ref": "#/$defs/textSource"
+              },
+              "meta": {
+                "$ref": "#/$defs/textSource"
+              },
+              "state": {
+                "$ref": "#/$defs/stateEnum"
+              },
+              "action": {
+                "$ref": "#/$defs/identifier"
+              }
+            }
+          }
+        },
+        "items_from": {
+          "description": "Binding vers un tableau de la source de vérité (state ou payload). Remplace items ; jamais une expression.",
+          "$ref": "#/$defs/binding"
+        },
+        "when": {
+          "$ref": "#/$defs/boolSource"
+        },
+        "a11y": {
+          "$ref": "#/$defs/a11y"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "items"
+          ],
+          "not": {
+            "required": [
+              "items_from"
+            ]
+          }
+        },
+        {
+          "required": [
+            "items_from"
+          ],
+          "not": {
+            "required": [
+              "items"
+            ]
+          }
+        }
+      ]
+    },
+    "nodeKeyValueList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "variant",
+        "rows"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "type": {
+          "const": "Key Value List"
+        },
+        "variant": {
+          "enum": [
+            "two-column",
+            "stacked"
+          ]
+        },
+        "rows": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "label",
+              "value"
+            ],
+            "properties": {
+              "label": {
+                "$ref": "#/$defs/localizedText"
+              },
+              "value": {
+                "$ref": "#/$defs/valueSource"
+              },
+              "mono": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "when": {
+          "$ref": "#/$defs/boolSource"
+        },
+        "a11y": {
+          "$ref": "#/$defs/a11y"
+        }
+      }
+    },
+    "nodeButton": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "variant",
+        "label",
+        "action",
+        "a11y"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "type": {
+          "const": "Button"
+        },
+        "variant": {
+          "enum": [
+            "primary",
+            "secondary",
+            "tertiary",
+            "ghost",
+            "danger"
+          ]
+        },
+        "label": {
+          "$ref": "#/$defs/localizedText"
+        },
+        "icon": {
+          "$ref": "#/$defs/identifier"
+        },
+        "action": {
+          "$ref": "#/$defs/identifier"
+        },
+        "disabled": {
+          "$ref": "#/$defs/boolSource"
+        },
+        "loading": {
+          "$ref": "#/$defs/boolSource"
+        },
+        "when": {
+          "$ref": "#/$defs/boolSource"
+        },
+        "a11y": {
+          "$ref": "#/$defs/a11y"
+        }
+      },
+      "allOf": [
+        {
+          "properties": {
+            "a11y": {
+              "required": [
+                "name_key"
+              ]
+            }
+          },
+          "required": [
+            "a11y"
+          ]
+        }
+      ]
+    },
+    "nodeFormLayout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "variant",
+        "fields"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "type": {
+          "const": "Form Layout"
+        },
+        "variant": {
+          "enum": [
+            "one-column",
+            "two-column"
+          ]
+        },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 24,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "label",
+              "control",
+              "value"
+            ],
+            "properties": {
+              "label": {
+                "$ref": "#/$defs/localizedText"
+              },
+              "control": {
+                "enum": [
+                  "text",
+                  "textarea",
+                  "select",
+                  "checkbox",
+                  "toggle"
+                ]
+              },
+              "value": {
+                "$ref": "#/$defs/valueSource"
+              },
+              "help": {
+                "$ref": "#/$defs/localizedText"
+              },
+              "mono": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "when": {
+          "$ref": "#/$defs/boolSource"
+        },
+        "a11y": {
+          "$ref": "#/$defs/a11y"
+        }
+      }
+    },
+    "nodeTimeline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "orientation",
+        "items"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "type": {
+          "const": "Timeline"
+        },
+        "orientation": {
+          "enum": [
+            "vertical",
+            "horizontal"
+          ]
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "label"
+            ],
+            "properties": {
+              "label": {
+                "$ref": "#/$defs/textSource"
+              },
+              "at": {
+                "$ref": "#/$defs/valueSource"
+              },
+              "state": {
+                "$ref": "#/$defs/stateEnum"
+              },
+              "description": {
+                "$ref": "#/$defs/textSource"
+              }
+            }
+          }
+        },
+        "when": {
+          "$ref": "#/$defs/boolSource"
+        },
+        "a11y": {
+          "$ref": "#/$defs/a11y"
+        }
+      }
+    },
+    "nodeEmptyState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "variant",
+        "icon",
+        "title",
+        "description"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "type": {
+          "const": "Empty State"
+        },
+        "variant": {
+          "enum": [
+            "first-use",
+            "no-results",
+            "empty"
+          ]
+        },
+        "icon": {
+          "$ref": "#/$defs/identifier"
+        },
+        "title": {
+          "$ref": "#/$defs/localizedText"
+        },
+        "description": {
+          "$ref": "#/$defs/localizedText"
+        },
+        "action": {
+          "$ref": "#/$defs/identifier"
+        },
+        "when": {
+          "$ref": "#/$defs/boolSource"
+        },
+        "a11y": {
+          "$ref": "#/$defs/a11y"
+        }
+      }
+    },
+    "nodeErrorState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "title",
+        "description",
+        "action",
+        "a11y"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "type": {
+          "const": "Error State"
+        },
+        "title": {
+          "$ref": "#/$defs/localizedText"
+        },
+        "description": {
+          "$ref": "#/$defs/localizedText"
+        },
+        "cause_key": {
+          "$ref": "#/$defs/i18nKey"
+        },
+        "action": {
+          "$ref": "#/$defs/identifier"
+        },
+        "when": {
+          "$ref": "#/$defs/boolSource"
+        },
+        "a11y": {
+          "$ref": "#/$defs/a11y"
+        }
+      }
+    },
+    "nodeSkeleton": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "shape",
+        "count",
+        "a11y"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "type": {
+          "const": "Skeleton Loader"
+        },
+        "shape": {
+          "enum": [
+            "text",
+            "circle",
+            "row"
+          ]
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "when": {
+          "$ref": "#/$defs/boolSource"
+        },
+        "a11y": {
+          "$ref": "#/$defs/a11y"
+        }
+      }
+    },
+    "node": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/nodePanel"
+        },
+        {
+          "$ref": "#/$defs/nodeText"
+        },
+        {
+          "$ref": "#/$defs/nodeBadge"
+        },
+        {
+          "$ref": "#/$defs/nodeStatus"
+        },
+        {
+          "$ref": "#/$defs/nodeTable"
+        },
+        {
+          "$ref": "#/$defs/nodeDataList"
+        },
+        {
+          "$ref": "#/$defs/nodeKeyValueList"
+        },
+        {
+          "$ref": "#/$defs/nodeButton"
+        },
+        {
+          "$ref": "#/$defs/nodeFormLayout"
+        },
+        {
+          "$ref": "#/$defs/nodeTimeline"
+        },
+        {
+          "$ref": "#/$defs/nodeEmptyState"
+        },
+        {
+          "$ref": "#/$defs/nodeErrorState"
+        },
+        {
+          "$ref": "#/$defs/nodeSkeleton"
+        }
+      ]
+    }
+  }
+}

@@ -63,6 +63,12 @@ export const useNavigationStore = defineStore('navigation', () => {
   const ecosystemItems = ref<SearchItem[]>([])
   const visibilityFilter = ref<((item: SearchItem) => boolean) | null>(null)
   const lastHighlight = ref<string | null>(null)
+  /**
+   * 04-07 — last view removed while the registry was live (CUI-504). The
+   * routed page checks it to replace a bare "not found" by the CUI-1505
+   * banner + replacement screen when the user was inside the view.
+   */
+  const lastRemovedView = ref<{ view: PluginView; removedAt: number } | null>(null)
 
   let unsubscribe: Unsubscribe | null = null
 
@@ -109,7 +115,14 @@ export const useNavigationStore = defineStore('navigation', () => {
       return false
     }
     if (event.operation === 'removed') {
+      const removed = views.value.find((view) => view.viewId === event.view_id)
       views.value = views.value.filter((view) => view.viewId !== event.view_id)
+      // Retrait en direct (CUI-504/1505): immediate purge of the sidebar,
+      // the palette and the routed page; the removed view is remembered so
+      // the page the user is on can show the replacement screen.
+      if (removed !== undefined) {
+        lastRemovedView.value = { view: removed, removedAt: Date.now() }
+      }
       return true
     }
     const view = toPluginView(event)
@@ -221,6 +234,7 @@ export const useNavigationStore = defineStore('navigation', () => {
     pendingPluginRequests,
     ecosystemItems,
     lastHighlight,
+    lastRemovedView,
     pluginGroups,
     activePluginGroups,
     hasPluginViews,

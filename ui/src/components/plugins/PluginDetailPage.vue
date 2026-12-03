@@ -88,6 +88,16 @@ const isFailed = computed(() => controller.state.value === 'failed')
 const isDegraded = computed(() => controller.state.value === 'degraded')
 const label = computed(() => detail.value?.name ?? props.pluginId)
 
+// CUI-1506: the cross-links to the plugin views are disabled while the
+// plugin is inactive — the views themselves are not rendered by the Host.
+const pluginActive = computed(() => navigation.pluginState(props.pluginId) === 'active')
+const viewsDisabledTooltip = translate('plugins.detail.views.disabledTooltip')
+
+function openView(route: string): void {
+  if (!pluginActive.value) return
+  navigate(route)
+}
+
 const errorDetailsJson = computed(() => {
   const cause = detail.value?.error_cause
   if (cause === null || cause === undefined) return null
@@ -650,7 +660,13 @@ onMounted(() => {
             </p>
             <ul v-else class="detail__list">
               <li v-for="view in detail.views" :key="view.view_id">
-                <button type="button" class="detail__view-link" @click="navigate(view.route)">
+                <button
+                  type="button"
+                  class="detail__view-link"
+                  :disabled="!pluginActive"
+                  :title="pluginActive ? undefined : viewsDisabledTooltip"
+                  @click="openView(view.route)"
+                >
                   {{ view.label }}
                 </button>
                 <span class="detail__mono">{{ view.route }}</span>
@@ -899,6 +915,12 @@ onMounted(() => {
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+
+.detail__view-link:disabled {
+  color: var(--orbit-color-text-muted);
+  text-decoration: none;
+  cursor: not-allowed;
 }
 
 .detail__data-size {

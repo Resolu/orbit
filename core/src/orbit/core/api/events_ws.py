@@ -59,6 +59,7 @@ UI_EVENT_PATTERNS: Final[tuple[str, ...]] = (
     "plugin.*.process_killed",
     "plugin.*.health.changed",  # published by the HealthMonitor from phase 10
     "ui.navigation.changed",
+    "ui.view.changed",  # view descriptor mutations (03-06 §5.2, prompt 04-07)
     "core.config.changed",
     "core.config.invalid",
 )

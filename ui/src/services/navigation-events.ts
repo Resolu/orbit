@@ -8,6 +8,7 @@
  * without polling and without touching navigation state (CUI-308).
  */
 import type { NavigationEventPayload } from '@/types/navigation'
+import { CoreEventsClient } from '@/services/core-events'
 
 export type NavigationEventHandler = (event: NavigationEventPayload) => void
 export type Unsubscribe = () => void
@@ -19,6 +20,48 @@ export interface NavigationEventSource {
 /** No-op source used until 04-04 wires the Core event stream. */
 export const NOOP_NAVIGATION_SOURCE: NavigationEventSource = {
   subscribe: () => () => {},
+}
+
+/**
+ * Production source over the single 04-04 WebSocket (prompt 04-07 §5.6):
+ * only the `ui.navigation.changed` events of the UiBridge (03-02) feed the
+ * navigation registry — the payload is strictly parsed and anything else is
+ * dropped (CUI-202). Reconnection/resume are owned by the events client.
+ */
+export function createCoreNavigationSource(
+  url = '/api/core/events',
+  webSocketFactory?: ConstructorParameters<typeof CoreEventsClient>[0]['webSocketFactory'],
+): NavigationEventSource {
+  const handlers = new Set<NavigationEventHandler>()
+  const client = new CoreEventsClient({
+    url: toWebSocketUrl(url),
+    // The loopback-token plumbing arrives with the auth settings (OQ-05);
+    // same-origin unauthenticated dev requests are the current default.
+    tokenProvider: () => '',
+    onEvent: (event) => {
+      if (event.type !== 'ui.navigation.changed') return
+      const payload = parseNavigationEvent(event.payload)
+      if (payload === null) return
+      for (const handler of handlers) handler(payload)
+    },
+    ...(webSocketFactory !== undefined ? { webSocketFactory } : {}),
+  })
+  client.connect()
+  return {
+    subscribe(handler: NavigationEventHandler): Unsubscribe {
+      handlers.add(handler)
+      return () => {
+        handlers.delete(handler)
+      }
+    },
+  }
+}
+
+function toWebSocketUrl(url: string): string {
+  if (url.startsWith('ws://') || url.startsWith('wss://')) return url
+  if (typeof window === 'undefined' || window.location === undefined) return url
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+  return `${protocol}//${window.location.host}${url}`
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

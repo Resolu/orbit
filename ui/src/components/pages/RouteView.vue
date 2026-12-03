@@ -6,6 +6,9 @@ import type { TranslationKey } from '@/i18n'
 import DashboardPage from '@/components/dashboard/DashboardPage.vue'
 import PluginsPage from '@/components/plugins/PluginsPage.vue'
 import PluginDetailPage from '@/components/plugins/PluginDetailPage.vue'
+import PluginDisabledBanner from '@/components/plugin-view/PluginDisabledBanner.vue'
+import PluginViewHost from '@/components/plugin-view/PluginViewHost.vue'
+import PluginViewUnavailablePage from '@/components/plugin-view/PluginViewUnavailablePage.vue'
 import { iconNameFromName, type IconName } from '@/icons/registry'
 import { settingsCategory } from '@/services/settings'
 import { useNavigationStore } from '@/stores/navigation'
@@ -125,11 +128,30 @@ const page = computed(() => {
 function goHome(): void {
   router.navigate('/dashboard')
 }
+
+// 04-07 — CUI-1505: a view removed live while the user is on it is replaced
+// by the dedicated screen instead of the generic "not found" placeholder.
+const removedHere = computed(() => {
+  const removed = navigation.lastRemovedView
+  if (removed === null) return null
+  if (props.route.path !== removed.view.route) return null
+  return removed
+})
+
+function goPlugins(): void {
+  router.navigate('/plugins')
+}
+
+function goPluginDetail(pluginId: string): void {
+  router.navigate(`/plugins/${encodeURIComponent(pluginId)}`)
+}
 </script>
 
 <template>
+  <!-- Generic not-found: unless a plugin view was just removed live on this
+       exact path (CUI-1505), which is handled by its dedicated branch below. -->
   <PlaceholderPage
-    v-if="props.route.name === 'not-found'"
+    v-if="props.route.name === 'not-found' && removedHere === null"
     :title="translate('page.notFound.title')"
     :description="translate('page.notFound.description')"
     icon-name="search"
@@ -165,6 +187,45 @@ function goHome(): void {
     v-else-if="props.route.name === 'plugin-detail'"
     :plugin-id="props.route.params['id'] ?? ''"
   />
+
+  <!-- 04-07: the plugin view host (orbit.view/1, Shadow DOM, Error Boundary). -->
+  <PluginViewHost
+    v-else-if="props.route.name === 'plugin-view' && props.route.view"
+    :view="props.route.view"
+  >
+    <template #unavailable="{ pluginLabel, pluginId }">
+      <PluginDisabledBanner
+        :plugin-label="pluginLabel"
+        @go-plugins="goPlugins"
+        @go-detail="goPluginDetail(pluginId)"
+      />
+      <PluginViewUnavailablePage
+        :plugin-label="pluginLabel"
+        :reason="navigation.pluginState(pluginId) === 'disabled' ? 'disabled' : 'removed'"
+        @go-plugins="goPlugins"
+        @go-detail="goPluginDetail(pluginId)"
+      />
+    </template>
+  </PluginViewHost>
+
+  <!-- 04-07 — CUI-1505: a view removed live while the user is on it is
+       replaced by the dedicated screen instead of the generic placeholder. -->
+  <template v-else-if="removedHere !== null">
+    <PluginDisabledBanner
+      :plugin-label="navigation.pluginLabel(removedHere.view.pluginId)"
+      @go-plugins="goPlugins"
+      @go-dashboard="goHome"
+      @go-detail="goPluginDetail(removedHere.view.pluginId)"
+    />
+    <PluginViewUnavailablePage
+      :plugin-label="navigation.pluginLabel(removedHere.view.pluginId)"
+      :reason="
+        navigation.pluginState(removedHere.view.pluginId) === 'disabled' ? 'disabled' : 'removed'
+      "
+      @go-plugins="goPlugins"
+      @go-detail="goPluginDetail(removedHere.view.pluginId)"
+    />
+  </template>
 
   <PlaceholderPage
     v-else

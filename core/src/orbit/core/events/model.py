@@ -206,6 +206,21 @@ class PluginEventData(RootModel[dict[str, Any]]):
         return self
 
 
+class UiViewChangedData(BaseModel):
+    """Payload of ``ui.view.changed`` (prompts 03-06 §5.2 / 04-07).
+
+    Published by the ``ViewDescriptorRegistry`` on every descriptor
+    mutation: ``published`` carries the new ``revision``; ``removed`` has
+    ``revision=None`` (03-06 §7 retrait/désactivation). Content data never
+    travels in the event — the Host re-fetches the descriptor by GET.
+    """
+
+    operation: Literal["published", "removed"]
+    plugin_id: str
+    view_id: str
+    revision: int | None = None
+
+
 class ProcessKilledData(BaseModel):
     """Payload of ``plugin.<id>.process_killed`` (prompt 03-05, arch. 16 §9).
 
@@ -318,6 +333,7 @@ def build_core_catalogue() -> EventTypeCatalogue:
     catalogue.register("core.config.invalid", ConfigInvalidData)
     catalogue.register("tool.invoked", ToolInvokedData)
     catalogue.register("ui.navigation.changed", UiNavigationChangedData)
+    catalogue.register("ui.view.changed", UiViewChangedData)
     # Plugin event namespace (prompt 03-01): one pattern per allowed depth
     # (a single-segment wildcard never crosses segment boundaries, arch. 03 §5.3).
     catalogue.register("event.*.*", PluginEventData)

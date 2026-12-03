@@ -18,9 +18,11 @@ the ``overrides`` layer (used by tests and tooling).
 
 from __future__ import annotations
 
+import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from enum import StrEnum
+from pathlib import Path
 from typing import Any
 
 from orbit.core.api.service import CoreAdminApi
@@ -45,8 +47,45 @@ from orbit.core.runtime.manager import RuntimeManager
 from orbit.core.sdkhost.factory import SdkContextFactory
 from orbit.core.services import ServiceRegistry, ServiceState
 from orbit.core.storage.manager import StorageManager
+from orbit.core.ui.descriptors import ViewDescriptorRegistry
 
 logger = logging.getLogger("orbit.core.app")
+
+#: Locales served by the plugin i18n catalogue endpoint (I18N-001: the
+#: reference locale is ``en``; the descriptor carries its own ``locale``).
+_PLUGIN_I18N_FILE = "assets/i18n/{locale}.json"
+
+
+def _plugin_i18n_catalog_loader(
+    plugins_dir: Path,
+) -> Callable[[str, str], dict[str, str] | None]:
+    """Build the i18n catalogue loader of the plugin-view contract.
+
+    The loader reads ``assets/i18n/<locale>.json`` **from the plugin
+    folder** (data only, never imported code — SEC-006) and returns
+    ``None`` when the plugin or the locale file does not exist.
+    """
+
+    def load(plugin_id: str, locale: str) -> dict[str, str] | None:
+        if not plugin_id or any(sep in plugin_id for sep in ("/", "\\", "..")):
+            return None
+        if not locale or any(sep in locale for sep in ("/", "\\", "..")):
+            return None
+        catalog_path = plugins_dir / plugin_id / _PLUGIN_I18N_FILE.format(locale=locale)
+        try:
+            with catalog_path.open("r", encoding="utf-8") as stream:
+                catalog = json.load(stream)
+        except (OSError, json.JSONDecodeError):
+            return None
+        if not isinstance(catalog, dict):
+            return None
+        return {
+            str(key): str(value)
+            for key, value in catalog.items()
+            if isinstance(key, str) and isinstance(value, str)
+        }
+
+    return load
 
 
 class AppState(StrEnum):
@@ -371,6 +410,17 @@ class OrbitApp:
             self._admin_api = admin_api
             self._registry.register(admin_api)
             server.app.state.core_admin_api = admin_api
+            # 8. view descriptors — prompts 03-06 §5.2 / 04-07: Core-side
+            #    registry of the declarative orbit.view/1 descriptors,
+            #    validated against the embedded schema and served by the
+            #    /api/plugins/{id}/ui/* contract. Data only: no rendering
+            #    ever happens here (CUI-1508, DEC-T10/DEC-J02).
+            view_descriptors = ViewDescriptorRegistry(
+                event_bus, ui_bridge=sdk_context_factory.ui_bridge
+            )
+            view_descriptors.catalog_loader = _plugin_i18n_catalog_loader(self._paths.plugins_dir)
+            self._registry.register(view_descriptors)
+            server.app.state.view_descriptor_registry = view_descriptors
             # None of them may delay the `running` transition (GLOB-004).
             failures = await self._registry.start_all()
         except ConfigurationError as error:

@@ -1,10 +1,12 @@
 """FastAPI application of the Orbit Core HTTP server (DEC-P01, arch. 10).
 
-Routes are limited to the internal Core namespace ``/api/core/`` (arch. 10
-§4): the extended health report and the administration API of prompt 04-04
-(module :mod:`orbit.core.api`). The health endpoint reports the application
-state plus the state of every registered component (prompt 01-02 §5.7); past
-shutdown it answers with the common error format of architecture 10 §9.
+Routes cover the internal Core namespace ``/api/core/`` (arch. 10 §4):
+the extended health report and the administration API of prompt 04-04
+(module :mod:`orbit.core.api`), plus the declarative plugin-view contract
+``/api/plugins/{id}/ui/...`` of prompts 03-06 §5.2 / 04-07. The health
+endpoint reports the application state plus the state of every registered
+component (prompt 01-02 §5.7); past shutdown it answers with the common
+error format of architecture 10 §9.
 
 Cross-cutting concerns applied to **every** request (arch. 10 §9, arch. 03
 §6): a generated ``request_id`` returned in the ``X-Request-Id`` header and
@@ -26,6 +28,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response
 
+from orbit.core.api.plugin_ui_routes import plugin_ui_router
 from orbit.core.api.routes import admin_router
 from orbit.core.errors import ErrorCode, OrbitError, structured_from_exception
 from orbit.core.logging.context import bind_context
@@ -214,4 +217,5 @@ def create_core_http_app(
     application.add_middleware(RequestIdMiddleware)
     _install_exception_handlers(application)
     application.include_router(admin_router)
+    application.include_router(plugin_ui_router)
     return application
