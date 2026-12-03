@@ -57,6 +57,7 @@ from orbit.core.api.models import (
     InstallPreflightResponse,
     InstallResponse,
     ManifestMetadataModel,
+    NavigationSnapshotResponse,
     PluginDataSummary,
     PluginDetailResponse,
     PluginHealthResponse,
@@ -360,6 +361,36 @@ class CoreAdminApi(Service):
                 if manifest is not None
                 else None
             ),
+        )
+
+    def navigation_snapshot(self) -> NavigationSnapshotResponse:
+        """Read-only snapshot of the UiBridge registry (prompt 03-02).
+
+        Reconciliation source of a (re)connecting UI client (DEC-T13): the
+        client rebuilds its navigation by GET, then applies the live
+        ``ui.navigation.changed`` events (CUI-308). Navigation metadata
+        only, never view content (CUI-1502).
+        """
+        bridge = self._deps.ui_bridge
+        registered = bridge.views() if bridge is not None else ()
+        return NavigationSnapshotResponse(
+            views=[
+                PluginViewRegistration(
+                    view_id=view.view_id,
+                    label=view.label,
+                    icon=view.icon,
+                    route=view.route,
+                    section=view.section,
+                    permission=view.permission,
+                    title=view.title,
+                    description=view.description,
+                    ui_version=view.ui_version,
+                )
+                for view in registered
+            ],
+            plugins={
+                item.plugin_id: item.state for item in self._deps.plugin_manager.list_plugins()
+            },
         )
 
     def plugin_health(self, plugin_id: str) -> PluginHealthResponse:

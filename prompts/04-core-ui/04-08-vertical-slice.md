@@ -6,7 +6,7 @@
 | **Phase** | 04 — Core UI |
 | **Ordre** | 28 / 51 |
 | **Prérequis** | 04-07 VALIDATED |
-| **Statut** | À faire |
+| **Statut** | VALIDATED |
 
 ## 1. Rappel du contexte projet
 

@@ -91,6 +91,16 @@ export interface PluginViewRegistration {
   ui_version: string
 }
 
+/**
+ * `GET /api/core/navigation`: read-only snapshot of the UiBridge registry
+ * (prompt 03-02) plus the current plugin states map. Reconciliation source
+ * of a (re)connecting UI client (DEC-T13, CUI-308) — 04-08.
+ */
+export interface NavigationSnapshot {
+  views: PluginViewRegistration[]
+  plugins: Record<string, PluginState>
+}
+
 /** `GET /api/core/plugins/{id}`: summary + diagnostics + views + data. */
 export interface PluginDetail {
   plugin_id: string

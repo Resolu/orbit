@@ -59,6 +59,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/**
+ * Local view id carried by the URL segment of the plugin-view routes.
+ *
+ * The Core keys its descriptor registry by the fully qualified
+ * `<plugin-id>.<view-id>` but the URL segment carries the **local** view id
+ * (contract of `core/api/plugin_ui_routes.py`). Idempotent: an already
+ * local id passes through unchanged.
+ */
+export function toLocalViewId(pluginId: string, viewId: string): string {
+  const prefix = `${pluginId}.`
+  return viewId.startsWith(prefix) ? viewId.slice(prefix.length) : viewId
+}
+
 export class HttpViewDescriptorApi implements ViewDescriptorApi {
   private readonly baseUrl: string
   private readonly fetchImpl: ViewFetchLike
@@ -70,7 +83,7 @@ export class HttpViewDescriptorApi implements ViewDescriptorApi {
 
   async getDescriptor(pluginId: string, viewId: string): Promise<unknown> {
     return await this.getJson(
-      `${this.baseUrl}/${encodeURIComponent(pluginId)}/ui/views/${encodeURIComponent(viewId)}/descriptor`,
+      `${this.baseUrl}/${encodeURIComponent(pluginId)}/ui/views/${encodeURIComponent(toLocalViewId(pluginId, viewId))}/descriptor`,
     )
   }
 

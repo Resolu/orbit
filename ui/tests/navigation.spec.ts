@@ -68,6 +68,21 @@ async function mountShell(
     path?: string
     events?: NavigationEventPayload[]
     source?: { subscribe: (handler: (event: NavigationEventPayload) => void) => () => void }
+    snapshot?: {
+      views: {
+        view_id: string
+        plugin_id?: string
+        label: string
+        icon: string
+        route: string
+        section: string
+        permission: string | null
+        title: string | null
+        description: string | null
+        ui_version: string
+      }[]
+      plugins?: Record<string, 'active' | 'disabled'>
+    } | null
   } = {},
 ) {
   const wrapper = mount(AppShell, {
@@ -75,6 +90,16 @@ async function mountShell(
       fetchImpl: jsonFetch(healthyReport),
       path: options.path ?? '/dashboard',
       navigationEvents: options.events ?? [],
+      navigationSnapshot:
+        options.snapshot === undefined
+          ? () => Promise.resolve(null)
+          : options.snapshot === null
+            ? null
+            : () =>
+                Promise.resolve({
+                  views: options.snapshot?.views ?? [],
+                  plugins: options.snapshot?.plugins ?? {},
+                }),
       ...(options.source ? { navigationSource: options.source } : {}),
     },
   })
@@ -549,5 +574,92 @@ describe('i18n (I18N-001)', () => {
     for (const category of SETTINGS_CATEGORIES) {
       expect(translate(category.labelKey).length).toBeGreaterThan(0)
     }
+  })
+})
+
+describe('navigation snapshot reconciliation (04-08, DEC-T13, CUI-308)', () => {
+  const snapshot = {
+    views: [
+      {
+        view_id: 'hello-world.main',
+        plugin_id: 'hello-world',
+        label: 'Hello World',
+        icon: 'bot',
+        route: '/plugins/hello-world/main',
+        section: 'default',
+        permission: null,
+        title: null,
+        description: null,
+        ui_version: '1.0.0',
+      },
+    ],
+    plugins: { 'hello-world': 'active' as const, archived: 'disabled' as const },
+  }
+
+  it('shows plugin pages registered before the client connected', async () => {
+    const wrapper = await mountShell({ snapshot })
+    const labels = wrapper
+      .findAll('[data-nav-section="plugins"] .sidebar-item__label')
+      .map((node) => node.text())
+    expect(labels).toContain('Hello World')
+  })
+
+  it('keeps applying the live events after the hydration', async () => {
+    const sink: { push: ((event: NavigationEventPayload) => void) | null } = { push: null }
+    const source = {
+      subscribe: (handler: (event: NavigationEventPayload) => void) => {
+        sink.push = handler
+        return () => {}
+      },
+    }
+    const wrapper = await mountShell({ snapshot, source })
+    sink.push?.(navEvent('late-plugin', 'page', '/plugins/late-plugin/page', 'Late Page'))
+    await nextTick()
+    const labels = wrapper
+      .findAll('[data-nav-section="plugins"] .sidebar-item__label')
+      .map((node) => node.text())
+    expect(labels).toContain('Late Page')
+    expect(labels).toContain('Hello World')
+  })
+
+  it('hydrates the plugin states map (CUI-311 projections)', async () => {
+    setActivePinia(createPinia())
+    const navigation = useNavigationStore()
+    navigation.hydrate(
+      snapshot.views.map((view) => ({ ...view, plugin_id: view.plugin_id ?? '' })),
+      { archived: 'disabled' },
+    )
+    expect(navigation.pluginState('archived')).toBe('disabled')
+    expect(navigation.pluginState('hello-world')).toBe('active')
+  })
+
+  it('leaves the plugins section empty when no snapshot is available', async () => {
+    const wrapper = await mountShell({ snapshot: null })
+    const labels = wrapper
+      .findAll('[data-nav-section="plugins"] .sidebar-item__label')
+      .map((node) => node.text())
+    expect(labels).toEqual([])
+  })
+})
+
+describe('direct route to an unresolved plugin view (04-08, CUI-1505, UI 15 §5)', () => {
+  it('shows the replacement screen when the plugin is disabled', async () => {
+    // A plugin disabled after registration: its route no longer resolves,
+    // but a direct request shows the documented replacement screen, not
+    // the generic "Page not found".
+    const wrapper = await mountShell({
+      path: '/plugins/github-connector/repositories',
+      events: PLUGIN_EVENTS,
+      snapshot: { views: [], plugins: { 'github-connector': 'disabled' } },
+    })
+    expect(wrapper.find('[data-page="not-found"]').exists()).toBe(false)
+    expect(wrapper.find('[data-page="plugin-view-unavailable"]').exists()).toBe(true)
+    expect(wrapper.find('.plugin-view-banner').text()).toContain('was deactivated')
+  })
+
+  it('keeps the generic not-found outside a known disabled plugin namespace', async () => {
+    const wrapper = await mountShell({ path: '/unknown/route' })
+    expect(wrapper.find('[data-page="not-found"]').exists()).toBe(true)
+    expect(wrapper.find('[data-page="plugin-view-unavailable"]').exists()).toBe(false)
   })
 })

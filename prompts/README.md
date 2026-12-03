@@ -431,7 +431,7 @@ Règle : un prompt ne passe à VALIDATED qu'après revue humaine explicite. Le f
 | 04-05 | Core UI | VALIDATED | 2026-11-29 (page dashboard complète, 161 tests UI verts) |
 | 04-06 | Core UI | VALIDATED | 2026-11-29 (pages plugins + installation zip, API étendue, 876 tests verts) |
 | 04-07 | Core UI | VALIDATED | 2026-11-29 (rendu orbit.view/1 Shadow DOM + navigation dynamique, 892 pytest + 236 vitest) |
-| 04-08 | Core UI | À faire | Non validé |
+| 04-08 | Core UI | VALIDATED | 2026-11-29 (vertical slice E2E vrais processus, make demo-slice, 915 pytest + 245 vitest) |
 | 04-09 | Core UI | À faire | Non validé |
 | 04-10 | Core UI | À faire | Non validé |
 | 04-11 | Core UI | À faire | Non validé |

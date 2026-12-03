@@ -16,6 +16,7 @@ import { useReducedMotion } from '@/composables/useReducedMotion'
 import { useShellShortcuts } from '@/composables/useShellShortcuts'
 import { useViewport } from '@/composables/useViewport'
 import { translate } from '@/i18n'
+import { CoreAdminApiClient } from '@/services/core-api'
 import { HIGHLIGHT_DURATION_MS, highlightTarget } from '@/services/highlight'
 import {
   createCoreNavigationSource,
@@ -25,6 +26,7 @@ import {
 import { useNavigationStore } from '@/stores/navigation'
 import { currentLocationPath, useRouterStore } from '@/stores/router'
 import { useShellStore } from '@/stores/shell'
+import type { NavigationSnapshot } from '@/types/core-api'
 import type { NavigationEventPayload, PaletteMode } from '@/types/navigation'
 
 const props = withDefaults(
@@ -38,6 +40,12 @@ const props = withDefaults(
     navigationSource?: NavigationEventSource
     /** Fixture/initial events applied before the source subscription. */
     navigationEvents?: readonly NavigationEventPayload[]
+    /**
+     * 04-08 — injectable navigation snapshot fetcher (DEC-T13
+     * reconciliation by GET before the live events). Production uses the
+     * typed admin client; tests inject a fixture or `null` to skip.
+     */
+    navigationSnapshot?: (() => Promise<NavigationSnapshot | null>) | null
   }>(),
   { activatingPlugins: 0, path: '', navigationEvents: () => [] },
 )
@@ -127,13 +135,55 @@ onMounted(() => {
   router.setPath(props.path || currentLocationPath(), { history: 'none' })
   router.listen()
   for (const event of props.navigationEvents) navigation.applyEvent(event)
-  // 04-07: production transport of the UiBridge navigation events over the
-  // single 04-04 WebSocket; tests keep the NOOP/injected source.
-  disconnect = navigation.connect(props.navigationSource ?? createCoreNavigationSourceSafely())
+  // 04-08: reconcile the navigation registry by GET (DEC-T13) **before**
+  // the live subscription, so a client opened after the Core registered
+  // its views sees the plugin pages (CUI-308); the live `ui.navigation.`
+  // `changed` events then keep the registry up to date. Best-effort: a
+  // failure falls back to the previous behaviour (live events only).
+  void hydrateNavigation().then(() => {
+    disconnect = navigation.connect(props.navigationSource ?? createCoreNavigationSourceSafely())
+  })
   void nextTick(() => {
     scrollArea.value?.setScrollTop(router.readContext(router.path).scroll ?? 0)
   })
 })
+
+async function hydrateNavigation(): Promise<void> {
+  if (props.navigationSnapshot === null) return
+  try {
+    const snapshot = await (props.navigationSnapshot ?? createCoreSnapshotFetcher())()
+    // Runtime shape guard: a non-conforming payload is ignored (the typed
+    // contract is validated by the client; this protects against a
+    // misconfigured proxy answering with a different resource).
+    if (snapshot !== null && Array.isArray(snapshot.views)) {
+      // CUI-501 spirit: the navigation registry only distinguishes the
+      // sidebar visibility (active vs not); the fine-grained canonical
+      // states are rendered by the plugins pages (plugin-states.ts).
+      const states = Object.fromEntries(
+        Object.entries(snapshot.plugins).map(([pluginId, state]) => [
+          pluginId,
+          state === 'active' ? ('active' as const) : ('disabled' as const),
+        ]),
+      )
+      navigation.hydrate(snapshot.views, states)
+    }
+  } catch {
+    // Reconciliation is best-effort: the live events and the offline
+    // banner (health polling) cover the degraded cases (DEC-T13).
+  }
+}
+
+function createCoreSnapshotFetcher(): () => Promise<NavigationSnapshot | null> {
+  // No explicit `fetchImpl` in production: the client constructor binds
+  // `globalThis.fetch` (an unbound native fetch invoked as a method throws
+  // "Illegal invocation"). Only an injected test fetch is forwarded.
+  const client = new CoreAdminApiClient(
+    props.fetchImpl === undefined
+      ? { tokenProvider: () => null }
+      : { tokenProvider: () => null, fetchImpl: props.fetchImpl },
+  )
+  return () => client.getNavigationSnapshot()
+}
 
 function createCoreNavigationSourceSafely(): NavigationEventSource {
   try {

@@ -151,6 +151,53 @@ export const useNavigationStore = defineStore('navigation', () => {
     }
   }
 
+  /**
+   * 04-08 — hydrate the registry from the `GET /api/core/navigation`
+   * snapshot before the live events are applied (DEC-T13: reconciliation
+   * by GET, then live `ui.navigation.changed`; CUI-308). A late client
+   * (page opened after the Core registered its views) sees the plugin
+   * pages without waiting for a mutation.
+   */
+  function hydrate(
+    snapshotViews: readonly {
+      view_id: string
+      plugin_id?: string
+      label: string
+      icon: string
+      route: string
+      section: string
+      permission: string | null
+      title: string | null
+      description: string | null
+      ui_version: string
+    }[],
+    pluginStatesSnapshot: Record<string, PluginState> = {},
+  ): void {
+    setViews(
+      snapshotViews.map((view) => ({
+        viewId: view.view_id,
+        pluginId: view.plugin_id ?? view.view_id.split('.')[0] ?? '',
+        pluginLabel: humanizePluginId(view.plugin_id ?? view.view_id.split('.')[0] ?? ''),
+        label: view.label,
+        icon: view.icon,
+        route: view.route,
+        section: view.section,
+        permission: view.permission,
+        title: view.title,
+        description: view.description,
+        shortcuts: [],
+        uiVersion: view.ui_version,
+      })),
+    )
+    // Applied after setViews: the view projection rebuilds the states map
+    // from the registered views only; the snapshot may carry states for
+    // plugins without views (CUI-311 projections).
+    for (const [pluginId, state] of Object.entries(pluginStatesSnapshot)) {
+      pluginStates.value = { ...pluginStates.value, [pluginId]: state }
+      pluginLabels.value = { ...pluginLabels.value, [pluginId]: humanizePluginId(pluginId) }
+    }
+  }
+
   function disconnect(): void {
     unsubscribe?.()
     unsubscribe = null
@@ -243,6 +290,7 @@ export const useNavigationStore = defineStore('navigation', () => {
     setPluginLabel,
     setPluginState,
     setViews,
+    hydrate,
     applyEvent,
     connect,
     disconnect,

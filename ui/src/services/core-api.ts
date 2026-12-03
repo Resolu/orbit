@@ -18,6 +18,7 @@ import {
   type GlobalHealthReport,
   type InstallOutcome,
   type InstallPreflightReport,
+  type NavigationSnapshot,
   type PluginDetail,
   type PluginHealthReport,
   type PluginListResponse,
@@ -184,6 +185,15 @@ export class CoreAdminApiClient {
   /** `GET /api/core/health` — extended global health report. */
   async getHealth(): Promise<GlobalHealthReport> {
     return await this.getJson<GlobalHealthReport>(`${this.baseUrl}/health`)
+  }
+
+  /**
+   * `GET /api/core/navigation` — read-only snapshot of the UiBridge
+   * registry (03-02) + plugin states. Reconciliation source of a
+   * (re)connecting client (DEC-T13, CUI-308) — prompt 04-08.
+   */
+  async getNavigationSnapshot(): Promise<NavigationSnapshot> {
+    return await this.getJson<NavigationSnapshot>(`${this.baseUrl}/navigation`)
   }
 
   /** `GET /api/core/plugins/{id}/health` — plugin health + bounded history. */

@@ -138,6 +138,20 @@ const removedHere = computed(() => {
   return removed
 })
 
+// 04-08 — UI 15 §5: a direct request to an unresolved route of the
+// `/plugins/<id>/…` namespace shows the replacement screen when the plugin
+// is not active (disabled, uninstalled…) instead of the generic "not found".
+// An unknown plugin (never seen by the registry, state defaulting to
+// active) or an active plugin with a typo view keeps the generic screen.
+const directPluginRoute = computed(() => {
+  if (props.route.name !== 'not-found') return null
+  const segments = props.route.path.split('/').filter(Boolean)
+  if (segments[0] !== 'plugins' || segments.length < 3) return null
+  const pluginId = decodeURIComponent(segments[1] ?? '')
+  if (pluginId === '' || navigation.pluginState(pluginId) === 'active') return null
+  return pluginId
+})
+
 function goPlugins(): void {
   router.navigate('/plugins')
 }
@@ -149,9 +163,11 @@ function goPluginDetail(pluginId: string): void {
 
 <template>
   <!-- Generic not-found: unless a plugin view was just removed live on this
-       exact path (CUI-1505), which is handled by its dedicated branch below. -->
+       exact path (CUI-1505), or the route falls in the namespace of a
+       non-active plugin (04-08, UI 15 §5 replacement screen), both handled
+       by their dedicated branches below. -->
   <PlaceholderPage
-    v-if="props.route.name === 'not-found' && removedHere === null"
+    v-if="props.route.name === 'not-found' && removedHere === null && directPluginRoute === null"
     :title="translate('page.notFound.title')"
     :description="translate('page.notFound.description')"
     icon-name="search"
@@ -224,6 +240,21 @@ function goPluginDetail(pluginId: string): void {
       "
       @go-plugins="goPlugins"
       @go-detail="goPluginDetail(removedHere.view.pluginId)"
+    />
+  </template>
+
+  <template v-else-if="directPluginRoute !== null">
+    <PluginDisabledBanner
+      :plugin-label="navigation.pluginLabel(directPluginRoute)"
+      @go-plugins="goPlugins"
+      @go-dashboard="goHome"
+      @go-detail="goPluginDetail(directPluginRoute)"
+    />
+    <PluginViewUnavailablePage
+      :plugin-label="navigation.pluginLabel(directPluginRoute)"
+      :reason="navigation.pluginState(directPluginRoute) === 'disabled' ? 'disabled' : 'removed'"
+      @go-plugins="goPlugins"
+      @go-detail="goPluginDetail(directPluginRoute)"
     />
   </template>
 

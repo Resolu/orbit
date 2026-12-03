@@ -24,6 +24,7 @@ __all__ = [
     "InstallPreflightResponse",
     "InstallResponse",
     "ManifestMetadataModel",
+    "NavigationSnapshotResponse",
     "PluginDataSummary",
     "PluginDetailResponse",
     "PluginHealthResponse",
@@ -120,6 +121,22 @@ class PluginDetailResponse(BaseModel):
     #: Manifest metadata projection (prompt 04-06, CUI-507) — ``None`` when
     #: the manifest cannot be read at all.
     manifest: ManifestMetadataModel | None = None
+
+
+class NavigationSnapshotResponse(BaseModel):
+    """``GET /api/core/navigation``: read-only snapshot of the UiBridge
+    registry (prompt 03-02) plus the current plugin states map.
+
+    Reconciliation endpoint (DEC-T13): a UI client that (re)connects
+    rebuilds its navigation registry by GET, then applies the live
+    ``ui.navigation.changed`` events (CUI-308). Navigation metadata only —
+    never view content (CUI-1502).
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    views: list[PluginViewRegistration] = Field(default_factory=list)
+    plugins: dict[str, PluginState] = Field(default_factory=dict)
 
 
 class UninstallRequest(BaseModel):

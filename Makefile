@@ -16,3 +16,10 @@ typecheck:
 format:
 	uv run ruff format core/src sdk/src tests
 	uv run ruff check --fix core/src sdk/src tests
+
+.PHONY: demo-slice
+
+# 04-08 — the vertical-slice scripted demonstration (reference journey of
+# prompts/README.md §6, replayable in one command).
+demo-slice:
+	uv run python scripts/demo_vertical_slice.py

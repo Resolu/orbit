@@ -37,6 +37,7 @@ from orbit.core.api.models import (
     GlobalHealthResponse,
     InstallPreflightResponse,
     InstallResponse,
+    NavigationSnapshotResponse,
     PluginDetailResponse,
     PluginHealthResponse,
     PluginListResponse,
@@ -128,6 +129,19 @@ async def plugin_detail(plugin_id: str, admin: AdminDep) -> PluginDetailResponse
 async def plugin_health(plugin_id: str, admin: AdminDep) -> PluginHealthResponse:
     """Health of one plugin + bounded history (arch. 16 §7)."""
     return admin.plugin_health(plugin_id)
+
+
+@admin_router.get("/navigation", dependencies=[Authorized])
+async def navigation_snapshot(admin: AdminDep) -> NavigationSnapshotResponse:
+    """Read-only navigation snapshot of the UiBridge (03-02) + plugin states.
+
+    Reconciliation endpoint (DEC-T13): a UI client that (re)connects
+    rebuilds its navigation registry by GET, then applies the live
+    ``ui.navigation.changed`` events (CUI-308). Deliberately declared
+    before ``/plugins/...`` — the path is disjoint, the order only keeps
+    the read-only queries grouped.
+    """
+    return admin.navigation_snapshot()
 
 
 # ---------------------------------------------------------------- install ----
