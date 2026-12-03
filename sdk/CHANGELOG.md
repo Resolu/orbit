@@ -3,6 +3,32 @@
 Format: [Keep a Changelog](https://keepachangelog.com/) — versioning:
 [SemVer 2.0.0](https://semver.org/) (DEC-P10, SDK-005, arch. 18 §2.1).
 
+## [1.1.0] — 2026-11-30 (prompt 05-01)
+
+Backward-compatible MINOR (DEC-P10, arch. 18 §2.1): the capability
+**exposure** side of arch. 07 §3.7. The consumption side
+(``discover``/``invoke``/``request_access``/``is_authorized``) arrives with
+the PermissionManager (prompt 05-02).
+
+### Added
+
+- `ctx.capabilities.expose(definition, handler)` — registers one capability
+  during `on_initialize` only (arch. 06 §3.1); the Core derives the
+  reference from the **verified** plugin identity (`PERM-004`), records the
+  reversible registration in the activation ledger and withdraws the
+  capability **before** `on_stop` (`LC-006`). Returns the canonical
+  reference `<kind>:<plugin-id>:<name>@<major>`.
+- `CapabilityDefinition` — declared contract of a capability (kind
+  `api`/`tool`/`mcp`/`generic`, name, full SemVer — major part of the
+  identity, COMPAT-003 —, description, input/output JSON Schemas,
+  `idempotent`). Declaring a `provider` is rejected (`PERM-004`).
+- Canonical error `CapabilityExposeError` (late exposure, malformed
+  definition, declared provider, double registration of the same
+  reference).
+- Host-side protocol `CapabilitiesProvider` (private module `orbit.sdk._host`)
+  and the `capabilities` field of `SdkProviders` (default `None`: the proxy
+  raises `CapabilityUnavailable` when not wired).
+
 ## [1.0.0] — 2026-11-29 (prompt 03-01)
 
 Initial public contract of `orbit.sdk`, the single door between a plugin and

@@ -37,6 +37,10 @@ from orbit.core.events.bus import EventBus
 from orbit.core.http.server import CoreHttpServer
 from orbit.core.logging.system import LoggingSystem
 from orbit.core.paths import OrbitPaths
+from orbit.core.permissions.audit import AuditLog
+from orbit.core.permissions.authorization import AuthorizationRegistry
+from orbit.core.permissions.availability import CapabilityAvailabilityWatcher
+from orbit.core.permissions.capabilities import CapabilityRegistry
 from orbit.core.plugins.installation.pipeline import InstallationPipeline
 from orbit.core.plugins.installation.watcher import InstallationWatcher
 from orbit.core.plugins.lifecycle.manager import LifecycleManager
@@ -337,6 +341,40 @@ class OrbitApp:
             #    active (GLOB-004).
             storage = StorageManager(self._paths.home)
             self._registry.register(storage)
+            # Prompt 05-01 (phase 05): the permission truth layer — the
+            # append-only AuditLog, the CapabilityRegistry (active
+            # inventory) and the AuthorizationRegistry (grants), the three
+            # decoupled registers of DEC-V13, each consuming the storage
+            # layer only (CORE-003). The grant changes are published on the
+            # bus (``core.grant.changed``) through an injected callback: the
+            # registry itself never imports the EventBus (CORE-003).
+            audit_log = AuditLog(storage)
+            self._registry.register(audit_log)
+            capability_registry = CapabilityRegistry(storage)
+            self._registry.register(capability_registry)
+            grant_producer = event_bus.create_producer("core.authorization")
+
+            def _publish_grant_change(grant: Any, action: str) -> None:
+                event_bus.publish_threadsafe(
+                    "core.grant.changed",
+                    {
+                        "grant_id": grant.grant_id,
+                        "consumer": grant.consumer,
+                        "provider": grant.provider,
+                        "capability": grant.capability,
+                        "state": grant.state.value,
+                        "action": action,
+                    },
+                    producer=grant_producer,
+                )
+
+            authorization_registry = AuthorizationRegistry(
+                storage, audit_log, on_change=_publish_grant_change
+            )
+            self._registry.register(authorization_registry)
+            # Arch. 11 §6: Pause → inventoried but not invokable; the
+            # adapter drives the availability from the plugin state events.
+            self._registry.register(CapabilityAvailabilityWatcher(event_bus, capability_registry))
             plugin_registry = PluginRegistry(storage)
             self._registry.register(plugin_registry)
             loader = PluginLoader(self._paths.plugins_dir, plugin_registry)
@@ -349,6 +387,7 @@ class OrbitApp:
                 configuration=config_manager,
                 storage=storage,
                 logging_system=logging_system,
+                capability_registry=capability_registry,
             )
             self._sdk_context_factory = sdk_context_factory
             # Prompt 03-05: the RuntimeManager owns the satellite Host Agent
@@ -379,6 +418,10 @@ class OrbitApp:
                 configuration=config_manager,
             )
             self._pipeline = pipeline
+            # PERM-006 (prompt 05-01): the uninstallation suspends the
+            # consumer's grants (never deletes them) — the hook announced by
+            # prompt 02-05, wired to the AuthorizationRegistry.
+            pipeline.grant_suspension_hook = authorization_registry.suspend_consumer_grants
             self._registry.register(
                 InstallationWatcher(
                     self._paths.plugins_dir,

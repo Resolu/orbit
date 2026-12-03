@@ -198,11 +198,99 @@ _MIGRATION_3_PLUGIN_REGISTRY = Migration(
     ),
 )
 
+#: Full column sets of the permission-layer tables (prompt 05-01, arch. 11
+#: §1, arch. 12 §1/§6/§7, arch. 15 §6). The three placeholder tables of
+#: migration 1 were never consumed (like the migration-1 ``plugin_registry``):
+#: they are rebuilt in place, their (never-read) rows preserved where the
+#: shape allows it, and the unused columns are dropped.
+#:
+#: - ``capability_registry`` — the **active** capability inventory
+#:   (CapabilityRegistry): reference (``<kind>:<provider>:<name>@<major>``,
+#:   event refs ``event:<action>:<pattern>``), provider, kind, name, major
+#:   (NULL for event refs), declared contract (schemas, idempotence,
+#:   description) and availability (available / paused / stopping). The
+#:   table mirrors the active set only (reconciled at each activation,
+#:   cleared at Core start — arch. 11 §1: "reconstruite à chaque activation").
+#: - ``authorization_registry`` — the **grants** (AuthorizationRegistry,
+#:   arch. 12 §1): consumer x provider x capability x scope, state
+#:   ``active|suspended|revoked``, human decision metadata (granted_by/at,
+#:   reason) and the suspension/restoration timestamps (PERM-006).
+#: - ``audit_log`` — the append-only AuditLog (PERM-007, arch. 12 §7):
+#:   timestamp, principal, object, action, context (``request_id`` /
+#:   ``invocation_id``), result and structured details.
+_MIGRATION_4_PERMISSION_REGISTERS = Migration(
+    version=4,
+    name="permission-registers-full-schema",
+    statements=(
+        """
+        CREATE TABLE capability_registry_v4 (
+            capability_ref TEXT PRIMARY KEY,
+            provider_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            name TEXT NOT NULL,
+            major INTEGER,
+            version TEXT,
+            description TEXT NOT NULL DEFAULT '',
+            input_schema TEXT NOT NULL DEFAULT '{}',
+            output_schema TEXT NOT NULL DEFAULT '{}',
+            idempotent INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'available',
+            registered_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        "DROP TABLE capability_registry",
+        "ALTER TABLE capability_registry_v4 RENAME TO capability_registry",
+        "CREATE INDEX idx_capability_registry_provider ON capability_registry (provider_id)",
+        """
+        CREATE TABLE authorization_registry_v4 (
+            grant_id TEXT PRIMARY KEY,
+            consumer TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            capability TEXT NOT NULL,
+            scope TEXT NOT NULL DEFAULT '{}',
+            state TEXT NOT NULL,
+            granted_by TEXT NOT NULL,
+            granted_at TEXT NOT NULL,
+            reason TEXT NOT NULL DEFAULT '',
+            suspended_at TEXT,
+            restored_at TEXT,
+            revoked_at TEXT,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        "DROP TABLE authorization_registry",
+        "ALTER TABLE authorization_registry_v4 RENAME TO authorization_registry",
+        "CREATE INDEX idx_authorization_registry_consumer ON authorization_registry (consumer)",
+        "CREATE INDEX idx_authorization_registry_capability ON authorization_registry (capability)",
+        "CREATE INDEX idx_authorization_registry_state ON authorization_registry (state)",
+        """
+        CREATE TABLE audit_log_v4 (
+            entry_id TEXT PRIMARY KEY,
+            ts TEXT NOT NULL,
+            principal TEXT NOT NULL,
+            object TEXT NOT NULL,
+            action TEXT NOT NULL,
+            request_id TEXT,
+            invocation_id TEXT,
+            result TEXT NOT NULL,
+            details TEXT NOT NULL DEFAULT '{}'
+        )
+        """,
+        "DROP TABLE audit_log",
+        "ALTER TABLE audit_log_v4 RENAME TO audit_log",
+        "CREATE INDEX idx_audit_log_ts ON audit_log (ts)",
+        "CREATE INDEX idx_audit_log_principal ON audit_log (principal)",
+        "CREATE INDEX idx_audit_log_action ON audit_log (action)",
+    ),
+)
+
 #: Ordered list of all applied migrations (append-only, never rewritten).
 MIGRATIONS: tuple[Migration, ...] = (
     _MIGRATION_1_INITIAL_SCHEMA,
     _MIGRATION_2_KV_INDEXES,
     _MIGRATION_3_PLUGIN_REGISTRY,
+    _MIGRATION_4_PERMISSION_REGISTERS,
 )
 
 #: Highest migration version known to this build.

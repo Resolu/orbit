@@ -16,6 +16,7 @@ import asyncio
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from orbit.core.sdkhost.capabilities import SdkCapabilitiesProvider
 from orbit.core.sdkhost.providers import (
     SdkConfigProvider,
     SdkEventProvider,
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
     from orbit.core.events.bus import EventBus
     from orbit.core.logging.system import LoggingSystem
     from orbit.core.manifest.model import PluginManifest
+    from orbit.core.permissions.capabilities import CapabilityRegistry
     from orbit.core.storage.manager import StorageManager
 
 __all__ = ["SdkContextFactory"]
@@ -50,6 +52,7 @@ class SdkContextFactory:
         storage: StorageManager | None = None,
         logging_system: LoggingSystem | None = None,
         ui_bridge: UiBridge | None = None,
+        capability_registry: CapabilityRegistry | None = None,
     ) -> None:
         self._event_bus = event_bus
         self._configuration = configuration
@@ -59,11 +62,26 @@ class SdkContextFactory:
         self._ui_bridge = ui_bridge
         if self._ui_bridge is None and event_bus is not None:
             self._ui_bridge = UiBridge(event_bus)
+        # Prompt 05-01: the Core-side capability exposure (PERM-004) is
+        # wired when the CapabilityRegistry is provided; without it the
+        # SDK proxy raises CapabilityUnavailable (not wired deployment).
+        self._capabilities_provider = (
+            SdkCapabilitiesProvider(capability_registry, event_bus)
+            if capability_registry is not None
+            else None
+        )
 
     @property
     def ui_bridge(self) -> UiBridge | None:
         """The Core navigation registry used by this factory."""
         return self._ui_bridge
+
+    @property
+    def capabilities_provider(self) -> SdkCapabilitiesProvider | None:
+        """The Core-side capability provider (runtime handlers of the
+        exposed capabilities; consumed by the invocation pipeline of
+        prompt 05-02)."""
+        return self._capabilities_provider
 
     def create_providers(
         self, *, plugin_id: str, manifest: PluginManifest, folder: Path
@@ -99,6 +117,7 @@ class SdkContextFactory:
             resources=SdkResourceProvider(folder),
             lifecycle=SdkLifecycleProvider(self._event_bus),
             ui=ui_provider,
+            capabilities=self._capabilities_provider,
         )
 
     def reconcile_ui(self, plugin_id: str) -> None:

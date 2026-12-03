@@ -13,6 +13,7 @@ change is a MAJOR preceded by a deprecation period of at least two MINOR.
 from __future__ import annotations
 
 __all__ = [
+    "CapabilityExposeError",
     "CapabilityNotFound",
     "CapabilityUnavailable",
     "OperationTimeout",
@@ -92,3 +93,15 @@ class QuotaExceeded(SdkError):
 
 class UiRegistrationError(SdkError):
     """A view did not satisfy the ``orbit.ui`` registration contract."""
+
+
+class CapabilityExposeError(SdkError):
+    """A capability could not be exposed through ``ctx.capabilities.expose``
+    (prompt 05-01, arch. 11 §2).
+
+    Raised when the call happens **outside** the Initialize window (same
+    rule as the other registrations, arch. 06 §3.1), when the definition is
+    malformed, when the same reference is already registered (double
+    registration, arch. 06 §3.1), or when the definition attempts to
+    declare a provider (PERM-004: the Core stamps the verified plugin
+    identity — an identity declared by the plugin is rejected)."""

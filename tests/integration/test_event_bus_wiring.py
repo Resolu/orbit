@@ -164,6 +164,11 @@ async def test_bus_stops_before_the_http_server(make_app) -> None:
     # CoreAdminApi (it consumes the plugin registry and the event bus): it
     # stops first, before the components it reads through (prompt 04-07,
     # view-descriptor-spec.md §7).
+    # Since 05-01 the permission truth layer (AuditLog, CapabilityRegistry,
+    # AuthorizationRegistry, CapabilityAvailabilityWatcher) is registered
+    # after the StorageManager and before the PluginRegistry: these
+    # components stop right after the plugin registry and before the
+    # StorageManager closes the internal base (CORE-003).
     assert stop_order == [
         "view-descriptors",
         "core-admin-api",
@@ -173,6 +178,10 @@ async def test_bus_stops_before_the_http_server(make_app) -> None:
         "runtime-manager",
         "plugin-loader",
         "plugin-registry",
+        "capability-availability",
+        "authorization-registry",
+        "capability-registry",
+        "audit-log",
         "storage",
         "configuration_manager",
         "event_bus",

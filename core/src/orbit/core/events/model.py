@@ -32,6 +32,8 @@ from orbit.core.events.patterns import (
 )
 
 __all__ = [
+    "CapabilityRegisteredData",
+    "CapabilityWithdrawnData",
     "ConfigChange",
     "ConfigChangedData",
     "ConfigInvalidData",
@@ -39,6 +41,7 @@ __all__ = [
     "EventMeta",
     "EventProducer",
     "EventTypeCatalogue",
+    "GrantChangedData",
     "OrbitEvent",
     "PluginStartedData",
     "PluginStateChangedData",
@@ -262,6 +265,43 @@ class UiNavigationChangedData(BaseModel):
     ui_version: str
 
 
+class CapabilityRegisteredData(BaseModel):
+    """Payload of ``plugin.<id>.capability.registered`` (prompt 05-01,
+    arch. 11 §1): published by the SDK host provider at every
+    ``ctx.capabilities.expose`` so the upper layers (UI, MCP) react without
+    coupling. Discovery ≠ authorization (ARCH-004): the event carries no
+    grant information."""
+
+    plugin_id: str
+    capability_ref: str
+    kind: str
+    name: str
+    major: int
+    version: str | None = None
+
+
+class CapabilityWithdrawnData(BaseModel):
+    """Payload of ``plugin.<id>.capability.withdrawn`` (prompt 05-01,
+    LC-006): the capability left the active inventory (Stop withdrawal
+    before ``on_stop``, or activation compensation)."""
+
+    plugin_id: str
+    capability_ref: str
+
+
+class GrantChangedData(BaseModel):
+    """Payload of ``core.grant.changed`` (prompt 05-01, arch. 12 §6): a
+    grant changed state (created/revoked/suspended/restored). The upper
+    layers (UI, MCP) react without coupling to the AuthorizationRegistry."""
+
+    grant_id: str
+    consumer: str
+    provider: str
+    capability: str
+    state: str
+    action: str
+
+
 class EventTypeCatalogue:
     """Typed catalogue mapping event types to their payload schema.
 
@@ -332,6 +372,9 @@ def build_core_catalogue() -> EventTypeCatalogue:
     catalogue.register("core.config.changed", ConfigChangedData)
     catalogue.register("core.config.invalid", ConfigInvalidData)
     catalogue.register("tool.invoked", ToolInvokedData)
+    catalogue.register("plugin.*.capability.registered", CapabilityRegisteredData)
+    catalogue.register("plugin.*.capability.withdrawn", CapabilityWithdrawnData)
+    catalogue.register("core.grant.changed", GrantChangedData)
     catalogue.register("ui.navigation.changed", UiNavigationChangedData)
     catalogue.register("ui.view.changed", UiViewChangedData)
     # Plugin event namespace (prompt 03-01): one pattern per allowed depth

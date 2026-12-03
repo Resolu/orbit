@@ -227,6 +227,34 @@ class UiProvider:
         raise NotImplementedError
 
 
+class CapabilitiesProvider:
+    """Host-side capability registration (prompt 05-01, arch. 11 §2).
+
+    The Core-side provider stamps the **verified** plugin identity onto the
+    reference (PERM-004) — the plugin never transmits it — and registers
+    the capability in the CapabilityRegistry together with its handler.
+    """
+
+    @abstractmethod
+    def expose_capability(
+        self,
+        *,
+        plugin_id: str,
+        plugin_version: str,
+        definition: Any,
+        handler: Callable[[Mapping[str, Any]], Any],
+    ) -> str:
+        """Register the capability of the verified provider and return its
+        canonical reference (``<kind>:<plugin-id>:<name>@<major>``)."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def withdraw_capability(self, plugin_id: str, ref: str) -> None:
+        """Withdraw one capability (LC-006: before ``on_stop`` — and on any
+        activation compensation, arch. 06 §6). Idempotent."""
+        raise NotImplementedError
+
+
 @dataclass(frozen=True, slots=True)
 class SdkProviders:
     """Bundle of host-side providers handed to a :class:`PluginContext`.
@@ -242,3 +270,4 @@ class SdkProviders:
     resources: ResourceProvider | None = None
     lifecycle: LifecycleProvider | None = None
     ui: UiProvider | None = None
+    capabilities: CapabilitiesProvider | None = None

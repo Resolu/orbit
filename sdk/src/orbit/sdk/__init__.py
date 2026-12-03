@@ -23,6 +23,7 @@ DEC-V25: keyring + encrypted files, SDK frontier), not an omission. See
 
 from __future__ import annotations
 
+from orbit.sdk.capabilities import CAPABILITIES_VERSION, CapabilityAccess, CapabilityDefinition
 from orbit.sdk.config import PluginConfig
 from orbit.sdk.context import PluginContext
 from orbit.sdk.contracts import (
@@ -53,9 +54,13 @@ from orbit.sdk.version import SDK_VERSION
 __version__ = SDK_VERSION
 
 __all__ = [
+    "CAPABILITIES_VERSION",
     "SDK_VERSION",
     "UI_VERSION",
     "BlobStore",
+    "CapabilityAccess",
+    "CapabilityDefinition",
+    "CapabilityExposeError",
     "CapabilityNotFound",
     "CapabilityUnavailable",
     "ConfigChange",

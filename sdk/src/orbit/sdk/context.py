@@ -15,10 +15,11 @@ Python's attribute model are out of scope (ARCH-007: permissions are not a
 sandbox).
 
 Surfaces deliberately **NOT exposed** in SDK 1.0 (prompt 03-01 task 12):
-``ctx.api``, ``ctx.tools``, ``ctx.mcp``, ``ctx.capabilities``,
-``ctx.permissions``, ``ctx.secrets`` (OQ-07: absence is a decision, not an
-omission) - they arrive in phases 05-08 as backward-compatible MINOR
-additions (DEC-P10, arch. 18 §2.1; see ``sdk/CHANGELOG.md``).
+``ctx.api``, ``ctx.tools``, ``ctx.mcp``, ``ctx.permissions``,
+``ctx.secrets`` (OQ-07: absence is a decision, not an omission) - they
+arrive in phases 05-08 as backward-compatible MINOR additions (DEC-P10,
+arch. 18 §2.1; see ``sdk/CHANGELOG.md``). ``ctx.capabilities`` (exposure
+side only) is added in SDK 1.1 by prompt 05-01.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from typing import Any
 
 from orbit.sdk._host import SdkProviders
 from orbit.sdk._state import ContextState, Identity
+from orbit.sdk.capabilities import CapabilityAccess
 from orbit.sdk.config import PluginConfig
 from orbit.sdk.events import EventBusAccess
 from orbit.sdk.lifecycle import LifecycleAccess
@@ -51,6 +53,7 @@ class PluginContext:
     """
 
     __slots__ = (
+        "_capabilities",
         "_config",
         "_events",
         "_lifecycle",
@@ -106,6 +109,7 @@ class PluginContext:
         self._events = EventBusAccess(state, providers.events)
         self._lifecycle = LifecycleAccess(state, providers.lifecycle)
         self._ui = UiAccess(state, providers.ui, registration_recorder)
+        self._capabilities = CapabilityAccess(state, providers.capabilities, registration_recorder)
 
     # ------------------------------------------------------- identity (SDK-001) ---
 
@@ -170,6 +174,16 @@ class PluginContext:
     def ui(self) -> UiAccess:
         """Navigation-only access to the Core ``orbit.ui`` contract."""
         return self._ui
+
+    @property
+    def capabilities(self) -> CapabilityAccess:
+        """Exposure of the plugin capabilities during Initialize (prompt
+        05-01, arch. 07 §3.7, arch. 11 §2): ``expose(definition, handler)``
+        registers the capability under the **verified** plugin identity
+        (PERM-004) and is withdrawn by the Core before ``on_stop``
+        (LC-006). The consumption side (discover/invoke/permissions)
+        arrives with the PermissionManager (prompt 05-02)."""
+        return self._capabilities
 
     # -------------------------------------------------- internals (Core-side) ---
 
