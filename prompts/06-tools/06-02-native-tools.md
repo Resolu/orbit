@@ -6,7 +6,7 @@
 | **Phase** | 06 — Système d'outils |
 | **Ordre** | 34 / 51 |
 | **Prérequis** | 06-01 VALIDATED · 00-03 VALIDATED · décision OQ-09 tranchée dans `prompts/reports/decisions-journal.md` |
-| **Statut** | À faire |
+| **Statut** | VALIDATED (2026-12-11) |
 
 ## 1. Rappel du contexte projet
 

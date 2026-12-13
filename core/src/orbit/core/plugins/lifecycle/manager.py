@@ -50,7 +50,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import secrets
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
@@ -75,6 +74,7 @@ from orbit.core.plugins.registry.states import PluginState
 from orbit.core.runtime.manager import RuntimeManager
 from orbit.core.runtime.model import PluginIdentity, ProcessExit, SubprocessHandle
 from orbit.core.sdkhost.factory import SdkContextFactory
+from orbit.core.security.identity import IdentityClaim, IdentityTokenRegistry
 from orbit.core.services import Service, ServiceState
 from orbit.core.storage.manager import StorageManager
 from orbit.sdk._host import SdkProviders
@@ -195,11 +195,12 @@ class PluginLifecycleContext(SdkPluginContext):
         plugin_id: str,
         version: str,
         providers: SdkProviders | None = None,
+        instance_id: str | None = None,
     ) -> None:
         super().__init__(
             plugin_id=plugin_id,
             plugin_version=version,
-            instance_id=uuid.uuid4().hex,
+            instance_id=instance_id or uuid.uuid4().hex,
             providers=providers if providers is not None else SdkProviders(),
             registration_recorder=self.register,
         )
@@ -372,6 +373,8 @@ class LifecycleManager(Service):
         context_factory: SdkContextFactory | None = None,
         runtime_manager: RuntimeManager | None = None,
         storage: StorageManager | None = None,
+        mcp_consumption: Any = None,
+        identity_registry: IdentityTokenRegistry | None = None,
     ) -> None:
         """Wire the manager.
 
@@ -397,6 +400,13 @@ class LifecycleManager(Service):
                 is refused with an explicit cause.
             storage: Optional StorageManager used to derive the durable
                 ``data_dir`` handed to a subprocess Host Agent.
+            mcp_consumption: Optional McpConsumptionManager (prompt 08-02):
+                its external server sessions are terminated at Stop, even
+                when the plugin never closed them itself (LC-006).
+            identity_registry: Optional per-activation identity token
+                registry (prompt 11-01, DEC-P08). A private one is created
+                when omitted; the bootstrap shares a single instance so the
+                IPC layer and the lifecycle verify the same claims.
         """
         super().__init__(
             name=_SERVICE_NAME,
@@ -410,6 +420,13 @@ class LifecycleManager(Service):
         self._context_factory = context_factory
         self._runtime_manager = runtime_manager
         self._storage = storage
+        self._mcp_consumption = mcp_consumption
+        # Prompt 11-01 (DEC-P08): one identity claim per activation. The
+        # token never reaches the SDK context; a subprocess receives it
+        # only through the authenticated IPC channel (arch. 09 §4.1).
+        self._identity_registry = (
+            identity_registry if identity_registry is not None else IdentityTokenRegistry()
+        )
         self._producer = event_bus.create_producer("lifecycle-manager")
         self._transitions: dict[str, TransitionHandle] = {}
         self._ledgers: dict[str, ActivationLedger] = {}
@@ -535,6 +552,24 @@ class LifecycleManager(Service):
         """Identifiers of every plugin with a transition in progress."""
         return tuple(sorted(self._transitions))
 
+    def health_inventory_snapshot(self, plugin_id: str) -> dict[str, Any] | None:
+        """Read-only activation inventory of one plugin (prompt 10-01).
+
+        Returns the SDK inventory snapshot (inventoried tasks/threads and the
+        last voluntary ``set_health`` report, arch. 07 §4) of the plugin's
+        current activation, or ``None`` when it has no context (not active).
+        Pure accessor: it mutates nothing and never drives a transition
+        (LC-002 stays here).
+        """
+        context = self._contexts.get(plugin_id)
+        if context is None:
+            return None
+        try:
+            snapshot: dict[str, Any] = context.lifecycle.inventory_snapshot()
+        except Exception:  # pragma: no cover - invalidated context race
+            return None
+        return snapshot
+
     # ------------------------------------------------------ transitions -----
 
     def _spawn(self, plugin_id: str, target: PluginState, coroutine: Any) -> TransitionHandle:
@@ -557,13 +592,20 @@ class LifecycleManager(Service):
         self._ledgers[plugin_id] = ledger
         context: PluginLifecycleContext | None = None
         loaded: Any = None
+        # Prompt 11-01 (DEC-P08): the instance identity and its token are
+        # emitted at activation, before any plugin code runs. The same
+        # instance_id reaches the in-process SDK context and, in
+        # subprocess, the Host Agent initialize parameters.
+        claim = self._identity_registry.issue(plugin_id)
         try:
             record = self._require_record(plugin_id)
             self._apply_state(plugin_id, PluginState.LOADING)
 
             manifest, folder = self._resolve_manifest(record)
             if manifest.runtime.mode == "subprocess":
-                await self._activate_subprocess(plugin_id, manifest, folder, ledger, timeouts)
+                await self._activate_subprocess(
+                    plugin_id, manifest, folder, ledger, timeouts, claim
+                )
                 return PluginState.ACTIVE
             loaded = self._loader.load(manifest, folder)
             # Prompt 03-01: the hooks receive the orbit.sdk.PluginContext
@@ -576,7 +618,11 @@ class LifecycleManager(Service):
                 else None
             )
             context = PluginLifecycleContext(
-                ledger, plugin_id=plugin_id, version=loaded.version, providers=providers
+                ledger,
+                plugin_id=plugin_id,
+                version=loaded.version,
+                providers=providers,
+                instance_id=claim.instance_id,
             )
             self._contexts[plugin_id] = context
 
@@ -589,6 +635,19 @@ class LifecycleManager(Service):
             # coherent.
             context._end_initialize()
             self._reconcile_declared_capabilities(manifest, ledger)
+            if self._context_factory is not None:
+                # Prompt 06-01: surface the registered-but-undeclared tools
+                # (the declared-but-unregistered half is already blocking
+                # through the generic MANIFEST-001 rule above).
+                self._context_factory.reconcile_tools(plugin_id, manifest)
+                # Prompt 07-01: the version-aware api reconciliation — a
+                # declared major never registered is blocking, a registered
+                # major without declaration is signalled.
+                self._context_factory.reconcile_apis(plugin_id, manifest)
+                # Prompt 08-01: same MANIFEST-001 bookkeeping for the MCP
+                # entries (declared-but-unregistered is blocking,
+                # registered-but-undeclared is signalled).
+                self._context_factory.reconcile_mcp(plugin_id, manifest)
             if manifest.ui is not None and manifest.ui.navigation:
                 if self._context_factory is None or self._context_factory.ui_bridge is None:
                     raise LifecycleReconciliationGap(
@@ -602,9 +661,15 @@ class LifecycleManager(Service):
             await self._run_hook(plugin_id, loaded.instance, "on_start", context, timeouts.start)
             self._apply_state(plugin_id, PluginState.ACTIVE)
             self._publish(f"plugin.{plugin_id}.started", {"plugin_id": plugin_id})
+            if self._context_factory is not None:
+                # Prompt 06-01: the manifest ``recommends.tools`` become
+                # activation suggestions (no grant — PERM-002/CUI-506).
+                self._context_factory.announce_tool_recommendations(plugin_id, manifest)
             logger.info("Plugin %r activated (Load → Initialize → Start)", plugin_id)
             return PluginState.ACTIVE
         except Exception as error:
+            # The failed activation leaves no valid identity behind.
+            self._identity_registry.revoke(plugin_id, instance_id=claim.instance_id)
             cause = self._failure_cause(plugin_id, "activate", error)
             await self._compensate(plugin_id, loaded, context, ledger)
             self._apply_state(plugin_id, PluginState.FAILED, cause=cause)
@@ -617,6 +682,7 @@ class LifecycleManager(Service):
         folder: Path,
         ledger: ActivationLedger,
         timeouts: LifecycleTimeouts,
+        claim: IdentityClaim,
     ) -> None:
         """Activate in subprocess mode: identical transitions, IPC transport.
 
@@ -640,11 +706,15 @@ class LifecycleManager(Service):
             if self._storage is not None
             else folder / ".orbit" / "data"
         )
-        instance_id = uuid.uuid4().hex
+        # Prompt 11-01: the instance id and the identity token come from
+        # the registry (the same claim as in-process). The token is handed
+        # to the Host Agent CLI/environment and verified on every IPC
+        # message (arch. 09 §4.1); it never reaches the SDK context.
+        instance_id = claim.instance_id
         identity = PluginIdentity(
             plugin_id=plugin_id,
             instance_id=instance_id,
-            token=secrets.token_urlsafe(32),
+            token=claim.token,
             session=uuid.uuid4().hex,
             plugin_dir=folder,
             manifest_path=folder / "orbit.plugin.yaml",
@@ -671,6 +741,17 @@ class LifecycleManager(Service):
         # CUI-1501: the registration window ends at the Initialize/Start
         # boundary, exactly as in-process (the Host Agent ends its own window).
         self._reconcile_declared_capabilities(manifest, ledger)
+        if self._context_factory is not None:
+            # Prompt 06-01: same tool reconciliation as in-process (an
+            # IPC-exposed tool is refused in v1, so this mostly covers the
+            # declared/undeclared bookkeeping of the manifest).
+            self._context_factory.reconcile_tools(plugin_id, manifest)
+            # Prompt 07-01: same version-aware api reconciliation as
+            # in-process — the IPC-registered routes land in the same
+            # Core dispatch table (API-IPC-001).
+            self._context_factory.reconcile_apis(plugin_id, manifest)
+            # Prompt 08-01: same MCP reconciliation as in-process.
+            self._context_factory.reconcile_mcp(plugin_id, manifest)
         if manifest.ui is not None and manifest.ui.navigation:
             if self._context_factory is None or self._context_factory.ui_bridge is None:
                 raise LifecycleReconciliationGap(
@@ -688,6 +769,10 @@ class LifecycleManager(Service):
         )
         self._apply_state(plugin_id, PluginState.ACTIVE)
         self._publish(f"plugin.{plugin_id}.started", {"plugin_id": plugin_id})
+        if self._context_factory is not None:
+            # Prompt 06-01: recommends.tools → activation suggestions, the
+            # decision screen of 06-03 consumes them (PERM-002: no grant).
+            self._context_factory.announce_tool_recommendations(plugin_id, manifest)
         logger.info("Plugin %r activated in subprocess mode (IPC lifecycle)", plugin_id)
 
     @staticmethod
@@ -745,6 +830,8 @@ class LifecycleManager(Service):
         except Exception:  # pragma: no cover - a concurrent transition wins
             logger.exception("Cannot record the process exit of plugin %r", plugin_id)
         self._satellites.pop(plugin_id, None)
+        # Prompt 11-01: a dead satellite leaves no valid identity claim.
+        self._identity_registry.revoke(plugin_id)
 
     async def _stop(self, plugin_id: str, *, deactivate: bool) -> PluginState:
         """Stop sequence with Core compensation (arch. 06 §3.4): registrations
@@ -816,6 +903,20 @@ class LifecycleManager(Service):
         # fails with PluginUnloaded (arch. 06 §3.1).
         if context is not None:
             context._invalidate()
+        # Prompt 11-01 (DEC-P08, SDK-002): the identity token of the
+        # activation is invalidated with the context. A process relaunched
+        # with the old token can no longer be authenticated.
+        self._identity_registry.revoke(plugin_id)
+
+        # Prompt 08-02 (MCP-CONS-002, LC-006): no external server session
+        # survives its plugin, even after a forced stop or a crashed agent.
+        # The termination is bounded (grace then process-group kill) so a
+        # misbehaving server can never block the Stop.
+        if self._mcp_consumption is not None:
+            try:
+                await asyncio.to_thread(self._mcp_consumption.stop_plugin, plugin_id)
+            except Exception:  # pragma: no cover - Stop must never block
+                logger.exception("Cannot stop the external MCP sessions of plugin %r", plugin_id)
 
         if failure is not None and not deactivate:
             # arch. 06 §6: a failed stop ends on the stable Failed state
@@ -988,6 +1089,8 @@ class LifecycleManager(Service):
                     "Unload during the compensation of %r failed (best effort)",
                     plugin_id,
                 )
+        # Prompt 11-01: a compensated activation keeps no identity claim.
+        self._identity_registry.revoke(plugin_id)
 
     def _journal_forced_stop(self, plugin_id: str, error: Exception) -> None:
         """Journalise the forced-stop incident (arch. 06 §3.4 alt timeout /

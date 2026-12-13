@@ -131,6 +131,7 @@ export const ACTIVE_SHORTCUTS: readonly ShortcutDefinition[] = [
   { id: 'dashboard', keys: 'g d', labelKey: 'shortcut.dashboard', group: 'navigation' },
   { id: 'plugins', keys: 'g p', labelKey: 'shortcut.plugins', group: 'navigation' },
   { id: 'logs', keys: 'g l', labelKey: 'shortcut.logs', group: 'navigation' },
+  { id: 'notifications', keys: 'g n', labelKey: 'shortcut.notifications', group: 'navigation' },
   { id: 'move', keys: 'up down', labelKey: 'shortcut.move', group: 'lists' },
   { id: 'bounds', keys: 'home end', labelKey: 'shortcut.bounds', group: 'lists' },
   { id: 'switch', keys: 'left right', labelKey: 'shortcut.switch', group: 'lists' },

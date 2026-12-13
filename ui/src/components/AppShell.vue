@@ -2,9 +2,11 @@
 import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 
 import DsToastHost from '@/components/ds/feedback/DsToastHost.vue'
+import DesktopCoreControl from '@/components/DesktopCoreControl.vue'
 import EnlargePrompt from '@/components/EnlargePrompt.vue'
 import FadeScrollArea from '@/components/FadeScrollArea.vue'
 import GlobalHeader from '@/components/GlobalHeader.vue'
+import NotificationBell from '@/components/notifications/NotificationBell.vue'
 import AppSidebar from '@/components/navigation/AppSidebar.vue'
 import CommandPalette from '@/components/navigation/CommandPalette.vue'
 import KeyboardHelp from '@/components/navigation/KeyboardHelp.vue'
@@ -17,16 +19,39 @@ import { useShellShortcuts } from '@/composables/useShellShortcuts'
 import { useViewport } from '@/composables/useViewport'
 import { translate } from '@/i18n'
 import { CoreAdminApiClient } from '@/services/core-api'
+import { isDesktopHost } from '@/services/desktop-host'
 import { HIGHLIGHT_DURATION_MS, highlightTarget } from '@/services/highlight'
 import {
   createCoreNavigationSource,
   NOOP_NAVIGATION_SOURCE,
   type NavigationEventSource,
 } from '@/services/navigation-events'
+import {
+  createCorePermissionSource,
+  type PermissionEventSource,
+} from '@/services/permission-events'
+import {
+  createCoreMonitoringEvents,
+  isHealthEvent,
+  parseHealthChanged,
+  type MonitoringEventsConnection,
+} from '@/services/monitoring-events'
+import {
+  applyRequestCreated,
+  applyRequestDecided,
+  countPendingRequests,
+} from '@/services/permissions'
 import { useNavigationStore } from '@/stores/navigation'
 import { currentLocationPath, useRouterStore } from '@/stores/router'
 import { useShellStore } from '@/stores/shell'
-import type { NavigationSnapshot } from '@/types/core-api'
+import { useViewPermissionsStore } from '@/stores/view-permissions'
+import type {
+  AccessRequest,
+  AccessRequestCreatedPayload,
+  AccessRequestDecidedPayload,
+  NavigationSnapshot,
+  UiEventEnvelope,
+} from '@/types/core-api'
 import type { NavigationEventPayload, PaletteMode } from '@/types/navigation'
 
 const props = withDefaults(
@@ -46,6 +71,14 @@ const props = withDefaults(
      * typed admin client; tests inject a fixture or `null` to skip.
      */
     navigationSnapshot?: (() => Promise<NavigationSnapshot | null>) | null
+    /** 05-04 — injectable permissions events seam (tests); production wires `/api/core/events`. */
+    permissionSource?: PermissionEventSource
+    /**
+     * 05-04 — injectable pending-requests fetcher for the sidebar badge
+     * (CUI-304, GET reconciliation); tests inject a fixture or `null` to
+     * skip. Production uses the typed admin client.
+     */
+    pendingRequestsSnapshot?: (() => Promise<{ items: AccessRequest[] } | null>) | null
   }>(),
   { activatingPlugins: 0, path: '', navigationEvents: () => [] },
 )
@@ -53,6 +86,7 @@ const props = withDefaults(
 const store = useShellStore()
 const navigation = useNavigationStore()
 const router = useRouterStore()
+const viewPermissions = useViewPermissionsStore()
 const viewport = useViewport()
 const reducedMotion = useReducedMotion()
 const healthFetch = () => props.fetchImpl ?? globalThis.fetch
@@ -60,12 +94,18 @@ const healthFetch = () => props.fetchImpl ?? globalThis.fetch
 const paletteOpen = ref(false)
 const paletteMode = ref<PaletteMode>('all')
 const helpOpen = ref(false)
+/** 13-02: the host bar only exists inside the Tauri desktop shell. */
+const desktopHost = isDesktopHost()
 const scrollArea = ref<{
   getScrollTop: () => number
   setScrollTop: (value: number) => void
 } | null>(null)
 
 let disconnect: (() => void) | null = null
+let permissionDisconnect: (() => void) | null = null
+let healthDisconnect: (() => void) | null = null
+/** Local pending-request list backing the sidebar badge (CUI-304). */
+let pendingRequests: AccessRequest[] = []
 
 function openPalette(mode: PaletteMode): void {
   helpOpen.value = false
@@ -134,6 +174,10 @@ onMounted(() => {
   void store.refreshHealth(healthFetch())
   router.setPath(props.path || currentLocationPath(), { history: 'none' })
   router.listen()
+  // UI-EVOL-03 / CUI-317+CUI-309: hide nav/search entries whose declared
+  // permission is not satisfied for the current principal. The Core
+  // revalidates at every real navigation (CUI-1701) — this is display-only.
+  navigation.setVisibilityFilter((item) => viewPermissions.isPermissionSatisfied(item.permission ?? null))
   for (const event of props.navigationEvents) navigation.applyEvent(event)
   // 04-08: reconcile the navigation registry by GET (DEC-T13) **before**
   // the live subscription, so a client opened after the Core registered
@@ -142,11 +186,44 @@ onMounted(() => {
   // failure falls back to the previous behaviour (live events only).
   void hydrateNavigation().then(() => {
     disconnect = navigation.connect(props.navigationSource ?? createCoreNavigationSourceSafely())
+    // UI-EVOL-03: the declared view permissions are evaluated Core-side
+    // once the navigation registry is known (and after every grant change,
+    // see the permission source below).
+    void viewPermissions.evaluateViews(navigation.views)
   })
+  // 05-04 — CUI-304: the pending access-requests badge follows the live
+  // `core.access.request.*` events; a GET reconciliation precedes the
+  // subscription (DEC-T13) and runs again on every resume.
+  void reconcilePendingRequests().then(() => {
+    const source = props.permissionSource ?? createCorePermissionSourceSafely()
+    const unsubscribe = source.subscribe(onPermissionEvent)
+    source.onResumeNeeded(() => {
+      void reconcilePendingRequests()
+      // A reconnect may have missed grant changes: re-evaluate everything.
+      viewPermissions.invalidate()
+      void viewPermissions.evaluateViews(navigation.views)
+    })
+    permissionDisconnect = unsubscribe
+  })
+  // 10-02 / CUI-207: the header indicator follows `plugin.<id>.health.changed`
+  // in real time (targeted aggregate update, no global re-render).
+  const healthConnection = createHealthSourceSafely()
+  if (healthConnection !== null) {
+    healthDisconnect = healthConnection.subscribe(onHealthEvent)
+    healthConnection.onResumeNeeded?.(() => void store.refreshHealth(healthFetch()))
+  }
   void nextTick(() => {
     scrollArea.value?.setScrollTop(router.readContext(router.path).scroll ?? 0)
   })
 })
+
+watch(
+  () => navigation.views,
+  (views) => {
+    void viewPermissions.evaluateViews(views)
+  },
+  { deep: false },
+)
 
 async function hydrateNavigation(): Promise<void> {
   if (props.navigationSnapshot === null) return
@@ -195,9 +272,93 @@ function createCoreNavigationSourceSafely(): NavigationEventSource {
   }
 }
 
+// ------------------------------------------------- 05-04 (CUI-304) ---
+function createCorePermissionSourceSafely(): PermissionEventSource {
+  try {
+    return createCorePermissionSource()
+  } catch {
+    // No WebSocket in this environment (tests, embedded host): the badge
+    // keeps the GET-reconciled count.
+    return {
+      subscribe: () => () => {},
+      onResumeNeeded: () => {},
+    }
+  }
+}
+
+function createHealthSourceSafely(): MonitoringEventsConnection | null {
+  try {
+    const connection = createCoreMonitoringEvents()
+    connection.client.connect()
+    return connection
+  } catch {
+    // No WebSocket in this environment (tests, embedded host): the header
+    // keeps the GET-measured aggregate.
+    return null
+  }
+}
+
+function onHealthEvent(event: UiEventEnvelope): void {
+  if (!isHealthEvent(event.type)) return
+  const payload = parseHealthChanged(event.payload)
+  if (payload === null) return
+  store.applyHealthEvent(payload)
+}
+
+function createPendingRequestsFetcher(): () => Promise<{ items: AccessRequest[] } | null> {
+  // Same construction rule as createCoreSnapshotFetcher (fetch binding).
+  const client = new CoreAdminApiClient(
+    props.fetchImpl === undefined
+      ? { tokenProvider: () => null }
+      : { tokenProvider: () => null, fetchImpl: props.fetchImpl },
+  )
+  return () => client.listAccessRequests({ state: 'pending' })
+}
+
+/** GET reconciliation of the badge count (initial + after every resume). */
+async function reconcilePendingRequests(): Promise<void> {
+  if (props.pendingRequestsSnapshot === null) return
+  try {
+    const requests = await (props.pendingRequestsSnapshot ?? createPendingRequestsFetcher())()
+    if (requests && Array.isArray(requests.items)) {
+      pendingRequests = requests.items
+      navigation.setPendingPermissionRequests(countPendingRequests(pendingRequests))
+    }
+  } catch {
+    // Best-effort: the badge keeps its previous value (CUI-304 keeps the
+    // count derived from the last known state).
+  }
+}
+
+function onPermissionEvent(event: unknown): void {
+  const parsed = event as { type?: string; payload?: Record<string, unknown> }
+  if (parsed.type === 'request.created') {
+    pendingRequests = applyRequestCreated(
+      pendingRequests,
+      parsed.payload as unknown as AccessRequestCreatedPayload,
+    )
+    navigation.setPendingPermissionRequests(countPendingRequests(pendingRequests))
+  } else if (parsed.type === 'request.decided') {
+    pendingRequests = applyRequestDecided(
+      pendingRequests,
+      parsed.payload as unknown as AccessRequestDecidedPayload,
+    )
+    navigation.setPendingPermissionRequests(countPendingRequests(pendingRequests))
+  } else if (parsed.type === 'grant.changed') {
+    // UI-EVOL-03: a grant change can flip a view permission; the cached
+    // answers are dropped and re-evaluated against the registry.
+    viewPermissions.invalidate()
+    void viewPermissions.evaluateViews(navigation.views)
+  }
+}
+
 onUnmounted(() => {
   disconnect?.()
   disconnect = null
+  permissionDisconnect?.()
+  permissionDisconnect = null
+  healthDisconnect?.()
+  healthDisconnect = null
   router.stop()
   if (highlightTimer !== null) {
     clearTimeout(highlightTimer)
@@ -228,10 +389,17 @@ onUnmounted(() => {
       @navigate="router.navigate($event)"
     >
       <template #activities><slot name="activities" /></template>
-      <template #notifications><slot name="notifications" /></template>
+      <template #notifications><slot name="notifications"><NotificationBell /></slot></template>
     </GlobalHeader>
 
     <TransverseBanner :kind="store.banner" :count="store.activatingPlugins" />
+
+    <!-- 13-02: desktop-only host capabilities (start/stop the Core, diagnostics). -->
+    <DesktopCoreControl
+      v-if="desktopHost"
+      @core-started="store.refreshHealth(healthFetch())"
+      @core-stopped="store.refreshHealth(healthFetch())"
+    />
 
     <div class="orbit-shell__body">
       <SidebarFrame :collapsed="store.sidebarCollapsed" @toggle="store.setSidebarCollapsed($event)">

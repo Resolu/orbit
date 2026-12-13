@@ -60,8 +60,9 @@ class TestIdentitySdk001:
         assert context.plugin_id == "fake-plugin"
         assert context.plugin_version == "1.2.3"
         assert context.instance_id == "instance-1"
-        # 1.2.0 adds the access-request surface (prompt 05-03, SDK-1.2).
-        assert context.sdk_version == SDK_VERSION == "1.2.0"
+        # 1.6.0 adds ctx.secrets and MCP consumption (prompt 08-02) on top
+        # of the MCP exposure surface (prompt 08-01, SDK-1.5).
+        assert context.sdk_version == SDK_VERSION == "1.9.0"
         with pytest.raises(AttributeError):
             context.plugin_id = "other-plugin"  # type: ignore[misc]
         with pytest.raises(AttributeError):
@@ -87,14 +88,13 @@ class TestIdentitySdk001:
 
 @pytest.mark.unit
 class TestSurfacesNotExposed:
-    @pytest.mark.parametrize(
-        "surface",
-        ["api", "tools", "mcp", "secrets"],
-    )
-    def test_absent_surfaces_raise(self, surface: str) -> None:
+    def test_unwired_secrets_surface_refuses_at_use_time(self) -> None:
+        # SDK 1.6: the surface exists, but a deployment without the encrypted
+        # store keeps it closed (CapabilityUnavailable at use time).
         context = make_context()
-        with pytest.raises(AttributeError):
-            getattr(context, surface)
+        assert context.secrets is not None
+        with pytest.raises(CapabilityUnavailable):
+            context.secrets.get("github_token")
 
     def test_exposed_services_only(self) -> None:
         context = make_context()
@@ -109,6 +109,10 @@ class TestSurfacesNotExposed:
             "capabilities",  # SDK 1.1 (prompt 05-01): the surface exists; its
             # provider may be unwired — refusal then happens at use time.
             "permissions",  # SDK 1.2 (prompt 05-03): same pattern.
+            "tools",  # SDK 1.3 (prompt 06-01): same pattern.
+            "api",  # SDK 1.4 (prompt 07-01): same pattern.
+            "mcp",  # SDK 1.5 (prompt 08-01): same pattern.
+            "secrets",  # SDK 1.6 (prompt 08-02): same pattern.
         ):
             assert getattr(context, service) is not None
 
@@ -210,6 +214,8 @@ class TestUnwiredServices:
             context.resources.read_text("asset.txt")
         with pytest.raises(CapabilityUnavailable):
             context.lifecycle.on_state_change(lambda change: None)
+        with pytest.raises(CapabilityUnavailable):
+            context.api.register("GET", "/x", lambda request: None, name="x")
 
 
 @pytest.mark.unit

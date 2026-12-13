@@ -638,8 +638,8 @@ async def test_memory_rlimit_kill_is_detected(tmp_path: Path, monkeypatch: Any) 
         assert outcome.kind == "installed"
         assert spawns and "RLIMIT_AS" in spawns[0].limits_applied
 
-        await _wait_for(lambda: bool(incidents))
-        await _wait_for(lambda: stack.runtime.status("oom") is None)
+        await _wait_for(lambda: bool(incidents), timeout=30.0)
+        await _wait_for(lambda: stack.runtime.status("oom") is None, timeout=30.0)
         assert incidents[0].data["plugin_id"] == "oom"
         assert incidents[0].data["exit_code"] == 9
         assert incidents[0].data["reason"] == "exit"

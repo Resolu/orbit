@@ -21,12 +21,21 @@ export interface ComponentHealth {
   state: string
 }
 
+/** HealthMonitor aggregate carried by GET /api/core/health (prompt 10-02). */
+export interface PluginHealthAggregate {
+  degraded: number
+  failed: number
+  tracked: number
+}
+
 export interface HealthSnapshot {
   status: HealthStatus
   components: readonly ComponentHealth[]
   /** `null` until the first measurement is received (CUI-202). */
   observedAt: number | null
   reason: HealthFailureReason
+  /** Plugin health aggregate (CUI-202); `null` when not reported. */
+  pluginHealth?: PluginHealthAggregate | null
 }
 
 export const INITIAL_HEALTH: HealthSnapshot = {

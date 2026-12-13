@@ -31,6 +31,7 @@ from typing import Any, BinaryIO, Final, cast
 
 from orbit.core.config.manager import ConfigurationManager
 from orbit.core.events.bus import EventBus
+from orbit.core.logging.redaction import register_secret
 from orbit.core.manifest.model import PluginManifest
 from orbit.core.plugins.installation.venv import venv_python
 from orbit.core.runtime.ipc_bridge import HostAgentBridge
@@ -157,6 +158,9 @@ class RuntimeManager(Service):
         applied, unavailable = apply_preexec_limits(effective_limits)
         preexec = build_preexec(effective_limits)
         token = identity.token or secrets.token_urlsafe(32)
+        # The identity token crosses the process boundary; register it on the
+        # redactor so no diagnostic log can ever print it in clear (SEC-004).
+        register_secret(token)
         argv = [
             str(python),
             "-m",
@@ -230,6 +234,7 @@ class RuntimeManager(Service):
             providers=providers,
             event_bus=self._event_bus,
             registration_observer=lambda params: self._observe_registration(handle, params),
+            ipc_timeout_ms=self._ipc_timeout_ms,
         )
         handle.bridge = bridge
         bridge.watch_config()

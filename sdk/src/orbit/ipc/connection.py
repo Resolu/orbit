@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import logging
 import queue
 import threading
 from collections.abc import Callable, Mapping
@@ -40,6 +41,8 @@ from orbit.ipc.schema import (
 from orbit.ipc.transport import Transport
 
 __all__ = ["IpcConnection", "RpcMessage"]
+
+logger = logging.getLogger("orbit.ipc")
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,11 +256,23 @@ class IpcConnection:
     def _authenticate(self, message: Mapping[str, Any]) -> RpcError | None:
         params = message["params"]
         if self._token is not None and params.get("token") != self._token:
+            # Incident journalised on the Core and Host sides alike: a stale
+            # token (plugin restarted) or a foreign process is refused, and
+            # the refusal is observable. The token itself is never logged.
+            logger.warning(
+                "IPC authentication refused (%s side): identity token mismatch "
+                "— stale or foreign session (DEC-P08)",
+                self._role,
+            )
             return RpcError(
                 "AuthenticationError",
                 "The IPC identity token does not match this session (DEC-P08)",
             )
         if self._session is not None and params.get("session") != self._session:
+            logger.warning(
+                "IPC authentication refused (%s side): session mismatch (DEC-P08)",
+                self._role,
+            )
             return RpcError(
                 "AuthenticationError",
                 "The IPC session does not match this session (DEC-P08)",

@@ -127,7 +127,7 @@ def _cmd_start() -> int:
         return 1
     app = OrbitApp(paths)
     try:
-        return asyncio.run(_run_core(app))
+        code = asyncio.run(_run_core(app))
     except OrbitStartupError as exc:
         logger.error("%s", exc)
         return 1
@@ -137,6 +137,14 @@ def _cmd_start() -> int:
     finally:
         with contextlib.suppress(OSError):
             pid_file.unlink(missing_ok=True)
+    if code == _RESTART_EXIT_CODE:
+        _reexec_process()
+    return code
+
+
+#: Internal exit code asking ``_cmd_start`` to replace the process image
+#: (prompt 04-11: the settings page restart action). Never returned to a shell.
+_RESTART_EXIT_CODE: int = 75
 
 
 async def _run_core(app: OrbitApp) -> int:
@@ -146,11 +154,42 @@ async def _run_core(app: OrbitApp) -> int:
         _install_signal_handler(loop, sig, stop_event)
     await app.start()
     logger.info("Orbit core is running; send SIGINT/SIGTERM (or `orbit stop`) to shut down")
-    await stop_event.wait()
-    logger.info("Shutdown requested; stopping the Orbit core...")
+    stop_task = asyncio.ensure_future(stop_event.wait())
+    restart_task = asyncio.ensure_future(app.restart_requested.wait())
+    try:
+        await asyncio.wait({stop_task, restart_task}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        stop_task.cancel()
+        restart_task.cancel()
+        await asyncio.gather(stop_task, restart_task, return_exceptions=True)
+    restarting = app.restart_requested.is_set()
+    logger.info(
+        "%s; stopping the Orbit core...",
+        "Restart requested" if restarting else "Shutdown requested",
+    )
     await app.stop()
+    if restarting:
+        logger.info("Orbit core stopped; restarting the process")
+        return _RESTART_EXIT_CODE
     logger.info("Orbit core stopped")
     return 0
+
+
+def _reexec_process() -> None:
+    """Replace the current process image (prompt 04-11 restart).
+
+    The graceful shutdown already released the HTTP port and the pid file is
+    rewritten by the new image (``_cmd_start``). Works both for
+    ``python -m orbit.core.cli`` and for the installed ``orbit`` console
+    script; no external supervisor is required.
+    """
+    argv0 = sys.argv[0]
+    if argv0.endswith("cli.py"):
+        argv = [sys.executable, "-m", "orbit.core.cli", *sys.argv[1:]]
+    else:
+        argv = [sys.executable, *sys.argv]
+    logger.info("Restarting Orbit: exec %s", " ".join(argv[1:]))
+    os.execv(sys.executable, argv)
 
 
 def _install_signal_handler(

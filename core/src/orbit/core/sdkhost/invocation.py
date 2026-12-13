@@ -43,7 +43,7 @@ import functools
 import json
 import logging
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from dataclasses import dataclass
@@ -72,6 +72,7 @@ from orbit.sdk.errors import (
     PermissionDenied,
     QuotaExceeded,
     SdkError,
+    ValidationFailed,
 )
 
 __all__ = ["CapabilityInvocationPipeline", "InvocationOptions"]
@@ -143,6 +144,8 @@ class CapabilityInvocationPipeline:
         handler_for: Any,
         host_loop: asyncio.AbstractEventLoop,
         options: InvocationOptions | None = None,
+        activity_observer: Callable[[str], None] | None = None,
+        failure_observer: Callable[..., None] | None = None,
     ) -> None:
         self._capability_registry = capability_registry
         self._permission_manager = permission_manager
@@ -151,10 +154,24 @@ class CapabilityInvocationPipeline:
         self._handler_for = handler_for
         self._host_loop = host_loop
         self._options = options if options is not None else InvocationOptions()
+        # Prompt 10-01: optional HealthMonitor hooks. They observe only the
+        # handler execution (never an authorization or quota refusal) and
+        # never change the canonical error the caller receives (GLOB-003).
+        self._activity_observer = activity_observer
+        self._failure_observer = failure_observer
 
     # ------------------------------------------------------------- entry ---
 
-    def invoke(self, *, consumer: str, ref: str, payload: Mapping[str, Any]) -> Any:
+    def invoke(
+        self,
+        *,
+        consumer: str,
+        ref: str,
+        payload: Mapping[str, Any],
+        timeout: float | None = None,
+        invocation_id: str | None = None,
+        handler_error: type[SdkError] = SdkError,
+    ) -> Any:
         """Run the full CORE-006 sequence for one invocation.
 
         The evaluation runs in the calling thread (thread-agnostic); the
@@ -168,6 +185,15 @@ class CapabilityInvocationPipeline:
                 consumer (a contract-level resolution arrives with the
                 multi-provider design, DEC-V30).
             payload: The invocation payload (must be JSON-ready).
+            timeout: Optional per-invocation wall-clock bound of the handler
+                (prompt 06-01: a tool's ``timeout_default`` or the explicit
+                call bound); ``None`` keeps the configured default.
+            invocation_id: Optional correlation id (prompt 06-01: the
+                ToolManager journals the same id as the invocation audit
+                entry); a fresh one is generated otherwise.
+            handler_error: The canonical SDK error raised when the handler
+                fails (``SdkError`` for capabilities, ``ToolError`` for
+                tools — arch. 14 §8).
 
         Returns:
             The handler result, validated against the declared output schema.
@@ -180,11 +206,13 @@ class CapabilityInvocationPipeline:
             CapabilityUnavailable: The provider is paused/stopping.
             QuotaExceeded: Frequency or payload-size quota exceeded —
                 audited, and never penalising another consumer.
+            ValidationFailed: The payload violates the declared input schema
+                or is not JSON-ready (rejected **before** the handler).
             OperationTimeout: The handler exceeded the configured timeout.
             SdkError: Any other Core-internal failure, converted (never a
                 raw exception, GLOB-003).
         """
-        invocation_id = uuid.uuid4().hex
+        invocation_id = invocation_id or uuid.uuid4().hex
         try:
             parsed = parse_capability_ref(ref)
         except CapabilityRefError as error:
@@ -207,9 +235,37 @@ class CapabilityInvocationPipeline:
         # 4. encadrement — quotas, payload validation, timeout.
         self._check_rate_quota(consumer, parsed, invocation_id)
         self._check_payload(consumer, parsed, payload, record.input_schema, invocation_id)
-        result = self._execute_handler(handler, dict(payload), parsed)
+        self._observe_activity(consumer)
+        try:
+            result = self._execute_handler(handler, dict(payload), parsed, timeout, handler_error)
+        except OperationTimeout:
+            self._observe_failure(consumer, timeout=True)
+            raise
+        except SdkError:
+            self._observe_failure(consumer, timeout=False)
+            raise
         self._validate_output(record.ref, record.output_schema, result)
         return result
+
+    def _observe_activity(self, consumer: str) -> None:
+        """Signal a handler execution as SDK activity (implicit heartbeat)."""
+        observer = self._activity_observer
+        if observer is None:
+            return
+        try:
+            observer(consumer)
+        except Exception:  # pragma: no cover - observation is best-effort
+            logger.debug("Activity observer failed for %r", consumer, exc_info=True)
+
+    def _observe_failure(self, consumer: str, *, timeout: bool) -> None:
+        """Signal a handler failure to the HealthMonitor (never re-raised)."""
+        observer = self._failure_observer
+        if observer is None:
+            return
+        try:
+            observer(consumer, timeout=timeout, cause_type=None if timeout else "handler")
+        except Exception:  # pragma: no cover - observation is best-effort
+            logger.debug("Failure observer failed for %r", consumer, exc_info=True)
 
     # ---------------------------------------------------------- internals ---
 
@@ -242,7 +298,7 @@ class CapabilityInvocationPipeline:
             serialized = json.dumps(payload, ensure_ascii=False)
         except (TypeError, ValueError) as error:
             msg = f"The invocation payload must be JSON-ready: {error}"
-            raise ValueError(msg) from error
+            raise ValidationFailed(msg) from error
         try:
             self._quota.check_payload(ref.kind, len(serialized.encode("utf-8")))
         except PayloadTooLargeError as error:
@@ -263,10 +319,15 @@ class CapabilityInvocationPipeline:
                     for error in errors
                 )
                 msg = f"Invalid invocation payload for {ref}: {details}"
-                raise ValueError(msg)
+                raise ValidationFailed(msg)
 
     def _execute_handler(
-        self, handler: Handler, payload: dict[str, Any], ref: CapabilityRef
+        self,
+        handler: Handler,
+        payload: dict[str, Any],
+        ref: CapabilityRef,
+        timeout: float | None,
+        handler_error: type[SdkError],
     ) -> Any:
         """Run the handler under the configured timeout (arch. 16 §5).
 
@@ -277,10 +338,16 @@ class CapabilityInvocationPipeline:
         Both regimes map every failure to the canonical SDK errors
         (GLOB-003: never a raw exception).
         """
-        timeout = self._options.handler_timeout_seconds
+        effective_timeout = (
+            timeout if timeout is not None else self._options.handler_timeout_seconds
+        )
         if self._on_host_loop():
-            return self._execute_handler_via_executor(handler, payload, ref, timeout)
-        return self._execute_handler_via_host_loop(handler, payload, ref, timeout)
+            return self._execute_handler_via_executor(
+                handler, payload, ref, effective_timeout, handler_error
+            )
+        return self._execute_handler_via_host_loop(
+            handler, payload, ref, effective_timeout, handler_error
+        )
 
     def _on_host_loop(self) -> bool:
         """Whether the calling thread is currently running the Core loop."""
@@ -290,7 +357,12 @@ class CapabilityInvocationPipeline:
             return False
 
     def _execute_handler_via_host_loop(
-        self, handler: Handler, payload: dict[str, Any], ref: CapabilityRef, timeout: float
+        self,
+        handler: Handler,
+        payload: dict[str, Any],
+        ref: CapabilityRef,
+        timeout: float,
+        handler_error: type[SdkError],
     ) -> Any:
         """Worker-thread caller: the handler runs on the Core loop (DEC-P02)."""
 
@@ -325,10 +397,15 @@ class CapabilityInvocationPipeline:
                 ref,
             )
             msg = f"The capability {ref} handler failed: {type(error).__name__}"
-            raise SdkError(msg) from error
+            raise handler_error(msg) from error
 
     def _execute_handler_via_executor(
-        self, handler: Handler, payload: dict[str, Any], ref: CapabilityRef, timeout: float
+        self,
+        handler: Handler,
+        payload: dict[str, Any],
+        ref: CapabilityRef,
+        timeout: float,
+        handler_error: type[SdkError],
     ) -> Any:
         """On-loop caller (a bounded DEC-P02 violation by the caller): the
         handler runs in the dedicated executor thread — a sync handler
@@ -358,7 +435,7 @@ class CapabilityInvocationPipeline:
                 ref,
             )
             msg = f"The capability {ref} handler failed: {error.cause_type}"
-            raise SdkError(msg) from error
+            raise handler_error(msg) from error
 
     @staticmethod
     def _run_bounded(handler: Handler, payload: dict[str, Any], timeout: float) -> Any:

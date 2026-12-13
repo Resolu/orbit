@@ -25,6 +25,8 @@ const emit = defineEmits<{ retry: [] }>()
     <span class="ds-state__description">
       {{ props.description || translate('ds.error.description') }}
     </span>
+    <!-- Optional canonical error detail (code, request id) from the caller. -->
+    <span v-if="$slots.detail" class="ds-state__detail"><slot name="detail" /></span>
     <DsButton v-if="props.retry" variant="secondary" @click="emit('retry')">
       {{ props.retryLabel || translate('ds.error.retry') }}
     </DsButton>

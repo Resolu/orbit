@@ -37,7 +37,15 @@ function coreToken(): string | null {
   return cachedToken
 }
 
+/**
+ * 13-01 — deployment under an arbitrary path (DEC-T04): the static build is
+ * served by the Core at `/` by default; set `VITE_BASE_PATH=/ui/` to publish
+ * it under a prefix. Asset URLs in `index.html` are rewritten accordingly.
+ */
+const basePath = process.env['VITE_BASE_PATH'] ?? '/'
+
 export default defineConfig({
+  base: basePath,
   plugins: [vue()],
   resolve: {
     alias: {

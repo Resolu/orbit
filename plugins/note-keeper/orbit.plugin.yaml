@@ -1,0 +1,63 @@
+apiVersion: 1
+id: note-keeper
+name: Note Keeper
+version: 0.1.0
+description: Keeps short notes in the plugin data space and exposes them as tools, a generic capability and a navigation view.
+author: Orbit Team <team@example.com>
+license: MIT
+
+orbit:
+  min: "0.1.0"
+sdk:
+  min: "1.9.0"
+
+entry:
+  module: plugin
+  factory: create_plugin
+
+runtime:
+  mode: in-process
+
+dependencies:
+  python: ">=3.12"
+  packages: []
+
+permissions:
+  recommended:
+    - tool:core:time.now@1
+    - event:publish:note-keeper.*
+
+capabilities:
+  - kind: tool
+    name: notes.add
+    description: Adds one short note to the local store.
+    inputSchema: schemas/capabilities/notes.add.schema.json
+  - kind: tool
+    name: notes.list
+    description: Lists the stored notes.
+    inputSchema: schemas/capabilities/notes.list.schema.json
+  - kind: generic
+    name: note-feed
+    version: "1"
+    description: Read-only feed of the stored notes consumed by other plugins.
+
+ui:
+  version: "1.0.0"
+  entry: "orbit://plugins/note-keeper/"
+  navigation:
+    - id: note-keeper.notes
+      label: Notes
+      icon: book-open
+      section: default
+      route: /plugins/note-keeper/notes
+      title: Notes
+      description: Stored notes of the Note Keeper plugin.
+
+config:
+  schema: schemas/config.schema.json
+  defaults:
+    max_notes: 50
+
+recommends:
+  tools:
+    - tool:core:time.now@1

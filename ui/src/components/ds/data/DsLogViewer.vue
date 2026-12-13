@@ -22,14 +22,27 @@ const props = withDefaults(
     maxLines?: number
     height?: string
     autoScroll?: boolean
+    /** Hide the built-in toolbar when the host page provides its own (04-10). */
+    hideToolbar?: boolean
+    /** External search term (used when toolbar is hidden). */
+    searchTerm?: string
+    /** Highlight/select a line id (04-10 detail panel). */
+    selectedId?: string | number | null
   }>(),
   {
     title: '',
     maxLines: DS_BEHAVIOUR.logMaxLines,
     height: 'calc(var(--orbit-space-16) * 6)',
     autoScroll: true,
+    hideToolbar: false,
+    searchTerm: '',
+    selectedId: null,
   },
 )
+
+const emit = defineEmits<{
+  select: [line: LogLine]
+}>()
 
 const toasts = useToastStore()
 const viewport = ref<HTMLElement | null>(null)
@@ -40,6 +53,8 @@ const autoFollow = ref(props.autoScroll)
 const pending = ref(0)
 const activeMatch = ref(0)
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
+
+const effectiveSearch = computed(() => (props.hideToolbar ? props.searchTerm : search.value))
 
 const levelOptions = computed<SelectOption[]>(() => [
   { value: 'all', label: translate('ds.log.level.all') },
@@ -87,19 +102,30 @@ const visible = computed(() =>
   })),
 )
 
-watch(search, (value) => {
+watch(effectiveSearch, (value) => {
   if (debounceTimer !== null) clearTimeout(debounceTimer)
   debounceTimer = setTimeout(() => {
     debounced.value = value
     activeMatch.value = 0
     scrollToLatest()
   }, DS_BEHAVIOUR.searchDebounceMs)
-})
+}, { immediate: true })
+
+watch(
+  () => props.autoScroll,
+  (value) => {
+    autoFollow.value = value
+    if (value) scrollToLatest()
+  },
+)
 
 watch(
   () => props.lines.length,
   (length, previous) => {
-    if (length <= previous) return
+    if (length <= previous) {
+      if (length < previous) pending.value = 0
+      return
+    }
     if (autoFollow.value) scrollToLatest()
     else pending.value += length - previous
   },
@@ -185,7 +211,7 @@ onUnmounted(() => {
 
 <template>
   <section class="ds-log" :aria-label="props.title || translate('ds.log.title')">
-    <div class="ds-log__toolbar">
+    <div v-if="!props.hideToolbar" class="ds-log__toolbar">
       <div class="ds-log__search">
         <DsSearchInput
           v-model="search"
@@ -238,9 +264,12 @@ onUnmounted(() => {
           v-for="{ line, index } in visible"
           :key="line.id ?? index"
           class="ds-log__line"
+          :class="{ 'ds-log__line--selected': props.selectedId != null && line.id === props.selectedId }"
           :data-level="line.level"
           :data-line-index="index"
           tabindex="0"
+          @click="emit('select', line)"
+          @keydown.enter.prevent="emit('select', line)"
         >
           <span class="ds-log__time" :title="line.time">{{ displayTime(line.time) }}</span>
           <span class="ds-log__level">{{ levelLabel(line.level) }}</span>

@@ -13,6 +13,7 @@ import contextlib
 import logging
 import socket
 from collections.abc import Generator
+from pathlib import Path
 from typing import Any
 
 import uvicorn
@@ -60,13 +61,14 @@ class CoreHttpServer(Service):
         port: int,
         start_timeout: float = 10.0,
         admin_api: Any = None,
+        ui_web_dir: Path | None = None,
     ) -> None:
         super().__init__("http-server")
         self._snapshot = snapshot
         self._host = host
         self._port = port
         self._start_timeout = start_timeout
-        self._app = create_core_http_app(snapshot, admin_api=admin_api)
+        self._app = create_core_http_app(snapshot, admin_api=admin_api, ui_web_dir=ui_web_dir)
         self._server: _CoreUvicornServer | None = None
         self._serve_task: asyncio.Task[None] | None = None
         self._socket: socket.socket | None = None

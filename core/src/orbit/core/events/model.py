@@ -34,6 +34,7 @@ from orbit.core.events.patterns import (
 __all__ = [
     "AccessRequestCreatedData",
     "AccessRequestDecidedData",
+    "ApiReconciliationData",
     "CapabilityRegisteredData",
     "CapabilityWithdrawnData",
     "ConfigChange",
@@ -44,6 +45,9 @@ __all__ = [
     "EventProducer",
     "EventTypeCatalogue",
     "GrantChangedData",
+    "NotificationCreatedData",
+    "NotificationReadData",
+    "NotificationRequestResolvedData",
     "OrbitEvent",
     "PluginStartedData",
     "PluginStateChangedData",
@@ -51,6 +55,8 @@ __all__ = [
     "PluginStoppingData",
     "ProcessKilledData",
     "ToolInvokedData",
+    "ToolRecommendedData",
+    "ToolReconciliationData",
     "UiNavigationChangedData",
     "UnknownEventTypeError",
     "build_core_catalogue",
@@ -196,6 +202,57 @@ class ToolInvokedData(BaseModel):
     caller: str
 
 
+class ToolRecommendedData(BaseModel):
+    """Payload of ``core.tool.recommended`` (prompt 06-01, arch. 14 §4).
+
+    Published once a plugin becomes active with a non-empty manifest
+    ``recommends.tools``: the decision screen (prompt 06-03, CUI-506)
+    shows the suggestions. The payload carries **suggestions only** —
+    no grant is created by the event (PERM-002, ARCH-004).
+    """
+
+    plugin_id: str
+    consumer: str
+    tools: tuple[str, ...] = ()
+
+
+class ToolReconciliationData(BaseModel):
+    """Payload of ``core.tool.reconciliation`` (prompt 06-01, MANIFEST-001).
+
+    Published at the end of Initialize when the registered tools and the
+    manifest declarations disagree. The ``missing`` half (declared but
+    never registered) is already **blocking** through the generic
+    lifecycle reconciliation (the activation fails and is compensated);
+    this event signals the ``undeclared`` half — an inventory
+    discrepancy surfaced, never a reason to stop a working provider.
+    """
+
+    plugin_id: str
+    registered: tuple[str, ...] = ()
+    declared: tuple[str, ...] = ()
+    undeclared: tuple[str, ...] = ()
+    missing: tuple[str, ...] = ()
+
+
+class ApiReconciliationData(BaseModel):
+    """Payload of ``core.api.reconciliation`` (prompt 07-01, MANIFEST-001).
+
+    Published at the end of Initialize when the registered api surfaces
+    and the manifest declarations disagree at the **major-version**
+    precision (API-VER-001: ``name@major`` is the surface identity). The
+    ``missing`` half (a declared major never registered) is **blocking**
+    through the version-aware reconciliation of the ApiGateway; this
+    event signals the ``undeclared`` half — an inventory discrepancy
+    surfaced, never a reason to stop a working provider.
+    """
+
+    plugin_id: str
+    registered: tuple[str, ...] = ()
+    declared: tuple[str, ...] = ()
+    undeclared: tuple[str, ...] = ()
+    missing: tuple[str, ...] = ()
+
+
 class PluginEventData(RootModel[dict[str, Any]]):
     """Permissive payload of the plugin event types (``event.*``), prompt
     03-01: the payload must be a **JSON-ready** mapping (declared schemas for
@@ -242,6 +299,24 @@ class ProcessKilledData(BaseModel):
     reason: str
     graceful: bool = False
     details: dict[str, Any] = Field(default_factory=dict)
+
+
+class PluginHealthChangedData(BaseModel):
+    """Payload of ``plugin.<id>.health.changed`` (prompt 10-01, arch. 16 §7).
+
+    Published by the HealthMonitor on every health change, consumable by the
+    UI (10-02) and by authorised plugins. ``status`` is the HealthMonitor
+    vocabulary (``healthy``/``degraded``/``failed``); ``cause`` is a readable
+    structured message (never a raw stack, ERR-003) and ``incident_id``
+    correlates with the persistent history.
+    """
+
+    plugin_id: str
+    status: str
+    previous_status: str | None = None
+    cause: str | None = None
+    incident_id: str | None = None
+    consecutive_failures: int = 0
 
 
 class UiNavigationChangedData(BaseModel):
@@ -291,6 +366,21 @@ class CapabilityWithdrawnData(BaseModel):
     capability_ref: str
 
 
+class McpSessionStateData(BaseModel):
+    """Payload of ``core.mcp.session.state`` (prompt 08-02, arch. 13 §4):
+    one external MCP session changed state (``connected`` /
+    ``disconnected`` / ``reconnecting``). Consumed by the UI (08-03); it
+    carries no secret and no server output."""
+
+    plugin_id: str
+    server: str
+    session_id: str
+    state: str
+    reason: str = ""
+    attempts: int = 0
+    attempt: int | None = None
+
+
 class GrantChangedData(BaseModel):
     """Payload of ``core.grant.changed`` (prompt 05-01, arch. 12 §6): a
     grant changed state (created/revoked/suspended/restored). The upper
@@ -334,6 +424,60 @@ class AccessRequestDecidedData(BaseModel):
     decision: str
     decided_by: str
     grant_id: str | None = None
+
+
+class NotificationCreatedData(BaseModel):
+    """Payload of ``core.notification.created`` (prompt 09-01, UI-EVOL-01,
+    ui 13 §2): one notification was persisted by the NotificationCenter.
+
+    The payload is the UI projection of the notification (the full model of
+    ui 13 §1 plus the current unread counter). It carries no authorization
+    decision and no plugin code: ``title``/``body`` are plain-text data
+    (CUI-1302).
+    """
+
+    notification_id: str
+    source: str
+    category: str
+    level: str
+    priority: str
+    title: str
+    body: str = ""
+    request_state: str | None = None
+    channels: tuple[str, ...] = ()
+    aggregation_count: int = 1
+    read: bool = False
+    created_at: str
+    unread_count: int = 0
+
+
+class NotificationReadData(BaseModel):
+    """Payload of ``core.notification.read`` (prompt 09-01, CUI-1303): one
+    or several notifications were marked read; ``unread_count`` is the bell
+    badge after the change."""
+
+    notification_ids: tuple[str, ...] = ()
+    unread_count: int = 0
+
+
+class NotificationRequestResolvedData(BaseModel):
+    """Payload of ``core.notification.request.resolved`` (prompt 09-02,
+    UI-EVOL-01, ui 13 §5): an action request reached its final state.
+
+    ``action_id`` is the chosen action for a human answer, ``None`` for an
+    expiration or a cancellation. The Core relays this response to the emitter
+    plugin but never executes the action (CUI-1308).
+    """
+
+    request_id: str
+    notification_id: str
+    source: str
+    state: str
+    action_id: str | None = None
+    answered_at: str | None = None
+    answered_by: str | None = None
+    resolved_at: str
+    unread_count: int = 0
 
 
 class EventTypeCatalogue:
@@ -403,14 +547,22 @@ def build_core_catalogue() -> EventTypeCatalogue:
     catalogue.register("plugin.*.stopping", PluginStoppingData)
     catalogue.register("plugin.*.stopped", PluginStoppedData)
     catalogue.register("plugin.*.process_killed", ProcessKilledData)
+    catalogue.register("plugin.*.health.changed", PluginHealthChangedData)
     catalogue.register("core.config.changed", ConfigChangedData)
     catalogue.register("core.config.invalid", ConfigInvalidData)
     catalogue.register("tool.invoked", ToolInvokedData)
+    catalogue.register("core.tool.recommended", ToolRecommendedData)
+    catalogue.register("core.tool.reconciliation", ToolReconciliationData)
+    catalogue.register("core.api.reconciliation", ApiReconciliationData)
     catalogue.register("plugin.*.capability.registered", CapabilityRegisteredData)
     catalogue.register("plugin.*.capability.withdrawn", CapabilityWithdrawnData)
     catalogue.register("core.grant.changed", GrantChangedData)
+    catalogue.register("core.mcp.session.state", McpSessionStateData)
     catalogue.register("core.access.request.created", AccessRequestCreatedData)
     catalogue.register("core.access.request.decided", AccessRequestDecidedData)
+    catalogue.register("core.notification.created", NotificationCreatedData)
+    catalogue.register("core.notification.read", NotificationReadData)
+    catalogue.register("core.notification.request.resolved", NotificationRequestResolvedData)
     catalogue.register("ui.navigation.changed", UiNavigationChangedData)
     catalogue.register("ui.view.changed", UiViewChangedData)
     # Plugin event namespace (prompt 03-01): one pattern per allowed depth

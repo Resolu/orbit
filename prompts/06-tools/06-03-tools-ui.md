@@ -6,7 +6,7 @@
 | **Phase** | 06 — Système d'outils |
 | **Ordre** | 35 / 51 |
 | **Prérequis** | 06-01 VALIDATED · 04-06 VALIDATED · 00-03 VALIDATED |
-| **Statut** | À faire |
+| **Statut** | VALIDATED (2026-12-11) |
 
 ## 1. Rappel du contexte projet
 

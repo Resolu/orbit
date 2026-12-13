@@ -6,6 +6,7 @@ import { icon, ICON_SIZES, iconNameFromName, type IconName } from '@/icons/regis
 import { CORE_SIDEBAR_SECTIONS, SETTINGS_SIDEBAR_ITEM } from '@/services/navigation-model'
 import { useNavigationStore } from '@/stores/navigation'
 import { useRouterStore } from '@/stores/router'
+import { useViewPermissionsStore } from '@/stores/view-permissions'
 import { CORE_VERSION, type SidebarItemDefinition } from '@/types/navigation'
 
 import SidebarItem from './SidebarItem.vue'
@@ -14,9 +15,19 @@ const props = withDefaults(defineProps<{ collapsed?: boolean }>(), { collapsed: 
 
 const navigation = useNavigationStore()
 const router = useRouterStore()
+const viewPermissions = useViewPermissionsStore()
 const navElement = ref<HTMLElement | null>(null)
 
-const pluginGroups = computed(() => navigation.activePluginGroups)
+/** CUI-317/UI-EVOL-03: hide plugin views whose declared permission is not
+ *  satisfied for the current principal (Core still revalidates on navigation). */
+const pluginGroups = computed(() =>
+  navigation.activePluginGroups
+    .map((group) => ({
+      ...group,
+      views: group.views.filter((view) => viewPermissions.isViewVisible(view)),
+    }))
+    .filter((group) => group.views.length > 0),
+)
 
 function itemActive(path: string): boolean {
   const route = router.route

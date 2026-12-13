@@ -62,6 +62,24 @@ UI_EVENT_PATTERNS: Final[tuple[str, ...]] = (
     "ui.view.changed",  # view descriptor mutations (03-06 §5.2, prompt 04-07)
     "core.config.changed",
     "core.config.invalid",
+    # Authorization and capability families consumed by the /permissions
+    # (05-04) and /tools (06-03) pages: live grants and access requests
+    # (CUI-304 badge, CUI-801 inline updates), the CUI-602 withdrawal
+    # signal (LC-006) and the registration/recommendation signals of the
+    # tool catalogue. Registered in the bus catalogue since 05-01/05-03/
+    # 06-01 but previously filtered out before the fan-out — the pages'
+    # WS paths silently received nothing.
+    "core.grant.changed",
+    "core.access.request.created",
+    "core.access.request.decided",
+    "plugin.*.capability.registered",
+    "plugin.*.capability.withdrawn",
+    "core.tool.recommended",
+    # NotificationCenter (prompt 09-01, UI-EVOL-01): the bell badge and the
+    # panel update in real time, without polling (CUI-1303/1304).
+    "core.notification.created",
+    "core.notification.read",
+    "core.notification.request.resolved",
 )
 
 #: Per-connection send-queue bound; a client failing to drain it is

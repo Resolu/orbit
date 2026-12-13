@@ -15,6 +15,7 @@
  * - malformed frames are dropped, never propagated (CUI-202).
  */
 
+import { coreToken } from '@/services/api-base'
 import type { UiEventEnvelope } from '@/types/core-api'
 
 /** Minimal surface of WebSocket used here (injection seam for tests). */
@@ -123,7 +124,8 @@ export class CoreEventsClient {
   }
 
   private buildUrl(): string {
-    const token = this.options.tokenProvider() ?? ''
+    // Explicit provider wins; the desktop shell injects the loopback token (13-02).
+    const token = this.options.tokenProvider() || coreToken() || ''
     const separator = this.options.url.includes('?') ? '&' : '?'
     return `${this.options.url}${separator}token=${encodeURIComponent(token)}`
   }

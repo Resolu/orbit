@@ -1,18 +1,29 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 
 import { translate } from '@/i18n'
 import type { TranslationKey } from '@/i18n'
 import DashboardPage from '@/components/dashboard/DashboardPage.vue'
+import PermissionsPage from '@/components/permissions/PermissionsPage.vue'
+import CapabilitiesPage from '@/components/capabilities/CapabilitiesPage.vue'
+import LogsPage from '@/components/logs/LogsPage.vue'
+import SettingsPage from '@/components/settings/SettingsPage.vue'
 import PluginsPage from '@/components/plugins/PluginsPage.vue'
 import PluginDetailPage from '@/components/plugins/PluginDetailPage.vue'
+import ToolsPage from '@/components/tools/ToolsPage.vue'
+import ApiPage from '@/components/api/ApiPage.vue'
+import McpPage from '@/components/mcp/McpPage.vue'
+import MonitoringPage from '@/components/monitoring/MonitoringPage.vue'
+import NotificationsPage from '@/components/notifications/NotificationsPage.vue'
 import PluginDisabledBanner from '@/components/plugin-view/PluginDisabledBanner.vue'
 import PluginViewHost from '@/components/plugin-view/PluginViewHost.vue'
 import PluginViewUnavailablePage from '@/components/plugin-view/PluginViewUnavailablePage.vue'
 import { iconNameFromName, type IconName } from '@/icons/registry'
 import { settingsCategory } from '@/services/settings'
+import { toolRefFromRouteParams } from '@/services/tools'
 import { useNavigationStore } from '@/stores/navigation'
 import { useRouterStore } from '@/stores/router'
+import { useViewPermissionsStore } from '@/stores/view-permissions'
 import type { ResolvedRoute, RouteName } from '@/types/navigation'
 
 import PlaceholderPage from './PlaceholderPage.vue'
@@ -21,6 +32,7 @@ const props = defineProps<{ route: ResolvedRoute }>()
 
 const navigation = useNavigationStore()
 const router = useRouterStore()
+const viewPermissions = useViewPermissionsStore()
 
 const TITLES: Partial<Record<RouteName, TranslationKey>> = {
   dashboard: 'nav.item.dashboard',
@@ -159,6 +171,33 @@ function goPlugins(): void {
 function goPluginDetail(pluginId: string): void {
   router.navigate(`/plugins/${encodeURIComponent(pluginId)}`)
 }
+
+// UI-EVOL-03 — the permission of the plugin view currently displayed is
+// evaluated Core-side as soon as it is known (direct URL included); while
+// the answer is unknown the entry stays visible (CUI-318 fallback) and the
+// Core still revalidates at every navigation (CUI-1701).
+const currentViewPermission = computed<string | null>(() =>
+  props.route.name === 'plugin-view' && props.route.view ? props.route.view.permission : null,
+)
+
+watch(
+  currentViewPermission,
+  (permission) => {
+    if (permission !== null) void viewPermissions.evaluatePermission(permission)
+  },
+  { immediate: true },
+)
+
+/** CUI-1702: a direct request to a plugin view whose permission is
+ * evaluated as not satisfied shows the dedicated screen — without
+ * disclosing the protected target. */
+const pluginViewDenied = computed(
+  () =>
+    props.route.name === 'plugin-view' &&
+    props.route.view !== undefined &&
+    props.route.view.permission !== null &&
+    !viewPermissions.isPermissionSatisfied(props.route.view.permission),
+)
 </script>
 
 <template>
@@ -195,6 +234,74 @@ function goPluginDetail(pluginId: string): void {
 
   <!-- 04-05: the Dashboard replaces the 04-03 placeholder. -->
   <DashboardPage v-else-if="props.route.name === 'dashboard'" />
+
+  <!-- 05-04: the /permissions page replaces the 04-03 placeholder. -->
+  <PermissionsPage v-else-if="props.route.name === 'permissions'" />
+
+  <!-- 06-03: the /tools page (catalogue + Accès par plugin) and the
+       CUI-312 deep-linkable detail route (the panel opens over the
+       catalogue with the route-resolved reference). -->
+  <ToolsPage
+    v-else-if="props.route.name === 'tools'"
+    :initial-ref="null"
+  />
+  <ToolsPage
+    v-else-if="props.route.name === 'tool-detail'"
+    :initial-ref="toolRefFromRouteParams(props.route.params['provider'] ?? '', props.route.params['name'] ?? '')"
+  />
+
+  <!-- 07-03: the /api page and the CUI-312 deep-linkable route detail. -->
+  <ApiPage v-else-if="props.route.name === 'api'" />
+  <ApiPage
+    v-else-if="props.route.name === 'api-route'"
+    :initial-route="{
+      pluginId: props.route.params['pluginId'] ?? '',
+      apiName: props.route.params['apiName'] ?? '',
+      version: props.route.params['version'] ?? '',
+    }"
+  />
+
+  <!-- 08-03: the /mcp page (exposure, external servers, clients, errors). -->
+  <McpPage v-else-if="props.route.name === 'mcp'" />
+
+  <!-- 09-03: the /notifications history page. -->
+  <NotificationsPage v-else-if="props.route.name === 'notifications'" />
+
+  <!-- 10-02: the /monitoring supervision page (health, incidents, plugins). -->
+  <MonitoringPage v-else-if="props.route.name === 'monitoring'" />
+
+  <!-- 04-09: the /capabilities page (read-only catalogue). -->
+  <CapabilitiesPage
+    v-else-if="props.route.name === 'capabilities' || props.route.name === 'capability-detail'"
+    :initial-ref="props.route.name === 'capability-detail' ? (props.route.params['ref'] ?? null) : null"
+  />
+
+  <!-- 04-10: the /logs page (diagnostic, read-only). -->
+  <LogsPage v-else-if="props.route.name === 'logs'" />
+
+  <!-- 04-11: the /settings page (Core configuration + UI preferences). -->
+  <SettingsPage v-else-if="props.route.name === 'settings'" category="general" />
+  <SettingsPage
+    v-else-if="props.route.name === 'settings-category'"
+    :category="props.route.params['category'] ?? 'general'"
+  />
+
+  <!-- UI-EVOL-03/CUI-1702: direct URL to a plugin view whose permission is
+       not satisfied — dedicated screen, no disclosure of the target. -->
+  <PlaceholderPage
+    v-else-if="pluginViewDenied"
+    :title="translate('page.notAuthorized.title')"
+    :description="`${translate('page.notAuthorized.description')} ${translate(
+      'page.notAuthorized.placeholder',
+    )}`"
+    icon-name="lock"
+    :badge="translate('page.placeholder.badge')"
+    :empty-title="translate('page.notAuthorized.title')"
+    :action-label="translate('page.notAuthorized.action')"
+    target-id="not-authorized"
+    page="not-authorized"
+    @action="goHome"
+  />
 
   <!-- 04-06: the Plugins pages replace the 04-03 placeholders. -->
   <PluginsPage v-else-if="props.route.name === 'plugins'" />

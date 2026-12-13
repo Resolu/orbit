@@ -34,7 +34,7 @@ export interface BuildSearchIndexInput {
   pluginGroups: readonly PluginGroup[]
   /** CUI-310 extension point: plugin-declared business objects. */
   ecosystemItems?: readonly SearchItem[]
-  /** CUI-309 seam; inactive (everything visible) while phase 05 does not exist. */
+  /** CUI-309: hide entries not permitted for the current principal (UI-EVOL-03). */
   isVisible?: (item: SearchItem) => boolean
 }
 
@@ -145,6 +145,7 @@ function pluginViewItems(groups: readonly PluginGroup[]): SearchItem[] {
         keywords: `${view.viewId} ${view.label} ${group.label} ${view.title ?? ''}`,
         targetId: view.viewId,
         path: view.route,
+        permission: view.permission,
         ...(disabled
           ? {
               disabled: true,

@@ -154,11 +154,20 @@ def _socket_pair() -> tuple[
     ), (left, right)
 
 
-def in_memory_pair() -> tuple[IpcConnection, IpcConnection, tuple[socket.socket, socket.socket]]:
-    """Build two authenticated IPC connections linked by a socket pair."""
+def in_memory_pair(
+    *,
+    session: str = "pair-session",
+    core_token: str = "pair-token",
+    host_token: str = "pair-token",
+) -> tuple[IpcConnection, IpcConnection, tuple[socket.socket, socket.socket]]:
+    """Build two authenticated IPC connections linked by a socket pair.
+
+    ``core_token``/``host_token`` may differ to model a restarted plugin
+    still presenting its previous identity token (prompt 11-01).
+    """
     transports, sockets = _socket_pair()
-    core = IpcConnection(transports[0], role="core", token="pair-token", session="pair-session")
-    host = IpcConnection(transports[1], role="host", token="pair-token", session="pair-session")
+    core = IpcConnection(transports[0], role="core", token=core_token, session=session)
+    host = IpcConnection(transports[1], role="host", token=host_token, session=session)
     return core, host, sockets
 
 

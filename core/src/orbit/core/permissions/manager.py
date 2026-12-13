@@ -413,6 +413,37 @@ class PermissionManager(Service):
         )
 
     @staticmethod
+    def _event_pattern_covers(pattern: str, ref: CapabilityRef) -> bool:
+        """Whether an event grant ``pattern`` covers the concrete ``ref``.
+
+        The grant and the concrete event share the operation
+        (``publish``/``subscribe``). A ``*`` segment matches exactly one
+        segment, except a **trailing** ``*`` which covers the rest of the
+        namespace (the documented grant example
+        ``event:publish:github-connector.*`` must cover the multi-segment
+        event types of that plugin). A grant for another plugin's event
+        namespace never covers this one.
+        """
+        try:
+            grant_ref = parse_capability_ref(pattern)
+        except CapabilityRefError:
+            return False
+        if grant_ref.kind != "event" or grant_ref.provider != ref.provider:
+            return False
+        grant_segments = tuple(grant_ref.name.split("."))
+        concrete_segments = tuple(ref.name.split("."))
+        if len(grant_segments) > len(concrete_segments):
+            return False
+        for index, grant_segment in enumerate(grant_segments):
+            if grant_segment == "*":
+                if index == len(grant_segments) - 1:
+                    return True  # trailing wildcard: covers the remainder
+                continue  # middle wildcard: exactly one segment
+            if grant_segment != concrete_segments[index]:
+                return False
+        return len(grant_segments) == len(concrete_segments)
+
+    @staticmethod
     def _event_grant_covers(grant: Grant, ref: CapabilityRef) -> bool:
         """Whether one persisted event grant covers the concrete reference.
 
@@ -422,27 +453,12 @@ class PermissionManager(Service):
         """
         if grant.capability == str(ref):
             return True
-        try:
-            grant_ref = parse_capability_ref(grant.capability)
-        except CapabilityRefError:
-            return False
-        if grant_ref.kind != "event" or grant_ref.provider != ref.provider:
-            return False
-        grant_segments = tuple(grant_ref.name.split("."))
-        concrete_segments = tuple(ref.name.split("."))
-        if len(concrete_segments) != len(grant_segments):
-            return False
-        for grant_segment, concrete_segment in zip(grant_segments, concrete_segments, strict=True):
-            if grant_segment != "*" and grant_segment != concrete_segment:
-                return False
-        return True
+        return PermissionManager._event_pattern_covers(grant.capability, ref)
 
     def _event_grants_by_pattern(self, consumer: str, ref: CapabilityRef) -> list[Grant]:
-        """Event grants of the consumer whose pattern may cover ``ref``."""
+        """Event grants of the consumer whose pattern covers ``ref``."""
         candidates = self._authorization_registry.list(consumer=consumer)
-        return [
-            grant for grant in candidates if grant.capability.startswith(f"event:{ref.provider}:")
-        ]
+        return [grant for grant in candidates if self._event_pattern_covers(grant.capability, ref)]
 
     def _decision(
         self,

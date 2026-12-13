@@ -1,6 +1,7 @@
 import type { SettingCategory } from '@/types/navigation'
+import type { TranslationKey } from '@/i18n'
 
-/** Categories of the Settings page (ui/14 §2); pages arrive in 04-11. */
+/** Categories of the Settings page (ui 14 §2); pages arrive in 04-11. */
 export const SETTINGS_CATEGORIES: readonly SettingCategory[] = [
   { slug: 'general', labelKey: 'settings.category.general', icon: 'settings' },
   { slug: 'plugins', labelKey: 'settings.category.plugins', icon: 'plugins' },
@@ -10,8 +11,27 @@ export const SETTINGS_CATEGORIES: readonly SettingCategory[] = [
   { slug: 'monitoring', labelKey: 'settings.category.monitoring', icon: 'monitoring' },
   { slug: 'interface', labelKey: 'settings.category.interface', icon: 'panelRight' },
   { slug: 'storage', labelKey: 'settings.category.storage', icon: 'folderTree' },
+  { slug: 'about', labelKey: 'settings.category.about', icon: 'info' },
 ]
 
 export function settingsCategory(slug: string): SettingCategory | undefined {
   return SETTINGS_CATEGORIES.find((category) => category.slug === slug)
 }
+
+/** Secondary-navigation grouping of the settings page (ui 14 §2). */
+export interface SettingsNavGroup {
+  id: 'core' | 'ui' | 'system' | 'about'
+  labelKey: TranslationKey
+  categories: readonly string[]
+}
+
+export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
+  { id: 'core', labelKey: 'settings.group.core', categories: ['general', 'plugins', 'logs', 'storage'] },
+  {
+    id: 'ui',
+    labelKey: 'settings.group.ui',
+    categories: ['interface', 'notifications', 'monitoring'],
+  },
+  { id: 'system', labelKey: 'settings.group.system', categories: ['system'] },
+  { id: 'about', labelKey: 'settings.group.about', categories: ['about'] },
+]

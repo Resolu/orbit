@@ -67,6 +67,29 @@ export const useShellStore = defineStore('shell', () => {
     }
   }
 
+  /**
+   * Targeted update of the header aggregate from one health event
+   * (CUI-207, DASH-008): only the plugin counts change, never a refetch or a
+   * global re-render. The previous level is subtracted exactly once.
+   */
+  function applyHealthEvent(payload: {
+    status: string
+    previous_status: string | null
+  }): void {
+    const current = health.value.pluginHealth
+    if (!current) return
+    let degraded = current.degraded
+    let failed = current.failed
+    if (payload.previous_status === 'degraded') degraded = Math.max(0, degraded - 1)
+    if (payload.previous_status === 'failed') failed = Math.max(0, failed - 1)
+    if (payload.status === 'degraded') degraded += 1
+    if (payload.status === 'failed') failed += 1
+    health.value = {
+      ...health.value,
+      pluginHealth: { ...current, degraded, failed },
+    }
+  }
+
   /** Offline always wins over startup (UI 02 §2.1). */
   const banner = computed<BannerKind>(() => {
     if (health.value.status === 'offline') return 'offline'
@@ -86,6 +109,7 @@ export const useShellStore = defineStore('shell', () => {
     setSidebarCollapsed,
     applyRegime,
     refreshHealth,
+    applyHealthEvent,
     setShellState: (next: ShellState) => {
       shellState.value = next
     },

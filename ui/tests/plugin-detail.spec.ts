@@ -204,8 +204,8 @@ describe('plugin detail — adaptive tabs (CUI-508)', () => {
     expect(text).toContain('Views')
     expect(text).toContain('Logs')
     expect(text).not.toContain('MCP')
-    // Permissions tab stays hidden in v1 (phase 05).
-    expect(text).not.toContain('Permissions')
+    // 05-04: Permissions tab is present (ui 05 §3.1).
+    expect(text).toContain('Permissions')
   })
 
   it('hides the Configuration tab without a declared config schema', async () => {

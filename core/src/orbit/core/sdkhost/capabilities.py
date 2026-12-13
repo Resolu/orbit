@@ -78,6 +78,7 @@ class SdkCapabilitiesProvider(CapabilitiesProvider):
         invocation_options: InvocationOptions | None = None,
         authorization_registry: AuthorizationRegistry | None = None,
         request_registry: AccessRequestRegistry | None = None,
+        quota_enforcer: QuotaEnforcer | None = None,
     ) -> None:
         self._registry = registry
         self._event_bus = event_bus
@@ -92,10 +93,32 @@ class SdkCapabilitiesProvider(CapabilitiesProvider):
         # read surface stays closed rather than answering without checks.
         self._authorization_registry = authorization_registry
         self._request_registry = request_registry
+        # Prompt 06-01: the capabilities and the tools share one quota
+        # enforcer — one counter per (consumer, capability ref), never a
+        # double count between ``ctx.capabilities`` and ``ctx.tools``.
+        self._quota_enforcer = quota_enforcer
         self._pipeline: CapabilityInvocationPipeline | None = None
         self._host_loop: asyncio.AbstractEventLoop | None = None
+        # Prompt 10-01: HealthMonitor observation hooks (optional).
+        self._activity_observer: Callable[[str], None] | None = None
+        self._failure_observer: Callable[..., None] | None = None
 
     # ---------------------------------------------------------------- wiring --
+
+    def set_observers(
+        self,
+        *,
+        activity: Callable[[str], None] | None = None,
+        failure: Callable[..., None] | None = None,
+    ) -> None:
+        """Wire the optional HealthMonitor observers (prompt 10-01).
+
+        They observe the handler execution only and never alter the
+        canonical SDK error returned to the caller (GLOB-003).
+        """
+        self._activity_observer = activity
+        self._failure_observer = failure
+        self._pipeline = None  # rebuilt with the new observers
 
     def set_host_loop(self, host_loop: asyncio.AbstractEventLoop) -> None:
         """Bind the Core asyncio loop (DEC-P02) used to run the handlers.
@@ -126,14 +149,20 @@ class SdkCapabilitiesProvider(CapabilitiesProvider):
                 capability_registry=self._registry,
                 permission_manager=self._permission_manager,
                 audit_log=self._audit_log,
-                quota_enforcer=QuotaEnforcer(
-                    self._invocation_options.quota_options
-                    if self._invocation_options is not None
-                    else None
+                quota_enforcer=(
+                    self._quota_enforcer
+                    if self._quota_enforcer is not None
+                    else QuotaEnforcer(
+                        self._invocation_options.quota_options
+                        if self._invocation_options is not None
+                        else None
+                    )
                 ),
                 handler_for=self.handler_for_ref,
                 host_loop=self._host_loop,
                 options=self._invocation_options,
+                activity_observer=self._activity_observer,
+                failure_observer=self._failure_observer,
             )
         return self._pipeline
 

@@ -9,12 +9,14 @@ const props = withDefaults(
     label: string
     variant?: 'neutral' | 'accent' | 'status' | 'mono'
     state?: FunctionalState
+    /** `false` keeps the full label instead of the default 20-char ellipsis. */
+    truncate?: boolean
   }>(),
-  { variant: 'neutral' },
+  { variant: 'neutral', truncate: true },
 )
 
 const shown = computed(() =>
-  props.label.length > 20 ? `${props.label.slice(0, 19)}…` : props.label,
+  props.truncate && props.label.length > 20 ? `${props.label.slice(0, 19)}…` : props.label,
 )
 const style = computed(() =>
   props.variant === 'status' && props.state

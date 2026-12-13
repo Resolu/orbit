@@ -410,6 +410,10 @@ function stateStyle(state: FunctionalState): Record<string, string> {
     <section class="ds-gallery__section">
       <h2 class="ds-gallery__section-title">Data display</h2>
       <div class="ds-gallery__stack">
+        <DsRefDisplay value="tool:core.http-request@1" />
+        <DsRefDisplay value="plugin:github-connector" link="/plugins/github-connector" />
+      </div>
+      <div class="ds-gallery__stack">
         <DsBadge label="Neutral" />
         <DsBadge label="Accent" variant="accent" />
         <DsBadge label="0123456789abcdef" variant="mono" />

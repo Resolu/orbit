@@ -21,6 +21,10 @@ ENV_ORBIT_HOME: str = "ORBIT_HOME"
 #: Name of the environment variable overriding the plugins directory.
 ENV_ORBIT_PLUGINS_DIR: str = "ORBIT_PLUGINS_DIR"
 
+#: Name of the environment variable overriding the served web UI directory
+#: (prompt 13-01; default ``<orbit-home>/web``).
+ENV_ORBIT_WEB_DIR: str = "ORBIT_WEB_DIR"
+
 # --- Shared constants: documented default locations ---
 
 #: Default Orbit home directory as a portable string (``~`` is expanded by
@@ -33,10 +37,15 @@ DEFAULT_ORBIT_HOME_WINDOWS: str = "%APPDATA%\\orbit"
 #: Name of the plugins directory inside the Orbit home.
 DEFAULT_PLUGINS_DIR_NAME: str = "plugins"
 
+#: Name of the served web UI directory inside the Orbit home (prompt 13-01).
+DEFAULT_WEB_DIR_NAME: str = "web"
+
 __all__ = [
     "DEFAULT_ORBIT_HOME",
     "DEFAULT_ORBIT_HOME_WINDOWS",
     "DEFAULT_PLUGINS_DIR_NAME",
+    "DEFAULT_WEB_DIR_NAME",
     "ENV_ORBIT_HOME",
     "ENV_ORBIT_PLUGINS_DIR",
+    "ENV_ORBIT_WEB_DIR",
 ]

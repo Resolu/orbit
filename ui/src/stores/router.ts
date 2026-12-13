@@ -44,6 +44,19 @@ export const useRouterStore = defineStore('router', () => {
 
   const path = ref('/dashboard')
   let listening = false
+  let navigationGuard: ((next: string) => boolean) | null = null
+
+  /**
+   * Install an in-app navigation guard (prompt 04-11, CUI-1402): returning
+   * `false` cancels the navigation so a page can ask before discarding
+   * unsaved work. The returned function unregisters it.
+   */
+  function setGuard(guard: ((next: string) => boolean) | null): () => void {
+    navigationGuard = guard
+    return () => {
+      if (navigationGuard === guard) navigationGuard = null
+    }
+  }
 
   const route = computed<ResolvedRoute>(() => resolvePath(path.value, navigation.views))
 
@@ -60,6 +73,7 @@ export const useRouterStore = defineStore('router', () => {
   function setPath(next: string, options: SetPathOptions = {}): void {
     const normalized = normalizeFullPath(next)
     if (normalized === path.value) return
+    if (navigationGuard !== null && !navigationGuard(normalized)) return
     path.value = normalized
     writeHistory(normalized, options.history ?? 'none')
   }
@@ -166,6 +180,7 @@ export const useRouterStore = defineStore('router', () => {
     breadcrumbs,
     title,
     setPath,
+    setGuard,
     navigate,
     syncFromLocation,
     listen,

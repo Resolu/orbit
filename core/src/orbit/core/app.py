@@ -18,6 +18,7 @@ the ``overrides`` layer (used by tests and tooling).
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Callable, Mapping
@@ -25,23 +26,32 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from orbit.core.api.keys import ApiKeyStore
 from orbit.core.api.service import CoreAdminApi
+from orbit.core.api_gateway.gateway import ApiGateway
 from orbit.core.config.errors import ConfigurationError
 from orbit.core.config.manager import ConfigurationManager
 from orbit.core.defaults import (
+    DEFAULT_ACTION_REQUEST_EXPIRATION_INTERVAL_SECONDS,
     DEFAULT_HTTP_START_TIMEOUT_SECONDS,
     DEFAULT_PLUGINS_STOP_TIMEOUT_SECONDS,
     DEFAULT_PORT,
 )
 from orbit.core.events.bus import EventBus
+from orbit.core.health import HealthMonitor
 from orbit.core.http.server import CoreHttpServer
+from orbit.core.http.static_ui import resolve_web_dir
 from orbit.core.logging.system import LoggingSystem
+from orbit.core.mcp.consumption import McpConsumptionManager
+from orbit.core.mcp.gateway import McpGateway
+from orbit.core.notifications import ActionRequestManager, NotificationCenter
 from orbit.core.paths import OrbitPaths
 from orbit.core.permissions.audit import AuditLog
 from orbit.core.permissions.authorization import AuthorizationRegistry
 from orbit.core.permissions.availability import CapabilityAvailabilityWatcher
 from orbit.core.permissions.capabilities import CapabilityRegistry
-from orbit.core.permissions.manager import PermissionManager
+from orbit.core.permissions.manager import PermissionManager, PermissionOptions
+from orbit.core.permissions.quotas import QuotaEnforcer
 from orbit.core.permissions.requests import AccessRequestRegistry
 from orbit.core.plugins.installation.pipeline import InstallationPipeline
 from orbit.core.plugins.installation.watcher import InstallationWatcher
@@ -49,10 +59,17 @@ from orbit.core.plugins.lifecycle.manager import LifecycleManager
 from orbit.core.plugins.loader.loader import PluginLoader
 from orbit.core.plugins.manager.manager import PluginManager
 from orbit.core.plugins.registry.registry import PluginRegistry
+from orbit.core.plugins.registry.states import PluginState
 from orbit.core.runtime.manager import RuntimeManager
 from orbit.core.sdkhost.factory import SdkContextFactory
+from orbit.core.secrets.manager import SecretsManager
+from orbit.core.security.identity import IdentityTokenRegistry
 from orbit.core.services import ServiceRegistry, ServiceState
 from orbit.core.storage.manager import StorageManager
+from orbit.core.tools.manager import ToolManager
+from orbit.core.tools.native import register_native_tools
+from orbit.core.tools.registry import ToolRegistry
+from orbit.core.ui.bridge import UiBridge
 from orbit.core.ui.descriptors import ViewDescriptorRegistry
 
 logger = logging.getLogger("orbit.core.app")
@@ -173,10 +190,27 @@ class OrbitApp:
         self._pipeline: InstallationPipeline | None = None
         self._admin_api: CoreAdminApi | None = None
         self._sdk_context_factory: SdkContextFactory | None = None
+        #: Prompt 04-11: set by the settings page "restart" action; the CLI
+        #: waits on it alongside the signal stop event, then re-execs.
+        self._restart_requested = asyncio.Event()
 
     @property
     def state(self) -> AppState:
         return self._state.value
+
+    @property
+    def restart_requested(self) -> asyncio.Event:
+        """Event set when the administration API asks for a restart (04-11)."""
+        return self._restart_requested
+
+    def request_restart(self) -> None:
+        """Schedule a graceful restart (prompt 04-11, ui 14 §2).
+
+        The event is set shortly after the API response is written so the
+        client receives the acceptance before the HTTP server stops.
+        """
+        loop = asyncio.get_running_loop()
+        loop.call_later(0.5, self._restart_requested.set)
 
     @property
     def registry(self) -> ServiceRegistry:
@@ -254,6 +288,26 @@ class OrbitApp:
         return self._registry.get(PluginManager)
 
     @property
+    def tool_registry(self) -> ToolRegistry:
+        """The registered ToolRegistry (prompt 06-01, arch. 14 §3)."""
+        return self._registry.get(ToolRegistry)
+
+    @property
+    def tool_manager(self) -> ToolManager:
+        """The registered ToolManager (prompt 06-01, arch. 14 §3)."""
+        return self._registry.get(ToolManager)
+
+    @property
+    def api_gateway(self) -> ApiGateway:
+        """The registered ApiGateway (prompt 07-01, arch. 10 §3/§4)."""
+        return self._registry.get(ApiGateway)
+
+    @property
+    def mcp_gateway(self) -> McpGateway:
+        """The registered McpGateway (prompt 08-01, arch. 13)."""
+        return self._registry.get(McpGateway)
+
+    @property
     def http_app(self) -> object:
         """The FastAPI application served by the Core (for tests and tooling)."""
         return self._registry.get(CoreHttpServer).app
@@ -308,6 +362,9 @@ class OrbitApp:
                 host=config.server.host,
                 port=config.server.port,
                 start_timeout=self._http_start_timeout,
+                # Static web UI build served by the Core (prompt 13-01,
+                # DEC-T04): <orbit-home>/web by default, ORBIT_WEB_DIR wins.
+                ui_web_dir=resolve_web_dir(self._paths.home),
             )
             self._registry.register(logging_system)  # prompt 01-05 (arch. 03 §6)
             self._registry.register(server)
@@ -383,6 +440,13 @@ class OrbitApp:
                 capability_registry=capability_registry,
                 authorization_registry=authorization_registry,
                 audit_log=audit_log,
+                # Prompt 06-02: the configured safe list of the native tools
+                # (arch. 12 §3) — the trivial clock/JSON tools of the
+                # ``core`` provider are auto-accepted for every consumer;
+                # everything else stays refused by default (PERM-001).
+                options=PermissionOptions(
+                    safe_native_tools=frozenset(config.tools.safe_native_tools)
+                ),
             )
             self._registry.register(permission_manager)
             # Prompt 05-03 (phase 05): the AccessRequestRegistry — the
@@ -438,8 +502,128 @@ class OrbitApp:
             # Arch. 11 §6: Pause → inventoried but not invokable; the
             # adapter drives the availability from the plugin state events.
             self._registry.register(CapabilityAvailabilityWatcher(event_bus, capability_registry))
+            # Prompt 06-01 (phase 06): the tool system — ToolRegistry (the
+            # inventory of the tool-specific contract fields: risk, forced
+            # audit, default timeout; CORE-003: storage only) and
+            # ToolManager (the access engine: registration on behalf of
+            # the verified provider, discovery with the caller's
+            # authorization state, CORE-006 invocation delegated to the
+            # PermissionManager and the shared capability pipeline — never
+            # re-implemented). One quota enforcer is shared with the
+            # capability pipeline below: one counter per (consumer,
+            # capability ref) between ``ctx.capabilities`` and
+            # ``ctx.tools``.
+            tool_registry = ToolRegistry(storage)
+            self._registry.register(tool_registry)
+            shared_quota_enforcer = QuotaEnforcer()
+            tool_manager = ToolManager(
+                tool_registry=tool_registry,
+                capability_registry=capability_registry,
+                permission_manager=permission_manager,
+                audit_log=audit_log,
+                request_registry=access_request_registry,
+                event_bus=event_bus,
+                quota_enforcer=shared_quota_enforcer,
+            )
+            self._registry.register(tool_manager)
             plugin_registry = PluginRegistry(storage)
             self._registry.register(plugin_registry)
+            # Prompt 07-01 (phase 07): the ApiGateway — the Core dispatch
+            # table of the plugin routes (API-RT-001) and the Core-side
+            # ``ctx.api`` provider (arch. 07 §3.4). It consumes the
+            # permission truth layer and the plugin registry (the state
+            # gate), exposes every surface through the same generic
+            # capability mechanism as the tools (06-01) and shares the
+            # single quota enforcer — one counter per (consumer,
+            # capability ref) across every invocation surface.
+            api_gateway = ApiGateway(
+                capability_registry=capability_registry,
+                permission_manager=permission_manager,
+                audit_log=audit_log,
+                plugin_registry=plugin_registry,
+                event_bus=event_bus,
+                quota_enforcer=shared_quota_enforcer,
+            )
+            self._registry.register(api_gateway)
+            # Prompt 08-01 (phase 08): the McpGateway — the MCP exposure
+            # adapter (arch. 13 §1-§3). It aggregates the MCP entries of the
+            # active plugins behind the single ``orbit-mcp`` identity
+            # (MCP-002), filters the discovery through the same
+            # PermissionManager grants (MCP-001: no second authorization
+            # model), routes the invocations through the shared capability
+            # pipeline and opens **no port** (GLOB-001): the stdio transport
+            # is served by ``orbit.core.mcp.server`` when a client launches
+            # it. It shares the single quota enforcer of every surface.
+            # Prompt 08-02: the consumption half owns the external MCP
+            # server processes (one per plugin session, never shared),
+            # reuses the subprocess rlimits of 03-05 and stops them at the
+            # plugin Stop. The encrypted secret store (OQ-07/DEC-V25) keeps
+            # the values out of the configuration and the logs.
+            # Prompt 11-01 (DEC-P08): one process-wide identity token
+            # registry shared by the lifecycle (emission/revocation) and the
+            # IPC layer. The token never reaches the plugin SDK surface.
+            identity_registry = IdentityTokenRegistry()
+            secrets_manager = SecretsManager(storage, audit_log=audit_log)
+            self._registry.register(secrets_manager)
+            mcp_consumption = McpConsumptionManager(
+                permission_manager=permission_manager,
+                authorization_registry=authorization_registry,
+                audit_log=audit_log,
+                event_bus=event_bus,
+                storage=storage,
+            )
+            self._registry.register(mcp_consumption)
+            mcp_gateway = McpGateway(
+                capability_registry=capability_registry,
+                permission_manager=permission_manager,
+                audit_log=audit_log,
+                plugin_registry=plugin_registry,
+                authorization_registry=authorization_registry,
+                event_bus=event_bus,
+                quota_enforcer=shared_quota_enforcer,
+                consumption_manager=mcp_consumption,
+            )
+            self._registry.register(mcp_gateway)
+            # The HTTP boundary resolves the gateway at request time
+            # (GLOB-004, the same pattern as the admin API below).
+            server.app.state.api_gateway = api_gateway
+            # Prompt 09-01 (UI-EVOL-01): the NotificationCenter — the generic
+            # Core mechanism of Core/plugins → human messages. It persists in
+            # orbit.db (UI-DEC-P07), dispatches on the EventBus (the /api/core/
+            # events channel of 04-04 carries the notifications in real time)
+            # and owns the anti-spam aggregation and the configurable
+            # retention (CUI-1307/1315). Registered before the SDK factory so
+            # ``ctx.ui.notify`` is wired on every activation.
+            notification_center = NotificationCenter(
+                storage,
+                event_bus,
+                retention_days=config.notifications.retention_days,
+                aggregation_window_seconds=(config.notifications.aggregation_window_seconds),
+                source_quota_per_window=config.notifications.source_quota_per_window,
+            )
+            self._registry.register(notification_center)
+            # Prompt 09-02 (UI-EVOL-02, ui 13 §4/§5/§8): the action-request
+            # lifecycle owner. It shares the UiBridge registry (target
+            # validation), consults the PermissionManager for the declared view
+            # permission, reads the plugin state for the persistent relay and
+            # audits every human decision in the append-only AuditLog.
+            ui_bridge = UiBridge(event_bus)
+            action_requests = ActionRequestManager(
+                storage,
+                notification_center,
+                event_bus,
+                ui_bridge=ui_bridge,
+                permission_checker=lambda consumer, capability: (
+                    permission_manager.check(consumer, capability).allowed
+                ),
+                plugin_active=lambda plugin_id: (
+                    (record := plugin_registry.get(plugin_id)) is not None
+                    and record.state in {PluginState.ACTIVE, PluginState.DEGRADED}
+                ),
+                audit_log=audit_log,
+                expiration_interval=DEFAULT_ACTION_REQUEST_EXPIRATION_INTERVAL_SECONDS,
+            )
+            self._registry.register(action_requests)
             loader = PluginLoader(self._paths.plugins_dir, plugin_registry)
             self._registry.register(loader)
             # Prompt 03-01: the SdkContextFactory assembles the orbit.sdk
@@ -455,6 +639,14 @@ class OrbitApp:
                 audit_log=audit_log,
                 authorization_registry=authorization_registry,
                 access_request_registry=access_request_registry,
+                tool_manager=tool_manager,
+                api_gateway=api_gateway,
+                mcp_gateway=mcp_gateway,
+                quota_enforcer=shared_quota_enforcer,
+                secrets_manager=secrets_manager,
+                notification_center=notification_center,
+                ui_bridge=ui_bridge,
+                action_requests=action_requests,
             )
             self._sdk_context_factory = sdk_context_factory
             # Prompt 03-05: the RuntimeManager owns the satellite Host Agent
@@ -474,8 +666,37 @@ class OrbitApp:
                 context_factory=sdk_context_factory,
                 runtime_manager=runtime_manager,
                 storage=storage,
+                mcp_consumption=mcp_consumption,
+                identity_registry=identity_registry,
             )
             self._registry.register(lifecycle)
+            # Prompt 10-01 (phase 10): the HealthMonitor supervises the
+            # plugins (policies, incidents, restart/auto-disable, bounded
+            # persistent history) and exposes their health. It never mutates
+            # a plugin state itself: every restart/disable goes through the
+            # LifecycleManager above (LC-002, MON-001/002). Registered after
+            # the lifecycle manager and before the API that projects it.
+            health_monitor = HealthMonitor(
+                plugin_registry=plugin_registry,
+                lifecycle=lifecycle,
+                loader=loader,
+                event_bus=event_bus,
+                storage=storage,
+                notification_center=notification_center,
+                configuration=config_manager,
+                scheduler_interval=config.health.scheduler_interval_seconds,
+                check_timeout=config.health.check_timeout_seconds,
+                loop_lag_threshold=config.health.loop_lag_threshold_seconds,
+                history_limit=config.health.history_limit,
+            )
+            self._registry.register(health_monitor)
+            # The HealthMonitor observes the capability handler executions
+            # (exceptions/timeouts of GLOB-003, implicit heartbeat) through
+            # the shared invocation pipeline of the SDK factory.
+            sdk_context_factory.set_health_observers(
+                activity=health_monitor.record_activity,
+                failure=health_monitor.record_handler_failure,
+            )
             pipeline = InstallationPipeline(
                 registry=plugin_registry,
                 loader=loader,
@@ -483,6 +704,9 @@ class OrbitApp:
                 storage=storage,
                 plugins_dir=self._paths.plugins_dir,
                 configuration=config_manager,
+                # OQ-04(b)/DEC-V22: the installation fingerprint (folder content
+                # + declared packages) is journalised in the append-only log.
+                audit_log=audit_log,
             )
             self._pipeline = pipeline
             # PERM-006 (prompt 05-01): the uninstallation suspends the
@@ -518,6 +742,44 @@ class OrbitApp:
                 plugins_data_dir=storage.paths.plugins_data_dir,
                 authorization_registry=authorization_registry,
                 access_request_registry=access_request_registry,
+                # Prompt 05-04: the permission-truth collaborators behind the
+                # /permissions page endpoints (grants, audit, no-cache check).
+                capability_registry=capability_registry,
+                audit_log=audit_log,
+                permission_manager=permission_manager,
+                # Prompt 06-01: the tool manager behind the /tools
+                # recommendations endpoint and the risk markers of the
+                # tool capabilities (arch. 14 §4/§5).
+                tool_manager=tool_manager,
+                # Prompt 06-03: the tool registry (read-only) behind the
+                # /tools catalogue/detail endpoints — the tool-specific
+                # contract fields of arch. 14 §2 (risk, forced audit,
+                # default timeout).
+                tool_registry=tool_registry,
+                # Prompt 08-03: the MCP gateway and its consumption half
+                # behind the /mcp page (read projections + the confirmed
+                # session actions). The gateway behaviour itself is never
+                # redefined here.
+                mcp_gateway=mcp_gateway,
+                mcp_consumption=mcp_consumption,
+                # Prompt 04-11: the settings page reads/writes the active
+                # configuration (CFG-001/CFG-002) and reports the resolved
+                # directories; the restart action asks this application.
+                configuration=config_manager,
+                plugins_dir=self._paths.plugins_dir,
+                restart_callback=self.request_restart,
+                log_retention_days=config.logs.retention_days,
+                # Prompt 07-02: named external API keys (OQ-05/DEC-V23) over
+                # the Core database. The storage is provisional until the
+                # encrypted secret store of prompt 11-01 (only a one-way hash
+                # is persisted, so a dump never leaks a usable key).
+                api_key_store=ApiKeyStore(storage),
+                # Prompt 09-01: the NotificationCenter behind the
+                # /notifications administration endpoints.
+                notification_center=notification_center,
+                action_request_manager=action_requests,
+                # Prompt 10-01: the HealthMonitor behind the health endpoints.
+                health_monitor=health_monitor,
             )
             self._admin_api = admin_api
             self._registry.register(admin_api)
@@ -565,6 +827,28 @@ class OrbitApp:
         if failures:
             names = ", ".join(name for name, _exc in failures)
             logger.warning("Orbit started with failing component(s): %s", names)
+        # Prompt 06-02: the virtual provider ``core`` registers its native
+        # tools **after** the registries started — the ToolRegistry and the
+        # CapabilityRegistry reconcile their tables to the empty active set
+        # at start (arch. 06 §1.2), so this registration must happen after
+        # ``start_all`` (the bootstrap order is pinned by the tests of
+        # prompt 06-02 §8.7). The tools go through the exact same
+        # registration path as a plugin's (DEC-P12): no privileged code
+        # path exists anywhere in the chain. A failed registration is a
+        # Core bug and a blocking startup failure (the same rollback as the
+        # other blocking checks above).
+        try:
+            tool_manager.set_host_loop(asyncio.get_running_loop())
+            register_native_tools(
+                tool_manager,
+                data_root=storage.paths.data_dir,
+                allowed_extra_dirs=config.tools.allowed_extra_dirs,
+            )
+        except Exception as error:
+            await self._shutdown_after_failed_start()
+            self._state.transition(AppState.FAILED)
+            msg = f"Startup aborted: the native tool registration failed: {error}"
+            raise OrbitStartupError(msg) from error
         self._state.transition(AppState.RUNNING)
 
     async def stop(self) -> None:

@@ -5,6 +5,10 @@ description = "Orbit Core — generic Python plugin-management core (lifecycle, 
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    # The Core imports the shared IPC layer (orbit.ipc) and ships the SDK
+    # contract to plugins (prompt 13-01 packaging check): the SDK is a
+    # runtime dependency, not a development one.
+    "orbit-sdk>=1.9.0,<2",
     "fastapi>=0.115",
     "uvicorn>=0.30",
     "pydantic>=2.7",
@@ -15,6 +19,15 @@ dependencies = [
     # InstallationWatcher: filesystem events on the plugins directory, with a
     # polling fallback (prompt 02-05, arch. 08 §2.1).
     "watchdog>=4.0",
+    # McpGateway (prompt 08-01, arch. 13 §3.1): the official MCP Python SDK is
+    # the only MCP dependency. v1 API (low-level Server + stdio transport);
+    # the 2.x line changes the public server surface and is a later migration.
+    "mcp>=1.28,<2",
+    # Encrypted secret store (prompt 08-02, OQ-07/DEC-V25): Fernet
+    # (AES-128-CBC + HMAC) for the at-rest plugin secrets. The optional
+    # OS keyring is preferred when installed; the Core-encrypted file is
+    # the documented fallback.
+    "cryptography>=42",
 ]
 
 [project.scripts]

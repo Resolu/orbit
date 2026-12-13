@@ -6,7 +6,7 @@
 | **Phase** | 09 — Notifications |
 | **Ordre** | 43 / 51 |
 | **Prérequis** | 09-01 VALIDATED · 03-02 VALIDATED (registre de vues) · 00-03 VALIDATED · décision UI-EVOL-02 disponible dans `prompts/reports/decisions-journal.md` |
-| **Statut** | À faire |
+| **Statut** | VALIDATED (2026-12-11) |
 
 ## 1. Rappel du contexte projet
 

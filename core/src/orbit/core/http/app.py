@@ -2,11 +2,21 @@
 
 Routes cover the internal Core namespace ``/api/core/`` (arch. 10 §4):
 the extended health report and the administration API of prompt 04-04
-(module :mod:`orbit.core.api`), plus the declarative plugin-view contract
-``/api/plugins/{id}/ui/...`` of prompts 03-06 §5.2 / 04-07. The health
-endpoint reports the application state plus the state of every registered
-component (prompt 01-02 §5.7); past shutdown it answers with the common
-error format of architecture 10 §9.
+(module :mod:`orbit.core.api`), the declarative plugin-view contract
+``/api/plugins/{id}/ui/...`` of prompts 03-06 §5.2 / 04-07, and — since
+prompt 07-01 — the **generic** plugin-route pattern
+``/api/plugins/{...}`` of the ApiGateway (module
+:mod:`orbit.core.api_gateway.routes`): the framework never learns
+individual plugin routes (API-RT-001), every resolution happens in the
+Core dispatch table. The health endpoint reports the application state
+plus the state of every registered component (prompt 01-02 §5.7); past
+shutdown it answers with the common error format of architecture 10
+§9.
+
+The aggregated OpenAPI document ``/api/core/openapi.json`` (Core +
+active plugin routes, arch. 10 §7) is served by the ApiGateway router —
+the framework's own generated endpoint stays disabled so the single
+document is the aggregated one.
 
 Cross-cutting concerns applied to **every** request (arch. 10 §9, arch. 03
 §6): a generated ``request_id`` returned in the ``X-Request-Id`` header and
@@ -19,6 +29,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from pathlib import Path
 from typing import Any, Protocol
 
 from fastapi import FastAPI, Request
@@ -30,7 +41,11 @@ from starlette.responses import Response
 
 from orbit.core.api.plugin_ui_routes import plugin_ui_router
 from orbit.core.api.routes import admin_router
+from orbit.core.api_gateway.routes import api_gateway_router
 from orbit.core.errors import ErrorCode, OrbitError, structured_from_exception
+from orbit.core.http.cors import TauriCorsMiddleware
+from orbit.core.http.errors import error_response, status_for
+from orbit.core.http.static_ui import install_ui_static
 from orbit.core.logging.context import bind_context
 
 #: Canonical error code reported when the core cannot serve a request.
@@ -38,20 +53,6 @@ HEALTH_ERROR_CODE = "CAPABILITY_UNAVAILABLE"
 
 #: Application states in which the health endpoint reports unavailability.
 _UNAVAILABLE_STATES = frozenset({"stopped", "failed"})
-
-#: Canonical error code → HTTP status mapping (arch. 10 §9/§10).
-_ERROR_STATUS: dict[ErrorCode, int] = {
-    ErrorCode.NOT_FOUND: 404,
-    ErrorCode.UNAUTHENTICATED: 401,
-    ErrorCode.PERMISSION_DENIED: 403,
-    ErrorCode.VALIDATION_FAILED: 422,
-    ErrorCode.RATE_LIMITED: 429,
-    ErrorCode.PLUGIN_INACTIVE: 503,
-    ErrorCode.CAPABILITY_UNAVAILABLE: 503,
-    ErrorCode.PLUGIN_ERROR: 502,
-    ErrorCode.TIMEOUT: 504,
-    ErrorCode.INTERNAL: 500,
-}
 
 logger = logging.getLogger("orbit.core.http")
 
@@ -66,37 +67,6 @@ class CoreSnapshotProvider(Protocol):
     def component_states(self) -> dict[str, str]:
         """Return the state of every registered component, keyed by name."""
         ...
-
-
-def error_response(
-    *,
-    code: ErrorCode,
-    message: str,
-    request_id: str,
-    status: int,
-    details: dict[str, Any] | None = None,
-    plugin_id: str | None = None,
-) -> JSONResponse:
-    """Build a common-format error response (arch. 10 §9, API-ERR-001/002).
-
-    The body is ``{error: {code, message, plugin_id?, request_id, details}}``
-    with a canonical code — never a stack trace, never a system path.
-    """
-    error: dict[str, Any] = {"code": code.value, "message": message, "request_id": request_id}
-    if plugin_id is not None:
-        error["plugin_id"] = plugin_id
-    error["details"] = details or {}
-    return JSONResponse(
-        status_code=status, content={"error": error}, headers=_request_header(request_id)
-    )
-
-
-def _request_header(request_id: str) -> dict[str, str]:
-    return {"X-Request-Id": request_id}
-
-
-def _status_for(code: ErrorCode) -> int:
-    return _ERROR_STATUS.get(code, 500)
 
 
 class RequestIdMiddleware(BaseHTTPMiddleware):
@@ -128,7 +98,7 @@ def _install_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(OrbitError)
     async def orbit_error_handler(request: Request, exc: OrbitError) -> JSONResponse:
         request_id = getattr(request.state, "request_id", "")
-        status = getattr(exc, "http_status", None) or _status_for(exc.code)
+        status = getattr(exc, "http_status", None) or status_for(exc.code)
         return error_response(
             code=exc.code,
             message=exc.message,
@@ -191,6 +161,7 @@ def create_core_http_app(
     snapshot: CoreSnapshotProvider,
     *,
     admin_api: Any = None,
+    ui_web_dir: Path | None = None,
 ) -> FastAPI:
     """Create the FastAPI application served by the Core.
 
@@ -201,21 +172,40 @@ def create_core_http_app(
             instance, when already constructed. It is also reachable at
             request time through ``app.state.core_admin_api`` so the
             bootstrap can wire it after the app creation (GLOB-004).
+        ui_web_dir: Optional directory of the static web UI build served
+            by the Core at ``/`` and ``/ui/`` (prompt 13-01, DEC-T04). When
+            omitted, no static route is installed (tests and tooling that
+            only exercise the API).
 
     Returns:
-        The FastAPI application, with only ``/api/core/`` routes mounted.
+        The FastAPI application: the ``/api/core/`` administration
+        surface, the plugin-view contract and the **generic**
+        plugin-route pattern of the ApiGateway (prompt 07-01). The
+        aggregated OpenAPI document of arch. 10 §7 is served by the
+        ApiGateway router; the framework's own generated endpoint stays
+        disabled so ``/api/core/openapi.json`` is the single aggregated
+        document. When ``ui_web_dir`` is given, the static UI build is
+        served last so its SPA fallback never shadows the API.
     """
     application = FastAPI(
         title="Orbit Core",
         version="0.1.0",
         docs_url=None,
         redoc_url=None,
-        openapi_url="/api/core/openapi.json",
+        openapi_url=None,
     )
     application.state.core_snapshot = snapshot
     application.state.core_admin_api = admin_api
     application.add_middleware(RequestIdMiddleware)
+    # Outermost: the desktop webview is cross-origin to the loopback Core
+    # (prompt 13-02); the allowance is limited to the Tauri origins.
+    application.add_middleware(TauriCorsMiddleware)
     _install_exception_handlers(application)
     application.include_router(admin_router)
     application.include_router(plugin_ui_router)
+    application.include_router(api_gateway_router)
+    # Static UI last: its catch-all must never shadow the API routers
+    # (prompt 13-01, DEC-T04).
+    if ui_web_dir is not None:
+        install_ui_static(application, ui_web_dir)
     return application

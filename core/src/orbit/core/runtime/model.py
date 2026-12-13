@@ -84,7 +84,7 @@ class PluginIdentity:
 
     plugin_id: str
     instance_id: str
-    token: str
+    token: str = field(repr=False)
     session: str
     plugin_dir: Path
     manifest_path: Path | None = None

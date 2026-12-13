@@ -6,7 +6,7 @@
 | **Phase** | 07 — API Gateway |
 | **Ordre** | 37 / 51 |
 | **Prérequis** | 07-01 VALIDATED · 00-03 VALIDATED · décision OQ-05 tranchée dans `prompts/reports/decisions-journal.md` |
-| **Statut** | À faire |
+| **Statut** | VALIDATED (2026-12-11) |
 
 ## 1. Rappel du contexte projet
 

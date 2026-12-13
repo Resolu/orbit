@@ -79,11 +79,27 @@ class TestCoreSideFilter:
         assert filter_.allows("core.config.changed")
         assert filter_.allows("core.config.invalid")
 
+    def test_authorization_and_capability_families_are_allowed(self) -> None:
+        # 06-03: the /permissions (05-04) and /tools pages consume the
+        # grant, access-request, capability-withdrawal (CUI-602) and tool
+        # recommendation families live — they leave the Core.
+        filter_ = UiEventFilter()
+        assert filter_.allows("core.grant.changed")
+        assert filter_.allows("core.access.request.created")
+        assert filter_.allows("core.access.request.decided")
+        assert filter_.allows("plugin.demo.capability.registered")
+        assert filter_.allows("plugin.demo.capability.withdrawn")
+        assert filter_.allows("core.tool.recommended")
+        # 09-01 (UI-EVOL-01): the NotificationCenter families feed the bell
+        # badge and the panel in real time (CUI-1303/1304).
+        assert filter_.allows("core.notification.created")
+        assert filter_.allows("core.notification.read")
+
     def test_everything_else_is_filtered_out(self) -> None:
         filter_ = UiEventFilter()
         assert not filter_.allows("event.demo.greeting")  # plugin business event
         assert not filter_.allows("tool.invoked")
-        assert not filter_.allows("core.notification.created")
+        assert not filter_.allows("core.mcp.session.state")
         assert not filter_.allows("plugin.demo.custom")
 
 

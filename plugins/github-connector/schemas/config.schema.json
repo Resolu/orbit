@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://orbit.local/plugins/github-connector/config.schema.json",
+  "title": "GitHub Connector configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "poll_interval_seconds": {
+      "type": "number",
+      "minimum": 1,
+      "description": "Interval between two scheduled synchronisations."
+    },
+    "repositories": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Simulated repositories tracked by the connector."
+    },
+    "max_items": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "description": "Upper bound of the pull requests served by one call."
+    }
+  },
+  "required": ["poll_interval_seconds", "repositories", "max_items"]
+}

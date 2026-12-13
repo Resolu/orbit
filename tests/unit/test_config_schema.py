@@ -10,6 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from orbit.core.config.schema import (
+    DEFAULT_SAFE_NATIVE_TOOLS,
     ORBIT_CONFIG_SCHEMA_VERSION,
     EventsConfig,
     LogsConfig,
@@ -22,6 +23,10 @@ from orbit.core.config.schema import (
 
 
 def test_defaults_mirror_architecture_15_2_1() -> None:
+    """The defaults mirror arch. 15 §2.1 plus the additive ``[tools]``
+    section of prompt 06-02 (native tools policy — the example of
+    arch. 15 §2.1 stays valid: a file without ``[tools]`` gets these
+    defaults, CFG-001)."""
     defaults = model_defaults(OrbitConfig)
     assert defaults == {
         "schema_version": 1,
@@ -33,6 +38,33 @@ def test_defaults_mirror_architecture_15_2_1() -> None:
         },
         "events": {"subscriber_buffer": 1000},
         "logs": {"level": "info", "retention_days": 14},
+        "tools": {
+            "safe_native_tools": list(DEFAULT_SAFE_NATIVE_TOOLS),
+            "allowed_extra_dirs": [],
+        },
+        "notifications": {
+            "retention_days": 30,
+            "aggregation_window_seconds": 60.0,
+            "source_quota_per_window": 60,
+        },
+        # Prompt 10-01: additive [health] section (arch. 16 §3 defaults).
+        "health": {
+            "history_limit": 1000,
+            "check_timeout_seconds": 5.0,
+            "loop_lag_threshold_seconds": 1.0,
+            "scheduler_interval_seconds": 0.5,
+            "defaults": {
+                "heartbeat_interval": 10.0,
+                "check_interval": 30.0,
+                "miss_tolerance": 3,
+                "on_degraded": "alert",
+                "on_failure": "restart",
+                "restart_backoff": 2.0,
+                "restart_backoff_max": 60.0,
+                "max_consecutive_failures": 5,
+            },
+            "overrides": {},
+        },
     }
 
 

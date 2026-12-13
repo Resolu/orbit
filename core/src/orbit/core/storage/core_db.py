@@ -316,6 +316,223 @@ _MIGRATION_5_ACCESS_REQUESTS = Migration(
     ),
 )
 
+#: Tool metadata table (prompt 06-01, arch. 14 §2/§3): the tool-specific
+#: contract fields that the generic capability inventory does not carry
+#: (risk, forced audit flag, default timeout), keyed by the canonical
+#: capability reference ``tool:<provider>:<name>@<major>``. The availability
+#: (available/paused/stopping) stays in ``capability_registry`` — one truth
+#: for one lifecycle — and a withdrawal removes the row here at the same
+#: time as the capability registration (LC-006).
+_MIGRATION_6_TOOL_REGISTRY = Migration(
+    version=6,
+    name="tool-registry",
+    statements=(
+        """
+        CREATE TABLE tool_registry (
+            capability_ref TEXT PRIMARY KEY,
+            provider_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            major INTEGER NOT NULL,
+            version TEXT,
+            description TEXT NOT NULL DEFAULT '',
+            input_schema TEXT NOT NULL,
+            output_schema TEXT NOT NULL,
+            idempotent INTEGER NOT NULL,
+            risk TEXT NOT NULL,
+            audited INTEGER NOT NULL,
+            timeout_default REAL NOT NULL,
+            registered_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        "CREATE INDEX idx_tool_registry_provider ON tool_registry (provider_id)",
+    ),
+)
+
+#: Named external API keys (prompt 07-02, OQ-05/DEC-V23, arch. 10 §8,
+#: arch. 17 §4). Only the **one-way hash** of a key is stored: the secret is
+#: revealed once at creation and never persisted in clear. Revocation keeps
+#: the row (``revoked_at``) so the history and the audit stay consultable —
+#: revocation is a state, never a deletion. The storage is deliberately
+#: local and provisional until prompt 11-01 delivers the encrypted secret
+#: store: the hash is one-way, so a database dump never leaks a usable key.
+_MIGRATION_7_API_KEYS = Migration(
+    version=7,
+    name="api-keys",
+    statements=(
+        """
+        CREATE TABLE api_keys (
+            key_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            principal TEXT NOT NULL,
+            secret_hash TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            created_by TEXT NOT NULL DEFAULT '',
+            last_used_at TEXT,
+            revoked_at TEXT,
+            revoked_by TEXT
+        )
+        """,
+        "CREATE INDEX idx_api_keys_principal ON api_keys (principal)",
+        "CREATE UNIQUE INDEX idx_api_keys_secret_hash ON api_keys (secret_hash)",
+        # A revoked name can be reused for a fresh key: the history row stays,
+        # only one **active** key may carry a given name at a time.
+        "CREATE UNIQUE INDEX idx_api_keys_active_name ON api_keys (name) WHERE revoked_at IS NULL",
+    ),
+)
+
+#: Full notification schema (prompt 09-01, UI-EVOL-01, UI-DEC-P07, ui 13 §1).
+#: The migration-1 ``notifications`` table was a placeholder never consumed
+#: before 09-01: it is rebuilt in place, its rows preserved. The complete
+#: model lives in explicit columns (identity, verified source, category,
+#: level, priority, plain-text title/body, actions, request state, context,
+#: presentation channels, read flag, timestamps, expiration and the
+#: aggregation group of CUI-1307). ``action_requests`` is left untouched:
+#: its lifecycle is prompt 09-02.
+_MIGRATION_8_NOTIFICATIONS = Migration(
+    version=8,
+    name="notification-center-schema",
+    statements=(
+        """
+        CREATE TABLE notifications_v8 (
+            notification_id TEXT PRIMARY KEY,
+            source TEXT NOT NULL,
+            category TEXT NOT NULL,
+            level TEXT NOT NULL,
+            priority TEXT NOT NULL,
+            title TEXT NOT NULL,
+            body TEXT NOT NULL DEFAULT '',
+            actions TEXT NOT NULL DEFAULT '[]',
+            request_state TEXT,
+            context TEXT NOT NULL DEFAULT '{}',
+            channels TEXT NOT NULL DEFAULT '[]',
+            "read" INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            read_at TEXT,
+            answered_at TEXT,
+            answered_by TEXT,
+            expires_at TEXT,
+            aggregation_key TEXT,
+            aggregation_count INTEGER NOT NULL DEFAULT 1,
+            aggregation_started_at TEXT
+        )
+        """,
+        """
+        INSERT INTO notifications_v8 (
+            notification_id, source, category, level, priority, title, body,
+            actions, request_state, context, channels, "read", created_at,
+            read_at, answered_at, answered_by, expires_at, aggregation_key,
+            aggregation_count, aggregation_started_at
+        )
+        SELECT notification_id, source, 'informative', 'info', priority,
+            payload, '', '[]', NULL, '{}', '[]',
+            CASE WHEN read_at IS NULL THEN 0 ELSE 1 END,
+            created_at, read_at, NULL, NULL, NULL, NULL, 1, NULL
+        FROM notifications
+        """,
+        "DROP TABLE notifications",
+        "ALTER TABLE notifications_v8 RENAME TO notifications",
+        "CREATE INDEX idx_notifications_source ON notifications (source)",
+        "CREATE INDEX idx_notifications_created_at ON notifications (created_at)",
+        'CREATE INDEX idx_notifications_read ON notifications ("read")',
+        "CREATE INDEX idx_notifications_category ON notifications (category)",
+        "CREATE INDEX idx_notifications_priority ON notifications (priority)",
+        "CREATE INDEX idx_notifications_aggregation ON notifications (aggregation_key)",
+    ),
+)
+
+#: Action-request lifecycle schema (prompt 09-02, ui 13 §5, CUI-1310/1311).
+#: The migration-1 ``action_requests`` table was a placeholder never consumed:
+#: it is rebuilt in place, its rows preserved. One row per interactive request,
+#: keyed by the notification id (``request_id``): the emitter source, the state
+#: machine value, the chosen action, the validated navigation context and its
+#: outcome, the decision history (``answered_at``/``answered_by``), the
+#: expiration and the persistent relay state of the response to the emitter
+#: (never lost when the plugin is stopped).
+_MIGRATION_9_ACTION_REQUESTS = Migration(
+    version=9,
+    name="action-request-lifecycle",
+    statements=(
+        """
+        CREATE TABLE action_requests_v9 (
+            request_id TEXT PRIMARY KEY,
+            source TEXT NOT NULL,
+            state TEXT NOT NULL,
+            action_id TEXT,
+            context TEXT NOT NULL DEFAULT '{}',
+            target_valid INTEGER NOT NULL DEFAULT 0,
+            target_error TEXT,
+            created_at TEXT NOT NULL,
+            expires_at TEXT,
+            answered_at TEXT,
+            answered_by TEXT,
+            resolved_at TEXT,
+            relay_state TEXT NOT NULL DEFAULT 'pending',
+            relayed_at TEXT
+        )
+        """,
+        """
+        INSERT INTO action_requests_v9 (
+            request_id, source, state, action_id, context, target_valid,
+            target_error, created_at, expires_at, answered_at, answered_by,
+            resolved_at, relay_state, relayed_at
+        )
+        SELECT request_id, source, status, NULL, payload, 0, NULL, created_at,
+            NULL, resolved_at, NULL, resolved_at, 'pending', NULL
+        FROM action_requests
+        """,
+        "DROP TABLE action_requests",
+        "ALTER TABLE action_requests_v9 RENAME TO action_requests",
+        "CREATE INDEX idx_action_requests_state ON action_requests (state)",
+        "CREATE INDEX idx_action_requests_source ON action_requests (source)",
+        "CREATE INDEX idx_action_requests_expires ON action_requests (expires_at)",
+        "CREATE INDEX idx_action_requests_relay ON action_requests (relay_state)",
+    ),
+)
+
+#: Persistent HealthMonitor incident history (prompt 10-01, arch. 16 §8).
+#: The migration-1 ``health_history`` table was a placeholder never consumed
+#: before 10-01: it is rebuilt in place, its (never written) rows preserved.
+#: One row per incident: timestamp, plugin, structured kind/severity, cause
+#: message (never a raw stack, ERR-003), structured JSON details, correlation
+#: (``invocation_id``), the action taken and its result, and the consecutive
+#: failure counter at record time. The table is bounded by a FIFO purge
+#: (configurable ``[health] history_limit``) performed by the store.
+_MIGRATION_10_HEALTH_HISTORY = Migration(
+    version=10,
+    name="health-monitor-history",
+    statements=(
+        """
+        CREATE TABLE health_history_v10 (
+            incident_id TEXT PRIMARY KEY,
+            plugin_id TEXT NOT NULL,
+            ts TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            severity TEXT NOT NULL,
+            message TEXT NOT NULL,
+            details TEXT NOT NULL DEFAULT '{}',
+            invocation_id TEXT,
+            action TEXT,
+            result TEXT,
+            consecutive_failures INTEGER NOT NULL DEFAULT 0
+        )
+        """,
+        """
+        INSERT INTO health_history_v10 (
+            incident_id, plugin_id, ts, kind, severity, message, details,
+            invocation_id, action, result, consecutive_failures
+        )
+        SELECT 'legacy-' || event_id, plugin_id, ts, event, 'degraded', event,
+            details, NULL, NULL, NULL, 0
+        FROM health_history
+        """,
+        "DROP TABLE health_history",
+        "ALTER TABLE health_history_v10 RENAME TO health_history",
+        "CREATE INDEX idx_health_history_plugin ON health_history (plugin_id, ts)",
+        "CREATE INDEX idx_health_history_ts ON health_history (ts)",
+    ),
+)
+
 #: Ordered list of all applied migrations (append-only, never rewritten).
 MIGRATIONS: tuple[Migration, ...] = (
     _MIGRATION_1_INITIAL_SCHEMA,
@@ -323,6 +540,11 @@ MIGRATIONS: tuple[Migration, ...] = (
     _MIGRATION_3_PLUGIN_REGISTRY,
     _MIGRATION_4_PERMISSION_REGISTERS,
     _MIGRATION_5_ACCESS_REQUESTS,
+    _MIGRATION_6_TOOL_REGISTRY,
+    _MIGRATION_7_API_KEYS,
+    _MIGRATION_8_NOTIFICATIONS,
+    _MIGRATION_9_ACTION_REQUESTS,
+    _MIGRATION_10_HEALTH_HISTORY,
 )
 
 #: Highest migration version known to this build.

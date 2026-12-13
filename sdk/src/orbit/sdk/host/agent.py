@@ -373,9 +373,17 @@ class HostAgent:
         capability = str(params["capability"])
         arguments = dict(params["arguments"])
         timeout_ms = int(params.get("timeout_ms", self._timeout_ms))
+        providers = self._providers
+        # Prompt 07-01 (API-IPC-001): a route registered through
+        # ``ctx.api`` is invoked back by its registration id — the local
+        # handler stays in this process. Anything else falls back to the
+        # generic plugin ``invoke`` hook of prompt 03-04.
+        route_invoker = providers.api.route_invoker(capability) if providers is not None else None
         method = self._hook(self._plugin, "invoke") or self._hook(self._plugin, "handle_invoke")
 
         async def _call() -> Any:
+            if route_invoker is not None:
+                return await route_invoker(arguments)
             if method is not None:
                 result = method(capability, arguments)
                 if inspect.isawaitable(result):

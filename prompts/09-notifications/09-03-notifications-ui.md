@@ -6,7 +6,7 @@
 | **Phase** | 09 — Notifications |
 | **Ordre** | 44 / 51 |
 | **Prérequis** | 09-02 VALIDATED · 04-03 VALIDATED · 00-03 VALIDATED |
-| **Statut** | À faire |
+| **Statut** | VALIDATED (2026-12-11) |
 
 ## 1. Rappel du contexte projet
 

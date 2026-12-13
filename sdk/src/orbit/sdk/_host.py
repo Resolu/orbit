@@ -28,19 +28,27 @@ from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from orbit.sdk.contracts import ConfigChange, Event, StateChange, Unsubscribe
+from orbit.sdk.errors import CapabilityUnavailable
+
+if TYPE_CHECKING:
+    from orbit.sdk.mcp import McpServerSpec
 
 __all__ = [
+    "ApiProvider",
     "ConfigProvider",
     "EventProvider",
     "LifecycleProvider",
     "LoggerProvider",
+    "McpProvider",
     "PermissionsProvider",
     "ResourceProvider",
     "SdkProviders",
+    "SecretsProvider",
     "StorageProvider",
+    "ToolsProvider",
     "UiProvider",
 ]
 
@@ -227,6 +235,35 @@ class UiProvider:
         """Withdraw one view during Core compensation/Stop."""
         raise NotImplementedError
 
+    def notify(self, plugin_id: str, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """Deliver one notification to the Core NotificationCenter.
+
+        Prompt 09-01 (UI-EVOL-01, CUI-1301): the Core injects the verified
+        ``source`` from ``plugin_id``; the emitter never supplies it. The
+        default keeps deployments without a NotificationCenter closed with a
+        canonical SDK error (the IPC host provider inherits it: the IPC
+        notification channel is not part of ``orbit.ipc/1`` yet).
+        """
+        msg = "The notification surface is not wired in this deployment"
+        raise CapabilityUnavailable(msg)
+
+    def notify_request(
+        self, plugin_id: str, payload: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Create one interactive action request (prompt 09-02, UI-EVOL-02).
+
+        The Core validates the target, persists the request with the verified
+        source and returns its ``request_id``. The plugin is answered later
+        through ``event.<plugin_id>.notification.request.resolved``.
+        """
+        msg = "The action-request surface is not wired in this deployment"
+        raise CapabilityUnavailable(msg)
+
+    def cancel_request(self, plugin_id: str, request_id: str) -> dict[str, Any]:
+        """Cancel a pending request of the verified emitter (CUI-1310)."""
+        msg = "The action-request surface is not wired in this deployment"
+        raise CapabilityUnavailable(msg)
+
 
 class CapabilitiesProvider:
     """Host-side capability surface (prompt 05-01 exposure, prompt 05-02
@@ -294,6 +331,51 @@ class CapabilitiesProvider:
         raise NotImplementedError
 
 
+class ApiProvider:
+    """Host-side API route registration surface (prompt 07-01, arch. 07
+    §3.4, arch. 10 §3).
+
+    The Core-side provider stamps the **verified** plugin identity onto
+    the surface reference (PERM-004), exposes the ``kind: api``
+    capability in the CapabilityRegistry on the first route of
+    ``(name, major)`` and keeps the route dispatch table Core-side
+    (API-RT-001): the framework never learns individual plugin routes,
+    it only matches the one generic pattern. Every invocation runs the
+    CORE-006 sequence (identification → authorization → encadrement →
+    audit), identically for in-process and subprocess activations.
+    """
+
+    @abstractmethod
+    def register_route(
+        self,
+        *,
+        plugin_id: str,
+        plugin_version: str,
+        name: str,
+        version: str,
+        method: str,
+        path: str,
+        handler: Any,
+        summary: str,
+        request_schema: Mapping[str, Any] | None,
+        response_schema: Mapping[str, Any] | None,
+    ) -> str:
+        """Register one route of the verified provider and return the
+        canonical surface reference (``api:<plugin-id>:<name>@<major>``).
+
+        The surface is exposed on the first route of ``(name, major)``;
+        further routes only extend its dispatch table. A route already
+        taken (method + path, API-REG-002) is rejected.
+        """
+        raise NotImplementedError
+
+    @abstractmethod
+    def withdraw_api(self, plugin_id: str, name: str) -> None:
+        """Withdraw every surface major of one api name (LC-006: before
+        ``on_stop``, and on any activation compensation). Idempotent."""
+        raise NotImplementedError
+
+
 class PermissionsProvider:
     """Host-side consultation view of the caller's own authorization
     (prompt 05-03 task 5, arch. 07 §3.9, SDK-004: consultation, **never**
@@ -319,6 +401,182 @@ class PermissionsProvider:
         raise NotImplementedError
 
 
+class ToolsProvider:
+    """Host-side tool surface (prompt 06-01, arch. 07 §3.5, arch. 14).
+
+    The Core-side provider stamps the **verified** plugin identity onto the
+    tool reference (PERM-004), registers the tool in the ToolRegistry (a
+    ``kind: tool`` capability) together with its handler and applies the
+    CORE-006 sequence at every invocation, identically for in-process and
+    subprocess activations (arch. 03 §4).
+    """
+
+    @abstractmethod
+    def register_tool(
+        self,
+        *,
+        plugin_id: str,
+        plugin_version: str,
+        definition: Any,
+        handler: Callable[[Mapping[str, Any]], Any],
+    ) -> str:
+        """Register one tool of the verified provider and return its
+        canonical reference (``tool:<plugin-id>:<name>@<major>``)."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def withdraw_tool(self, plugin_id: str, ref: str) -> None:
+        """Withdraw one tool (LC-006: before ``on_stop`` and on activation
+        compensation). Idempotent."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def discover_tools(self, *, plugin_id: str, pattern: str = "*") -> list[dict[str, Any]]:
+        """List the active tools with the caller's authorization state
+        (JSON-ready rows consumed by ``ctx.tools.discover``)."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def invoke_tool(
+        self,
+        *,
+        plugin_id: str,
+        ref: str,
+        args: Mapping[str, Any],
+        timeout: float | None = None,
+    ) -> Any:
+        """Invoke one tool for the verified consumer: the full CORE-006
+        sequence runs Core-side and the canonical SDK errors cross back."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def is_tool_authorized(self, *, plugin_id: str, tool: str) -> bool:
+        """Point-in-time consultation (CAP-005: no cache, no token; creates
+        and modifies nothing)."""
+        raise NotImplementedError
+
+
+class McpProvider:
+    """Host-side MCP exposure surface (prompt 08-01, arch. 07 §3.7, arch. 13).
+
+    The Core-side provider stamps the **verified** plugin identity onto the
+    capability reference (PERM-004), registers the MCP entry as a ``kind:
+    mcp`` capability together with its handler and keeps the aggregated
+    ``orbit-mcp`` surface Core-side (MCP-002: a plugin never hosts its own
+    MCP server).
+    """
+
+    @abstractmethod
+    def register_tool(
+        self,
+        *,
+        plugin_id: str,
+        plugin_version: str,
+        definition: Any,
+        handler: Callable[[Mapping[str, Any]], Any],
+    ) -> str:
+        """Register one MCP tool and return its canonical reference."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def register_resource(
+        self,
+        *,
+        plugin_id: str,
+        plugin_version: str,
+        definition: Any,
+        reader: Callable[[], Any],
+    ) -> str:
+        """Register one MCP resource and return its canonical reference."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def register_prompt(
+        self,
+        *,
+        plugin_id: str,
+        plugin_version: str,
+        definition: Any,
+        renderer: Callable[[Mapping[str, str]], Any],
+    ) -> str:
+        """Register one MCP prompt and return its canonical reference."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def withdraw_mcp(self, plugin_id: str, ref: str) -> None:
+        """Withdraw one MCP entry (LC-006 before ``on_stop``). Idempotent."""
+        raise NotImplementedError
+
+    # ---- consumption (prompt 08-02, arch. 13 §4) -------------------------
+
+    @abstractmethod
+    def connect_external(self, *, plugin_id: str, spec: McpServerSpec) -> str:
+        """Authorize, spawn and connect one external MCP server.
+
+        The authorization ``mcp:consume:*`` is evaluated **before** any
+        spawn (MCP-CONS-001, PERM-001) and the process belongs to the
+        caller's session only (MCP-CONS-002). Returns the opaque session id.
+        """
+        raise NotImplementedError
+
+    @abstractmethod
+    def list_external_tools(self, *, plugin_id: str, session_id: str) -> list[dict[str, Any]]:
+        """Return the tools declared by the external server (data, never code)."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def call_external_tool(
+        self,
+        *,
+        plugin_id: str,
+        session_id: str,
+        tool: str,
+        arguments: Mapping[str, Any],
+    ) -> Any:
+        """Invoke one external tool, bounded by the session timeout."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def external_session_state(self, *, plugin_id: str, session_id: str) -> str:
+        """The connection state of one external session (``connected``...)."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def close_external_session(self, *, plugin_id: str, session_id: str) -> None:
+        """Close one external session and terminate its process tree."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def stop_external_sessions(self, plugin_id: str) -> None:
+        """Terminate every external session of ``plugin_id`` (Stop, idempotent)."""
+        raise NotImplementedError
+
+
+class SecretsProvider:
+    """Host-side encrypted secret store (prompt 08-02, arch. 07 §3.2,
+    arch. 15 §5/§6, OQ-07/DEC-V25).
+
+    Secrets never transit through the manifest or the configuration
+    (CFG-003): they are set, read and deleted through this provider, are
+    encrypted at rest in the plugin's own data space and are never logged.
+    """
+
+    @abstractmethod
+    def set(self, plugin_id: str, name: str, value: str) -> None:
+        """Store (or replace) one encrypted secret."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def get(self, plugin_id: str, name: str) -> str | None:
+        """Read one secret, ``None`` when absent."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def delete(self, plugin_id: str, name: str) -> bool:
+        """Delete one secret, ``True`` when it existed."""
+        raise NotImplementedError
+
+
 @dataclass(frozen=True, slots=True)
 class SdkProviders:
     """Bundle of host-side providers handed to a :class:`PluginContext`.
@@ -336,3 +594,7 @@ class SdkProviders:
     ui: UiProvider | None = None
     capabilities: CapabilitiesProvider | None = None
     permissions: PermissionsProvider | None = None
+    tools: ToolsProvider | None = None
+    api: ApiProvider | None = None
+    mcp: McpProvider | None = None
+    secrets: SecretsProvider | None = None

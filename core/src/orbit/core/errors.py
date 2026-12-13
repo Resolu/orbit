@@ -28,7 +28,7 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any, Literal
 
-from orbit.core.logging.redaction import mask_value
+from orbit.core.logging.redaction import mask_text, mask_value
 
 __all__ = [
     "CANONICAL_ERROR_CODES",
@@ -180,7 +180,10 @@ class OrbitError(Exception):
         non-serialisable value; sensitive ``details`` entries are redacted
         (SEC-004). The payload is exactly what the future boundaries return.
         """
-        error: dict[str, Any] = {"code": self.code.value, "message": self.message}
+        error: dict[str, Any] = {
+            "code": self.code.value,
+            "message": mask_text(self.message),
+        }
         if self.plugin_id is not None:
             error["plugin_id"] = self.plugin_id
         if self.request_id is not None:
@@ -195,7 +198,7 @@ class OrbitError(Exception):
         try:
             return json.dumps(self.to_structured(), ensure_ascii=False)
         except (TypeError, ValueError):
-            minimal = {"error": {"code": self.code.value, "message": self.message}}
+            minimal = {"error": {"code": self.code.value, "message": mask_text(self.message)}}
             if self.request_id is not None:
                 minimal["error"]["request_id"] = self.request_id
             return json.dumps(minimal, ensure_ascii=False)

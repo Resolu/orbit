@@ -122,7 +122,11 @@ class StructuredJsonFormatter(logging.Formatter):
                 # Stacks are diagnostics: they may be logged (file/console are
                 # Core-internal sinks) but are rendered as a text field, never
                 # structured data, and never leave the Core (API-ERR-002).
-                payload["exception"] = self.formatException(record.exc_info)
+                # The rendered stack is masked too: an exception message can
+                # carry a secret value (SEC-004).
+                payload["exception"] = self._redactor.mask_text(
+                    self.formatException(record.exc_info)
+                )
             return json.dumps(payload, ensure_ascii=False, allow_nan=False)
         except Exception as error:
             return self._fallback(record, error)
@@ -166,5 +170,5 @@ class ConsoleLogFormatter(logging.Formatter):
         if bound:
             line = f"{line}  [{', '.join(bound)}]"
         if record.exc_info:
-            line = f"{line}\n{self.formatException(record.exc_info)}"
+            line = f"{line}\n{self._redactor.mask_text(self.formatException(record.exc_info))}"
         return line

@@ -90,3 +90,22 @@ def test_protocol_layer_does_not_reference_stdio() -> None:
             if isinstance(node, ast.Attribute) and node.attr in {"stdin", "stdout"}:
                 violations.append(f"{source.name}:{node.lineno}")
     assert violations == []
+
+
+def test_stale_token_of_a_restarted_plugin_is_refused_and_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Prompt 11-01 (DEC-P08, arch. 09 §4.1): after a restart the Core holds
+    the new identity claim; a process still presenting the old token is
+    refused and the incident is journalised."""
+    from fixtures.ipc_core import in_memory_pair
+
+    core, host, _sockets = in_memory_pair(core_token="new-claim", host_token="old-claim")
+    core.start()
+    host.start()
+    with caplog.at_level("WARNING", logger="orbit.ipc"), pytest.raises(RpcError) as caught:
+        host.request("health/heartbeat", {"sequence": 1}, timeout_ms=2_000)
+    assert caught.value.canonical == "AuthenticationError"
+    assert any("identity token mismatch" in record.message for record in caplog.records)
+    core.close()
+    host.close()

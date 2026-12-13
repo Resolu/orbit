@@ -1078,6 +1078,14 @@
   line-height: var(--orbit-type-body-sm-line-height);
 }
 
+.ds-state__detail {
+  max-width: calc(var(--orbit-space-16) * 5);
+  color: var(--orbit-color-text-muted);
+  font-family: var(--orbit-font-mono);
+  font-size: var(--orbit-type-caption-size);
+  overflow-wrap: anywhere;
+}
+
 /* ------------------------------------------------------------------ */
 /* Tables, lists                                                       */
 /* ------------------------------------------------------------------ */

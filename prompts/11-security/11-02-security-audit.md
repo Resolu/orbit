@@ -6,7 +6,7 @@
 | **Phase** | 11 — Sécurité et durcissement |
 | **Ordre** | 48 / 51 |
 | **Prérequis** | 11-01 VALIDATED ; tous les prompts des phases 05 à 10 VALIDATED (05-01…05-04, 06-01…06-03, 07-01…07-03, 08-01…08-03, 09-01…09-03, 10-01, 10-02) ; 00-03 VALIDATED |
-| **Statut** | À faire |
+| **Statut** | VALIDATED (2026-12-11) |
 
 ## 1. Rappel du contexte projet
 

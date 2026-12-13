@@ -453,6 +453,7 @@ class InstallationStack(SimpleNamespace):
         await self.bus.stop()
         await self.loader.stop()
         await self.registry.stop()
+        await self.audit.stop()
         await self.storage.stop()
 
 
@@ -476,6 +477,8 @@ async def _installation_stack_factory(tmp_path: Path):
         home = home if home is not None else tmp_path / f"home-{len(stacks)}"
         storage = StorageManager(home)
         await storage.start()
+        audit = AuditLog(storage)
+        await audit.start()
         registry = PluginRegistry(storage)
         await registry.start()
         plugins_dir = home / "plugins"
@@ -499,6 +502,7 @@ async def _installation_stack_factory(tmp_path: Path):
             storage=storage,
             plugins_dir=plugins_dir,
             configuration=configuration,
+            audit_log=audit,
         )
         watcher = InstallationWatcher(
             plugins_dir,
@@ -523,6 +527,7 @@ async def _installation_stack_factory(tmp_path: Path):
             pipeline=pipeline,
             watcher=watcher,
             plugins_dir=plugins_dir,
+            audit=audit,
         )
         stacks.append(stack)
         return stack

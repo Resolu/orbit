@@ -1,0 +1,2 @@
+# No third-party dependency: the plugin runs in-process with the standard
+# library and the public orbit.sdk contract only (ARCH-002).

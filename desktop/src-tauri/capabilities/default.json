@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Minimal capabilities of the Orbit desktop shell: the frontend only needs the Tauri core surface. Host commands (Core sidecar, diagnostics) are application commands registered in Rust; file access stays Rust-side and is never exposed to the webview.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

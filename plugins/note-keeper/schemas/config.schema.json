@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://orbit.local/plugins/note-keeper/config.schema.json",
+  "title": "Note Keeper configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "max_notes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 500,
+      "description": "Upper bound of the stored notes (oldest are dropped)."
+    }
+  },
+  "required": ["max_notes"]
+}

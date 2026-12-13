@@ -6,7 +6,7 @@
 | **Phase** | 11 — Sécurité et durcissement |
 | **Ordre** | 47 / 51 |
 | **Prérequis** | 00-03, 05-02, 08-02 VALIDATED ; décision OQ-07 disponible dans `prompts/reports/decisions-journal.md` |
-| **Statut** | À faire |
+| **Statut** | VALIDATED (2026-12-11) |
 
 ## 1. Rappel du contexte projet
 

@@ -10,6 +10,7 @@ the Core directly (STOR-002, ARCH-002).
 from __future__ import annotations
 
 import base64
+import inspect
 import itertools
 import logging
 from collections.abc import Callable, Mapping
@@ -21,20 +22,25 @@ from typing import Any, ClassVar, cast
 from orbit.ipc.connection import IpcConnection
 from orbit.ipc.messages import canonical_to_sdk_error
 from orbit.sdk._host import (
+    ApiProvider,
     CapabilitiesProvider,
     ConfigProvider,
     EventProvider,
     LifecycleProvider,
     LoggerProvider,
+    McpProvider,
     PermissionsProvider,
     ResourceProvider,
     SdkProviders,
+    SecretsProvider,
     StorageProvider,
     UiProvider,
 )
 from orbit.sdk._state import ContextState
+from orbit.sdk.api import ApiRequest, ApiResponse
 from orbit.sdk.contracts import ConfigChange, Event, StateChange, Unsubscribe
 from orbit.sdk.errors import CapabilityUnavailable
+from orbit.sdk.mcp import McpServerSpec
 from orbit.sdk.ui import NavigationView
 
 __all__ = ["IpcProviders"]
@@ -479,6 +485,130 @@ class IpcCapabilitiesProvider(_IpcProvider, CapabilitiesProvider):
         )
 
 
+class IpcApiProvider(_IpcProvider, ApiProvider):
+    """Route registration over ``orbit.ipc/1`` (prompt 07-01, API-IPC-001).
+
+    The registration is relayed with the published ``registry/
+    registerRoute`` method (kind ``route``): the descriptor carries the
+    surface fields (``name``, ``version``, ``summary``, the optional
+    schemas) plus the route fields (``method``, ``path``). The plugin
+    handler **stays in this process** — the Core invokes it back through
+    ``invoke/call``, keyed by the registration id sent at registration
+    time. The first route of a surface registers under the bare surface
+    name (the Core ledger key of the generic MANIFEST-001
+    reconciliation); further routes register under
+    ``<name>:<method>:<path>`` ids.
+    """
+
+    def __init__(self, connection: IpcConnection, state: ContextState, timeout_ms: int) -> None:
+        super().__init__(connection, state, timeout_ms)
+        self._handlers: dict[str, Any] = {}
+        self._surfaces: set[str] = set()
+
+    def register_route(
+        self,
+        *,
+        plugin_id: str,
+        plugin_version: str,
+        name: str,
+        version: str,
+        method: str,
+        path: str,
+        handler: Any,
+        summary: str,
+        request_schema: Mapping[str, Any] | None,
+        response_schema: Mapping[str, Any] | None,
+    ) -> str:
+        """Relay one route registration to the Core and keep the local
+        handler for the remote invocations (PERM-004: the identity in the
+        wire descriptor is informational, the Core stamps its own)."""
+        _ = plugin_id
+        self._state.require_alive()
+        if name not in self._surfaces:
+            registration_id = name
+            self._surfaces.add(name)
+        else:
+            registration_id = f"{name}:{method}:{path}"
+        self._handlers[registration_id] = handler
+        descriptor: dict[str, Any] = {
+            "name": name,
+            "version": version,
+            "method": method,
+            "path": path,
+            "plugin_version": plugin_version,
+            "summary": summary,
+        }
+        if request_schema is not None:
+            descriptor["request_schema"] = dict(request_schema)
+        if response_schema is not None:
+            descriptor["response_schema"] = dict(response_schema)
+        try:
+            result = self._call(
+                "registry/registerRoute",
+                registration_id=registration_id,
+                kind="route",
+                descriptor=descriptor,
+            )
+        except Exception:
+            self._handlers.pop(registration_id, None)
+            raise
+        return str(result["id"])
+
+    def withdraw_api(self, plugin_id: str, name: str) -> None:
+        """Withdraw every surface major of one api name (idempotent)."""
+        _ = plugin_id
+        self._call("registry/unregister", registration_id=name, kind="route")
+        for registration_id in [key for key in self._handlers if _is_route_id_of(key, name)]:
+            self._handlers.pop(registration_id, None)
+
+    def route_invoker(self, route_id: str) -> Callable[[Mapping[str, Any]], Any] | None:
+        """The local async invoker of one registered route, ``None`` when
+        the id is not a route of this plugin (consumed by the Host Agent
+        ``invoke/call`` dispatch)."""
+        handler = self._handlers.get(route_id)
+        if handler is None:
+            return None
+
+        async def _invoke(envelope: Mapping[str, Any]) -> dict[str, Any]:
+            return await _run_route_handler(handler, envelope)
+
+        return _invoke
+
+
+def _is_route_id_of(route_id: str, name: str) -> bool:
+    """Whether ``route_id`` belongs to the surface ``name`` (either the
+    bare surface id or a ``<name>:<method>:<path>`` route id)."""
+    return route_id == name or route_id.startswith(f"{name}:")
+
+
+async def _run_route_handler(handler: Any, envelope: Mapping[str, Any]) -> dict[str, Any]:
+    """Build the :class:`ApiRequest` from the Core-validated envelope and
+    run the plugin handler; the response is normalized to the wire
+    envelope ``{status, headers, body}`` (an :class:`ApiResponse` cannot
+    cross the channel)."""
+    request = ApiRequest(
+        method=str(envelope.get("method", "")),
+        path=str(envelope.get("path", "")),
+        path_params=dict(envelope.get("path_params") or {}),
+        query=dict(envelope.get("query") or {}),
+        headers={
+            str(key): str(value) for key, value in dict(envelope.get("headers") or {}).items()
+        },
+        body=envelope.get("body"),
+        request_id=str(envelope.get("request_id", "")),
+    )
+    result = handler(request)
+    if inspect.isawaitable(result):
+        result = await result
+    if isinstance(result, ApiResponse):
+        return {
+            "status": result.status,
+            "headers": dict(result.headers),
+            "body": result.body,
+        }
+    return {"status": 200, "headers": {}, "body": result}
+
+
 class IpcPermissionsProvider(_IpcProvider, PermissionsProvider):
     """Consultation view of the caller's own authorization over
     ``orbit.ipc/1`` (prompt 05-03 task 5, arch. 07 §3.9, SDK-004: strictly
@@ -501,6 +631,95 @@ class IpcPermissionsProvider(_IpcProvider, PermissionsProvider):
         return dict(
             self._call("sdk/permissions.request", capability=capability, reason=reason)["request"]
         )
+
+
+class IpcSecretsProvider(_IpcProvider, SecretsProvider):
+    """``ctx.secrets`` proxied to the Core encrypted store (prompt 08-02).
+
+    The value crosses the authenticated IPC channel but is never echoed in
+    a log line or an audit entry: the Core stores it encrypted at rest
+    (OQ-07/DEC-V25) and this proxy only forwards set/get/delete.
+    """
+
+    def set(self, plugin_id: str, name: str, value: str) -> None:
+        self._call("sdk/secrets.set", name=name, value=value)
+
+    def get(self, plugin_id: str, name: str) -> str | None:
+        value = self._call("sdk/secrets.get", name=name)["value"]
+        return cast("str | None", value)
+
+    def delete(self, plugin_id: str, name: str) -> bool:
+        return bool(self._call("sdk/secrets.delete", name=name)["deleted"])
+
+
+class IpcMcpProvider(_IpcProvider, McpProvider):
+    """``ctx.mcp`` consumption proxied to the Core (prompt 08-02, arch. 13 §4).
+
+    The subprocess plugin never spawns the external server itself (ARCH-002):
+    the Core owns the process, the rlimits and the authorization check. The
+    MCP **registration** surface of 08-01 is not proxied over IPC (a
+    documented limitation of that prompt); this provider implements the
+    consumption half and refuses registration explicitly rather than
+    pretending it was wired.
+    """
+
+    # ---- registration (08-01, not proxied) -------------------------------
+
+    def register_tool(
+        self,
+        *,
+        plugin_id: str,
+        plugin_version: str,
+        definition: Any,
+        handler: Callable[[Mapping[str, Any]], Any],
+    ) -> str:
+        raise CapabilityUnavailable("ctx.mcp registration is not proxied over orbit.ipc/1 in v1")
+
+    def register_resource(
+        self, *, plugin_id: str, plugin_version: str, definition: Any, reader: Callable[[], Any]
+    ) -> str:
+        raise CapabilityUnavailable("ctx.mcp registration is not proxied over orbit.ipc/1 in v1")
+
+    def register_prompt(
+        self,
+        *,
+        plugin_id: str,
+        plugin_version: str,
+        definition: Any,
+        renderer: Callable[[Mapping[str, str]], Any],
+    ) -> str:
+        raise CapabilityUnavailable("ctx.mcp registration is not proxied over orbit.ipc/1 in v1")
+
+    def withdraw_mcp(self, plugin_id: str, ref: str) -> None:
+        return None
+
+    # ---- consumption (08-02) --------------------------------------------
+
+    def connect_external(self, *, plugin_id: str, spec: McpServerSpec) -> str:
+        return str(self._call("sdk/mcp.connectExternal", spec=spec.to_mapping())["session_id"])
+
+    def list_external_tools(self, *, plugin_id: str, session_id: str) -> list[dict[str, Any]]:
+        rows = self._call("sdk/mcp.listTools", session_id=session_id)["tools"]
+        return [dict(row) for row in rows]
+
+    def call_external_tool(
+        self, *, plugin_id: str, session_id: str, tool: str, arguments: Mapping[str, Any]
+    ) -> Any:
+        return self._call(
+            "sdk/mcp.callTool",
+            session_id=session_id,
+            tool=tool,
+            arguments=dict(arguments),
+        )["result"]
+
+    def external_session_state(self, *, plugin_id: str, session_id: str) -> str:
+        return str(self._call("sdk/mcp.sessionState", session_id=session_id)["state"])
+
+    def close_external_session(self, *, plugin_id: str, session_id: str) -> None:
+        self._call("sdk/mcp.closeSession", session_id=session_id)
+
+    def stop_external_sessions(self, plugin_id: str) -> None:
+        self._call("sdk/mcp.stopSessions")
 
 
 class IpcProviders:
@@ -528,8 +747,11 @@ class IpcProviders:
         self.resources = IpcResourceProvider(connection, state, timeout_ms)
         self.lifecycle = IpcLifecycleProvider(connection, state, timeout_ms)
         self.ui = IpcUiProvider(connection, state, timeout_ms)
+        self.api = IpcApiProvider(connection, state, timeout_ms)
         self.capabilities = IpcCapabilitiesProvider(connection, state, timeout_ms)
         self.permissions = IpcPermissionsProvider(connection, state, timeout_ms)
+        self.mcp = IpcMcpProvider(connection, state, timeout_ms)
+        self.secrets = IpcSecretsProvider(connection, state, timeout_ms)
 
     def rebind_state(self, state: ContextState) -> None:
         """Point every provider at the context's single liveness guard.
@@ -546,8 +768,11 @@ class IpcProviders:
             self.resources,
             self.lifecycle,
             self.ui,
+            self.api,
             self.capabilities,
             self.permissions,
+            self.mcp,
+            self.secrets,
         ):
             provider._state = state
 
@@ -561,8 +786,11 @@ class IpcProviders:
             resources=self.resources,
             lifecycle=self.lifecycle,
             ui=self.ui,
+            api=self.api,
             capabilities=self.capabilities,
             permissions=self.permissions,
+            mcp=self.mcp,
+            secrets=self.secrets,
         )
 
     def notification(self, method: str, params: Mapping[str, Any]) -> None:

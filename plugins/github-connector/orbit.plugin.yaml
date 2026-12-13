@@ -1,0 +1,79 @@
+apiVersion: 1
+id: github-connector
+name: GitHub Connector
+version: 1.0.0
+description: Simulated GitHub connector exposing API routes, tools, MCP, a view and the pr-feed capability.
+author: Orbit Team <team@example.com>
+license: MIT
+
+orbit:
+  min: "0.1.0"
+  max: "2.0.0"
+sdk:
+  min: "1.9.0"
+
+entry:
+  module: plugin
+  factory: create_plugin
+
+runtime:
+  mode: in-process
+
+dependencies:
+  python: ">=3.12"
+  packages: []
+
+permissions:
+  recommended:
+    - tool:core:time.now@1
+    - event:publish:github-connector.*
+
+capabilities:
+  - kind: api
+    name: pulls
+    version: "1"
+    description: Pull-request API surface (read route and synchronisation route).
+  - kind: tool
+    name: github.list-prs
+    description: Lists the simulated pull requests.
+    inputSchema: schemas/capabilities/github.list-prs.schema.json
+  - kind: tool
+    name: github.sync
+    description: Forces one synchronisation of the simulated pull requests.
+    inputSchema: schemas/capabilities/github.sync.schema.json
+  - kind: mcp
+    name: tool.list-prs
+    description: MCP tool exposing the pull-request list.
+  - kind: generic
+    name: pr-feed
+    version: "2"
+    description: Pull-request feed contract consumed by other plugins.
+    contract: schemas/capabilities/pr-feed.v2.schema.json
+
+ui:
+  version: "1.0.0"
+  entry: "orbit://plugins/github-connector/"
+  navigation:
+    - id: github-connector.pulls
+      label: Pull requests
+      icon: git-pull-request
+      section: default
+      route: /plugins/github-connector/pulls
+      permission: plugin.github-connector.view
+      title: Pull requests
+      description: Simulated pull requests tracked by the connector.
+  notifications:
+    - id: github-connector.synced
+      targets: ["/plugins/github-connector/pulls"]
+
+config:
+  schema: schemas/config.schema.json
+  defaults:
+    poll_interval_seconds: 30.0
+    repositories:
+      - orbit/core
+    max_items: 20
+
+recommends:
+  tools:
+    - tool:core:time.now@1

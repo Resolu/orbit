@@ -20,7 +20,8 @@ from orbit.ipc.connection import IpcConnection, RpcMessage
 from orbit.ipc.messages import RpcError
 from orbit.sdk._host import SdkProviders
 from orbit.sdk.contracts import ConfigChange, Event
-from orbit.sdk.errors import SdkError
+from orbit.sdk.errors import CapabilityUnavailable, OperationTimeout, SdkError
+from orbit.sdk.mcp import McpServerSpec
 from orbit.sdk.ui import NavigationView
 
 __all__ = ["HostAgentBridge"]
@@ -41,12 +42,17 @@ def _error(error: Exception) -> RpcError:
         "CapabilityUnavailable",
         "QuotaExceeded",
         "SdkError",
+        "CapabilityExposeError",
+        "ValidationFailed",
+        "RouteError",
         "PluginImportFailed",
         "PluginInitializationFailed",
         "IdentityMismatch",
     }:
         canonical = "InternalError"
-    return RpcError(canonical, " ".join(str(error).split())[:300])
+    from orbit.core.logging.redaction import mask_text
+
+    return RpcError(canonical, mask_text(" ".join(str(error).split()))[:300])
 
 
 def _event_mapping(event: Event) -> dict[str, Any]:
@@ -82,12 +88,19 @@ class HostAgentBridge:
         providers: SdkProviders,
         event_bus: EventBus,
         registration_observer: Any,
+        ipc_timeout_ms: int = 30_000,
     ) -> None:
         self._connection = connection
         self._plugin_id = plugin_id
         self._providers = providers
         self._event_bus = event_bus
         self._registration_observer = registration_observer
+        #: Bounded IPC round trip of the remote route invocations
+        #: (RT-003) — the bound of the satellite ``invoke/call``.
+        self._ipc_timeout_ms = ipc_timeout_ms
+        #: Registration id → api surface name of the IPC-registered routes
+        #: (the withdrawal is idempotent by name, LC-006).
+        self._route_names: dict[str, str] = {}
         self._transactions: dict[str, AbstractContextManager[None]] = {}
         self._unsubscribe_events: list[Any] = []
         self._unsubscribe_config: list[Any] = []
@@ -124,11 +137,30 @@ class HostAgentBridge:
         registration_id = str(params["registration_id"])
         kind = str(params["kind"])
         descriptor = dict(params.get("descriptor", {}))
+        confirmed: str = registration_id
         if kind == "view" and self._providers.ui is not None:
             view = NavigationView(**descriptor)
             confirmed = self._providers.ui.register_view(self._plugin_id, view)
-        else:
-            confirmed = registration_id
+        elif kind == "route" and self._providers.api is not None:
+            # Prompt 07-01 (API-IPC-001): the route joins the Core
+            # dispatch table through the same ``register_route`` entry
+            # point as an in-process registration; the handler is a
+            # **remote stub** keyed by the registration id — the Core
+            # invokes it back over ``invoke/call`` and the Host Agent
+            # runs the plugin handler locally.
+            confirmed = self._providers.api.register_route(
+                plugin_id=self._plugin_id,
+                plugin_version=str(descriptor.get("plugin_version", "")),
+                name=str(descriptor["name"]),
+                version=str(descriptor["version"]),
+                method=str(descriptor["method"]),
+                path=str(descriptor["path"]),
+                handler=self._remote_route_stub(registration_id),
+                summary=str(descriptor.get("summary", "")),
+                request_schema=descriptor.get("request_schema"),
+                response_schema=descriptor.get("response_schema"),
+            )
+            self._route_names[registration_id] = str(descriptor["name"])
         outcome = self._registration_observer(params)
         if isinstance(outcome, Mapping):
             return dict(outcome)
@@ -140,12 +172,65 @@ class HostAgentBridge:
         kind = str(params.get("kind", ""))
         if kind == "view" and self._providers.ui is not None:
             self._providers.ui.unregister_view(self._plugin_id, registration_id)
+        elif kind == "route" and self._providers.api is not None:
+            # Idempotent by name: the surface-level withdrawal removes
+            # every major and route of the api name (LC-006) — the
+            # route-level unregister messages that follow are no-ops.
+            self._providers.api.withdraw_api(
+                self._plugin_id, self._route_names.pop(registration_id, registration_id)
+            )
         observer_params = dict(params)
         observer_params["removed"] = True
         outcome = self._registration_observer(observer_params)
         if isinstance(outcome, Mapping):
             return dict(outcome)
         return {"removed": True}
+
+    def _remote_route_stub(self, route_id: str) -> Any:
+        """Build the Core-side handler of one subprocess route (API-IPC-001).
+
+        The stub speaks the request-envelope wire form (the gateway's
+        invoker detects the marker) and translates the channel failures
+        into the canonical SDK errors: a dead or silent satellite is an
+        **unreachable provider** — ``CapabilityUnavailable`` → HTTP 503
+        (arch. 10 §11), an IPC timeout is the canonical
+        ``OperationTimeout``.
+        """
+        from orbit.core.api_gateway.gateway import REMOTE_STUB_MARKER
+
+        def _stub(envelope: Mapping[str, Any]) -> dict[str, Any]:
+            timeout_ms = self._ipc_timeout_ms
+            try:
+                result = self._connection.request(
+                    "invoke/call",
+                    {
+                        "capability": route_id,
+                        "arguments": dict(envelope),
+                        "timeout_ms": timeout_ms,
+                    },
+                    timeout_ms=timeout_ms + 1000,
+                )
+            except RpcError as error:
+                if error.canonical == "OperationTimeout":
+                    raise OperationTimeout(str(error)) from error
+                raise CapabilityUnavailable(
+                    f"The Host Agent of plugin {self._plugin_id!r} is unreachable: {error.message}"
+                ) from error
+            except Exception as error:  # transport closed mid-flight
+                raise CapabilityUnavailable(
+                    f"The Host Agent of plugin {self._plugin_id!r} is unreachable "
+                    f"(the IPC channel is closed)"
+                ) from error
+            result_mapping = dict(result)
+            if not {"status", "headers", "body"} <= set(result_mapping):
+                raise CapabilityUnavailable(
+                    f"The Host Agent of plugin {self._plugin_id!r} returned a "
+                    "malformed route response"
+                )
+            return result_mapping
+
+        setattr(_stub, REMOTE_STUB_MARKER, True)
+        return _stub
 
     # --- storage transactions ---------------------------------------------
 
@@ -361,6 +446,83 @@ class HostAgentBridge:
             )
         }
 
+    def _mcp_connect_external(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Proxy ``ctx.mcp.connect_external`` (prompt 08-02): the Core spawns
+        and authorizes; the plugin never touches the process (ARCH-002)."""
+        mcp = self._providers.mcp
+        if mcp is None:
+            raise CapabilityUnavailable("The MCP service is not wired in this deployment")
+        session_id = mcp.connect_external(
+            plugin_id=self._plugin_id,
+            spec=McpServerSpec.from_mapping(dict(params["spec"])),
+        )
+        return {"session_id": session_id}
+
+    def _mcp_list_tools(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        mcp = self._providers.mcp
+        if mcp is None:
+            raise CapabilityUnavailable("The MCP service is not wired in this deployment")
+        return {
+            "tools": mcp.list_external_tools(
+                plugin_id=self._plugin_id, session_id=str(params["session_id"])
+            )
+        }
+
+    def _mcp_call_tool(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        mcp = self._providers.mcp
+        if mcp is None:
+            raise CapabilityUnavailable("The MCP service is not wired in this deployment")
+        result = mcp.call_external_tool(
+            plugin_id=self._plugin_id,
+            session_id=str(params["session_id"]),
+            tool=str(params["tool"]),
+            arguments=dict(params.get("arguments", {})),
+        )
+        return {"result": _json_ready_result(result)}
+
+    def _mcp_session_state(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        mcp = self._providers.mcp
+        if mcp is None:
+            raise CapabilityUnavailable("The MCP service is not wired in this deployment")
+        return {
+            "state": mcp.external_session_state(
+                plugin_id=self._plugin_id, session_id=str(params["session_id"])
+            )
+        }
+
+    def _mcp_close_session(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        mcp = self._providers.mcp
+        if mcp is None:
+            raise CapabilityUnavailable("The MCP service is not wired in this deployment")
+        mcp.close_external_session(plugin_id=self._plugin_id, session_id=str(params["session_id"]))
+        return {"ok": True}
+
+    def _mcp_stop_sessions(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        _ = params
+        mcp = self._providers.mcp
+        if mcp is not None:
+            mcp.stop_external_sessions(self._plugin_id)
+        return {"ok": True}
+
+    def _secrets_set(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        secrets = self._providers.secrets
+        if secrets is None:
+            raise CapabilityUnavailable("The secrets service is not wired in this deployment")
+        secrets.set(self._plugin_id, str(params["name"]), str(params["value"]))
+        return {"ok": True}
+
+    def _secrets_get(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        secrets = self._providers.secrets
+        if secrets is None:
+            raise CapabilityUnavailable("The secrets service is not wired in this deployment")
+        return {"value": secrets.get(self._plugin_id, str(params["name"]))}
+
+    def _secrets_delete(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        secrets = self._providers.secrets
+        if secrets is None:
+            raise CapabilityUnavailable("The secrets service is not wired in this deployment")
+        return {"deleted": secrets.delete(self._plugin_id, str(params["name"]))}
+
     def _permissions_my_grants(self, params: Mapping[str, Any]) -> dict[str, Any]:
         """Proxy the grant consultation (prompt 05-03 task 5, arch. 07
         §3.9): the verified caller's grants, read Core-side (SDK-004)."""
@@ -465,6 +627,15 @@ class HostAgentBridge:
         "sdk/permissions.myGrants": _permissions_my_grants,
         "sdk/permissions.isAuthorized": _permissions_is_authorized,
         "sdk/permissions.request": _permissions_request,
+        "sdk/mcp.connectExternal": _mcp_connect_external,
+        "sdk/mcp.listTools": _mcp_list_tools,
+        "sdk/mcp.callTool": _mcp_call_tool,
+        "sdk/mcp.sessionState": _mcp_session_state,
+        "sdk/mcp.closeSession": _mcp_close_session,
+        "sdk/mcp.stopSessions": _mcp_stop_sessions,
+        "sdk/secrets.set": _secrets_set,
+        "sdk/secrets.get": _secrets_get,
+        "sdk/secrets.delete": _secrets_delete,
         "sdk/resource.read_bytes": _resource_read_bytes,
         "sdk/resource.read_text": _resource_read_text,
         "sdk/resource.exists": _resource_exists,
@@ -493,6 +664,7 @@ class HostAgentBridge:
 
     def stop(self) -> None:
         """Release subscriptions and transaction contexts."""
+        self._route_names.clear()
         for _key, unsubscribe in reversed(self._unsubscribe_events):
             with suppress(Exception):  # pragma: no cover - best effort
                 unsubscribe()
@@ -505,3 +677,8 @@ class HostAgentBridge:
             with suppress(Exception):  # pragma: no cover - best effort
                 context.__exit__(Exception, Exception("Host Agent stopped"), None)
         self._transactions.clear()
+        # Prompt 08-02 (MCP-CONS-002): a dead agent never leaves an external
+        # server process behind, even if the plugin skipped its own cleanup.
+        if self._providers.mcp is not None:
+            with suppress(Exception):  # pragma: no cover - best effort
+                self._providers.mcp.stop_external_sessions(self._plugin_id)

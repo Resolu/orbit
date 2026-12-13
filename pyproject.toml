@@ -40,6 +40,13 @@ markers = [
     "unit: fast, isolated unit tests",
     "integration: tests exercising several components together",
     "e2e: end-to-end tests (full core startup)",
+    "lifecycle: plugin lifecycle transitions and their Core compensation (arch. 06)",
+    "permissions: permission invariants CAP-001..005 / PERM-001..008 (arch. 11/12)",
+    "compatibility: versioning and compatibility matrix (arch. 18)",
+    "resilience: failure and degradation scenarios (arch. 08 §8, 16 §9)",
+    "recovery: crash/restart consistency (arch. 06 §1.2, LC-003/LC-004)",
+    "security: security audit regressions (prompt 11-02)",
+    "slow: long-running subprocess/e2e tests, excluded by the fast profile",
 ]
 
 [tool.ruff]

@@ -227,6 +227,7 @@ class SubprocessVenvPreparationStep:
                         python_path=str(python),
                         message="Dedicated venv unchanged (idempotent replay)",
                         reused=True,
+                        fingerprint=fingerprint,
                     )
             orbit_dir.mkdir(parents=True, exist_ok=True)
             if not python.is_file():
@@ -264,6 +265,7 @@ class SubprocessVenvPreparationStep:
                 python_path=str(python),
                 message=f"Dedicated venv prepared with {len(requirements)} requirement(s)",
                 reused=False,
+                fingerprint=fingerprint,
             )
         except Exception as error:
             # Never leave a marker claiming a venv that was not fully fed.

@@ -175,15 +175,45 @@ async def test_bus_stops_before_the_http_server(make_app) -> None:
     # Since 05-03 the AccessRequestRegistry is registered right after the
     # PermissionManager (it reads the authorization truth through): it
     # stops just before it (prompt 05-03, arch. 11 §4).
+    # Since 06-01 the tool system (ToolRegistry then ToolManager) is
+    # registered right after the permission truth layer and before the
+    # PluginRegistry: the manager stops first (it reads the permission
+    # layer through), then the registry releases its storage-layer
+    # reference (prompt 06-01, arch. 14 §3, CORE-003).
+    # Since 07-01 the ApiGateway is registered right after the
+    # PluginRegistry (it reads the plugin states through for its 404/503
+    # gate): it stops just before the registry it reads (prompt 07-01,
+    # arch. 10 §3).
     assert stop_order == [
         "view-descriptors",
         "core-admin-api",
         "plugin-manager",
         "installation-watcher",
+        # Since 10-01 the HealthMonitor is registered right after the
+        # LifecycleManager it drives through: it stops before it.
+        "health-monitor",
         "lifecycle-manager",
         "runtime-manager",
         "plugin-loader",
+        # Since 09-02 the action-request manager is registered right after
+        # the NotificationCenter it extends: it stops before it.
+        "action-requests",
+        # Since 09-01 the NotificationCenter is registered after the loader:
+        # it stops right after it, before the MCP gateway.
+        "notification-center",
+        # Since 08-01 the McpGateway is registered after the ApiGateway: it
+        # stops first, before the components it reads through (arch. 13).
+        "mcp-gateway",
+        # Since 08-02 the MCP consumption manager and the encrypted secret
+        # store are registered just before the gateway: they stop right
+        # after it (the consumption terminates its external processes, the
+        # secret store releases its cipher before the storage closes).
+        "mcp-consumption",
+        "secrets-manager",
+        "api-gateway",
         "plugin-registry",
+        "tool-manager",
+        "tool-registry",
         "capability-availability",
         "access-request-registry",
         "permission-manager",

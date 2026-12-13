@@ -42,6 +42,8 @@ internal base that of the *states*).
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 import shutil
 import tempfile
@@ -52,6 +54,7 @@ from typing import Any, Final
 from orbit.core.config.manager import ConfigurationManager
 from orbit.core.manifest.model import PluginManifest
 from orbit.core.manifest.validation import InstalledInvalidCause, validate_manifest
+from orbit.core.permissions.audit import AuditAction, AuditLog
 from orbit.core.plugins.installation.archive import (
     InstallPreflightReport,
     PackageInfo,
@@ -87,7 +90,7 @@ from orbit.core.plugins.registry.states import PluginState
 from orbit.core.storage.errors import StoragePurgeNotConfirmedError
 from orbit.core.storage.manager import StorageManager
 
-__all__ = ["InstallationPipeline", "PipelineOutcome"]
+__all__ = ["InstallationPipeline", "PipelineOutcome", "packages_fingerprint"]
 
 logger = logging.getLogger("orbit.core.plugins.installation.pipeline")
 
@@ -184,6 +187,7 @@ class InstallationPipeline:
         dependency_checker: SharedEnvDependencyChecker | None = None,
         package_installer: SharedEnvPackageInstaller | None = None,
         venv_step: VenvPreparationStep | None = None,
+        audit_log: AuditLog | None = None,
     ) -> None:
         self._registry = registry
         self._loader = loader
@@ -191,6 +195,11 @@ class InstallationPipeline:
         self._storage = storage
         self._plugins_dir = plugins_dir
         self._configuration = configuration
+        #: OQ-04(b)/DEC-V22: the append-only journal receiving the installation
+        #: fingerprint (folder content + declared packages). ``None`` keeps the
+        #: pipeline usable without a permission layer (unit stacks); the
+        #: bootstrap always wires it.
+        self._audit_log = audit_log
         self._dependency_checker = (
             dependency_checker if dependency_checker is not None else SharedEnvDependencyChecker()
         )
@@ -393,7 +402,9 @@ class InstallationPipeline:
             report.plugin_id,
             report.sha256,
         )
-        return await self.install_folder(destination)
+        return await self._handle_present_folder(
+            destination, destination.name, source="archive", archive_sha256=report.sha256
+        )
 
     async def run_initial_inventory(self) -> list[PipelineOutcome]:
         """Initial inventory of the folders present at startup (arch. 02
@@ -445,7 +456,14 @@ class InstallationPipeline:
 
     # ------------------------------------------------- present-folder path --
 
-    async def _handle_present_folder(self, folder: Path, folder_name: str) -> PipelineOutcome:
+    async def _handle_present_folder(
+        self,
+        folder: Path,
+        folder_name: str,
+        *,
+        source: str = "folder",
+        archive_sha256: str | None = None,
+    ) -> PipelineOutcome:
         """A present (stable) folder: fresh install, reconciliation of an
         existing registration, or tombstone clearing + reinstall."""
         if not folder.is_dir():
@@ -456,11 +474,16 @@ class InstallationPipeline:
             )
         record = self._find_record(folder)
         if record is None:
-            return await self._install_new(folder)
+            return await self._install_new(folder, source=source, archive_sha256=archive_sha256)
         if record.state is PluginState.UNINSTALLED_DATA:
             # Reinstallation over the tombstone (arch. 06 §5): the id is the
             # plugin's own — it must not count as a MANIFEST-002 conflict.
-            return await self._install_new(folder, exclude_id=record.plugin_id)
+            return await self._install_new(
+                folder,
+                exclude_id=record.plugin_id,
+                source=source,
+                archive_sha256=archive_sha256,
+            )
         registered_path = record.folder_path
         if (
             registered_path is not None
@@ -484,7 +507,14 @@ class InstallationPipeline:
             )
         return await self._reconcile(record, folder)
 
-    async def _install_new(self, folder: Path, *, exclude_id: str | None = None) -> PipelineOutcome:
+    async def _install_new(
+        self,
+        folder: Path,
+        *,
+        exclude_id: str | None = None,
+        source: str = "folder",
+        archive_sha256: str | None = None,
+    ) -> PipelineOutcome:
         """Fresh installation of an unknown folder (arch. 08 §3 flow).
 
         ``exclude_id`` excludes the plugin's own id from the MANIFEST-002
@@ -495,10 +525,22 @@ class InstallationPipeline:
         if not validation.ok or validation.manifest is None:
             return self._register_invalid_folder(folder, validation)
         manifest = validation.manifest
-        return await self._register_and_maybe_activate(manifest, folder, fresh=True)
+        return await self._register_and_maybe_activate(
+            manifest,
+            folder,
+            fresh=True,
+            source=source,
+            archive_sha256=archive_sha256,
+        )
 
     async def _register_and_maybe_activate(
-        self, manifest: PluginManifest, folder: Path, *, fresh: bool
+        self,
+        manifest: PluginManifest,
+        folder: Path,
+        *,
+        fresh: bool,
+        source: str = "folder",
+        archive_sha256: str | None = None,
     ) -> PipelineOutcome:
         """Tail of the arch. 08 §3 flow: dependencies → registration →
         auto-activation."""
@@ -512,6 +554,7 @@ class InstallationPipeline:
         if existing is not None and existing.state is PluginState.UNINSTALLED_DATA:
             self._registry.unregister(plugin_id)
 
+        venv_fingerprint: str | None = None
         if mode == "subprocess":
             # arch. 08 §5 subprocess row: dedicated venv, prepared here at
             # installation time (never by a permanent Core component), and
@@ -520,6 +563,7 @@ class InstallationPipeline:
             logger.info("Plugin %r (subprocess): venv step: %s", plugin_id, result.message)
             if not result.wired or not result.ok:
                 return self._block_on_venv(manifest, folder, result, fresh=fresh)
+            venv_fingerprint = result.fingerprint
         else:
             report = self.check_dependencies(manifest)
             if not report.ok:
@@ -597,6 +641,16 @@ class InstallationPipeline:
         else:
             message = f"Plugin {plugin_id!r} installed (waiting for a manual activation)"
         final_record = self._registry.get(plugin_id)
+        self._audit_installation(
+            manifest=manifest,
+            folder=folder,
+            folder_digest=fingerprint,
+            state=final_record.state.value if final_record is not None else None,
+            activated=activated,
+            source=source,
+            archive_sha256=archive_sha256,
+            venv_fingerprint=venv_fingerprint,
+        )
         return PipelineOutcome(
             kind=KIND_INSTALLED,
             plugin_id=plugin_id,
@@ -605,6 +659,74 @@ class InstallationPipeline:
             activated=activated,
             message=message,
         )
+
+    def _audit_installation(
+        self,
+        *,
+        manifest: PluginManifest,
+        folder: Path,
+        folder_digest: str,
+        state: str | None,
+        activated: bool,
+        source: str,
+        archive_sha256: str | None,
+        venv_fingerprint: str | None,
+    ) -> None:
+        """Journal the installation fingerprint (OQ-04(b), DEC-V22, 17 §6).
+
+        The entry records **what was installed**: the SHA-256 of the installed
+        folder content, the digest of the declared pip package set (and, for a
+        subprocess plugin, the venv requirements fingerprint), the archive
+        digest when the installation came from an archive. This is
+        **traceability, not authenticity**: a fingerprint detects a change
+        after the fact; it proves nothing about the publisher (editor
+        signatures are the v2 decision).
+
+        An audit write failure is logged and never rolls back a completed
+        installation (the folder and the registry row are already the
+        truth); the failure is visible in the Core logs.
+        """
+        audit = self._audit_log
+        if audit is None:
+            logger.debug(
+                "Installation of %r: no AuditLog wired, fingerprint not journalised",
+                manifest.id,
+            )
+            return
+        packages = tuple(
+            (package.name, package.version, bool(package.optional))
+            for package in manifest.dependencies_packages
+        )
+        details: dict[str, Any] = {
+            "version": str(manifest.version),
+            "execution_mode": manifest.runtime.mode,
+            "source": source,
+            "state": state,
+            "activated": activated,
+            "folder_fingerprint": folder_digest,
+            "packages_fingerprint": packages_fingerprint(packages),
+            "packages": [
+                f"{name}{(' ' + version) if version else ''}" + (" (optional)" if optional else "")
+                for name, version, optional in packages
+            ],
+            "package_count": len(packages),
+            "venv_fingerprint": venv_fingerprint,
+            "archive_sha256": archive_sha256,
+            "provenance": "sha256-fingerprint-only (OQ-04/DEC-V22): traceability, not authenticity",
+        }
+        try:
+            audit.append(
+                principal="core",
+                object=f"plugin:{manifest.id}",
+                action=AuditAction.PLUGIN_INSTALLED,
+                result="installed",
+                details=details,
+            )
+        except Exception:
+            logger.exception(
+                "Cannot journal the installation fingerprint of %r (DEC-V22)",
+                manifest.id,
+            )
 
     def _register_invalid_folder(self, folder: Path, validation: Any) -> PipelineOutcome:
         """Register an invalid folder ``InstalledInvalid`` with the displayed
@@ -1088,6 +1210,22 @@ class InstallationPipeline:
             execution_mode=None,
             cause=None,
         )
+
+
+def packages_fingerprint(packages: tuple[tuple[str, str | None, bool], ...]) -> str:
+    """SHA-256 of a declared package set (OQ-04(b), DEC-V22).
+
+    The digest covers the package names, their declared version specs and the
+    optional flag, in a stable canonical order: it identifies **the declared
+    dependency set**, not the downloaded wheels (a wheel hash would require
+    the package installation step, deferred to the SEC-005 user decision).
+    """
+    payload = json.dumps(
+        [[name, version, optional] for name, version, optional in sorted(packages)],
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def _update_outcome_dict(outcome: UpdateOutcome) -> dict[str, Any]:

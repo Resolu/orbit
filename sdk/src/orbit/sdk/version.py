@@ -10,6 +10,6 @@ compares ``sdk.min`` against this version. Keep in sync with the
 from __future__ import annotations
 
 #: Current SemVer of the public ``orbit.sdk`` contract.
-SDK_VERSION: str = "1.2.0"
+SDK_VERSION: str = "1.9.0"
 
 __all__ = ["SDK_VERSION"]

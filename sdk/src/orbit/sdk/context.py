@@ -22,7 +22,11 @@ arch. 18 §2.1; see ``sdk/CHANGELOG.md``). ``ctx.capabilities`` (exposure
 side in SDK 1.1 by prompt 05-01; invocation side by prompt 05-02). Since
 prompt 05-03 (SDK 1.2) ``ctx.permissions`` is exposed as the
 **consultation-only** view of the caller's own authorization (arch. 07
-§3.9, SDK-004).
+§3.9, SDK-004). Since prompt 06-01 (SDK 1.3) ``ctx.tools`` is exposed as
+the tool surface of arch. 14 (registration, discovery, invocation and
+consultation — never a grant mutation). Since prompt 07-01 (SDK 1.4)
+``ctx.api`` is exposed as the route registration surface of arch. 10
+(Initialize-only, relative paths, per-surface versioning).
 """
 
 from __future__ import annotations
@@ -33,14 +37,18 @@ from typing import Any
 
 from orbit.sdk._host import SdkProviders
 from orbit.sdk._state import ContextState, Identity
+from orbit.sdk.api import ApiAccess
 from orbit.sdk.capabilities import CapabilityAccess
 from orbit.sdk.config import PluginConfig
 from orbit.sdk.events import EventBusAccess
 from orbit.sdk.lifecycle import LifecycleAccess
 from orbit.sdk.logger import Logger
+from orbit.sdk.mcp import McpAccess
 from orbit.sdk.permissions import PermissionAccess
 from orbit.sdk.resources import ResourceReader
+from orbit.sdk.secrets import SecretsAccess
 from orbit.sdk.storage import PluginStorage
+from orbit.sdk.tools import ToolAccess
 from orbit.sdk.ui import UiAccess
 from orbit.sdk.version import SDK_VERSION
 
@@ -57,17 +65,21 @@ class PluginContext:
     """
 
     __slots__ = (
+        "_api",
         "_capabilities",
         "_config",
         "_events",
         "_lifecycle",
         "_logger",
+        "_mcp",
         "_operation_timeout",
         "_permissions",
         "_providers",
         "_resources",
+        "_secrets",
         "_state",
         "_storage",
+        "_tools",
         "_ui",
     )
 
@@ -116,6 +128,10 @@ class PluginContext:
         self._ui = UiAccess(state, providers.ui, registration_recorder)
         self._capabilities = CapabilityAccess(state, providers.capabilities, registration_recorder)
         self._permissions = PermissionAccess(state, providers.permissions)
+        self._tools = ToolAccess(state, providers.tools, registration_recorder)
+        self._api = ApiAccess(state, providers.api, registration_recorder)
+        self._mcp = McpAccess(state, providers.mcp, registration_recorder)
+        self._secrets = SecretsAccess(state, providers.secrets)
 
     # ------------------------------------------------------- identity (SDK-001) ---
 
@@ -207,6 +223,53 @@ class PluginContext:
         a plugin can never create, modify or revoke a permission
         (PERM-002, ARCH-004)."""
         return self._permissions
+
+    @property
+    def tools(self) -> ToolAccess:
+        """The tool surface (prompt 06-01, arch. 07 §3.5, arch. 14):
+        ``register`` (during Initialize — the Core stamps the verified
+        identity, PERM-004), ``discover`` (every active tool + the caller's
+        authorization state — ARCH-004), ``invoke``/``invoke_async`` (the
+        CORE-006 sequence with schema validation before the handler,
+        TOOL-001) and ``is_authorized`` (point-in-time consultation, never a
+        token nor a cache — CAP-005). **No grant mutation** exists on this
+        surface (SDK-004, PERM-002)."""
+        return self._tools
+
+    @property
+    def api(self) -> ApiAccess:
+        """The API route registration surface (prompt 07-01, arch. 07
+        §3.4, arch. 10 §3): ``register`` attaches one route to an API
+        surface — a ``kind: api`` capability referenced
+        ``api:<plugin-id>:<name>@<major>`` — during Initialize only
+        (API-REG-001). Paths are **relative** to the Core-owned prefix
+        ``/api/plugins/<id>/<name>/v<major>`` (DEC-V07: a plugin never
+        hosts a server; API-RT-001: the dispatch table is Core-side).
+        The Core validates request bodies against the declared schemas
+        **before** the handler runs (arch. 17 §4) and never lets a
+        handler exception cross to a client (API-ERR-001/002). No
+        framework type ever crosses this boundary (DEC-P01)."""
+        return self._api
+
+    @property
+    def mcp(self) -> McpAccess:
+        """The MCP exposure surface (prompt 08-01, arch. 07 §3.7, arch. 13):
+        ``register_tool`` / ``register_resource`` / ``register_prompt`` during
+        Initialize only. Each inscription becomes a ``kind: mcp`` capability
+        of the verified provider (PERM-004) aggregated behind the single
+        ``orbit-mcp`` identity (MCP-002); the Core withdraws it before
+        ``on_stop`` (LC-006). No grant mutation exists on this surface
+        (SDK-004)."""
+        return self._mcp
+
+    @property
+    def secrets(self) -> SecretsAccess:
+        """The encrypted secret store (prompt 08-02, arch. 07 §3.2, arch. 15
+        §5/§6): ``set``/``get``/``delete`` of opaque values, encrypted at
+        rest in the plugin's data space (OQ-07/DEC-V25) and never exposed
+        through the configuration, the manifest or the logs (CFG-003).
+        Rotation and global masking belong to prompt 11-01."""
+        return self._secrets
 
     # -------------------------------------------------- internals (Core-side) ---
 

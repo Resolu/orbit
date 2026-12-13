@@ -9,6 +9,7 @@
  */
 import type { NavigationEventPayload } from '@/types/navigation'
 import { CoreEventsClient } from '@/services/core-events'
+import { coreEventsUrl, toWebSocketUrl } from '@/services/api-base'
 
 export type NavigationEventHandler = (event: NavigationEventPayload) => void
 export type Unsubscribe = () => void
@@ -29,7 +30,7 @@ export const NOOP_NAVIGATION_SOURCE: NavigationEventSource = {
  * dropped (CUI-202). Reconnection/resume are owned by the events client.
  */
 export function createCoreNavigationSource(
-  url = '/api/core/events',
+  url = coreEventsUrl(),
   webSocketFactory?: ConstructorParameters<typeof CoreEventsClient>[0]['webSocketFactory'],
 ): NavigationEventSource {
   const handlers = new Set<NavigationEventHandler>()
@@ -57,12 +58,6 @@ export function createCoreNavigationSource(
   }
 }
 
-function toWebSocketUrl(url: string): string {
-  if (url.startsWith('ws://') || url.startsWith('wss://')) return url
-  if (typeof window === 'undefined' || window.location === undefined) return url
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  return `${protocol}//${window.location.host}${url}`
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)

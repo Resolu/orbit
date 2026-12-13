@@ -3,6 +3,11 @@ import { computed, ref } from 'vue'
 
 import { DS_BEHAVIOUR } from '@/components/ds/constants'
 import type { FeedbackLevel } from '@/components/ds/types'
+import {
+  readUiPreferences,
+  toastLevelRank,
+  toastMinLevelRank,
+} from '@/services/ui-preferences'
 
 export interface ToastInput {
   level: FeedbackLevel
@@ -24,7 +29,6 @@ export interface Toast extends Required<Pick<ToastInput, 'level' | 'message'>> {
 }
 
 const MAX_TOASTS = DS_BEHAVIOUR.toastQuota
-const DEFAULT_DURATION = DS_BEHAVIOUR.toastDurationMs
 const ERROR_DURATION = DS_BEHAVIOUR.toastErrorDurationMs
 
 /**
@@ -85,16 +89,24 @@ export const useToastStore = defineStore('toasts', () => {
 
   function show(input: ToastInput): number {
     const critical = input.critical ?? false
+    // Prompt 04-11 (ui 14 §2): the Interface preferences filter and time the
+    // non-critical toasts. Critical errors always pass (A11Y-015).
+    const preferences = readUiPreferences()
+    if (!critical) {
+      if (!preferences.toastsEnabled) return 0
+      if (toastLevelRank(input.level) < toastMinLevelRank(preferences.toastMinLevel)) return 0
+    }
     makeRoom(input.level, critical)
 
+    const preferredDuration = preferences.toastDurationSeconds * 1000
     const durationMs =
       input.durationMs !== undefined
         ? input.durationMs
         : critical
           ? null
           : input.level === 'error'
-            ? Math.max(ERROR_DURATION, DEFAULT_DURATION)
-            : DEFAULT_DURATION
+            ? Math.max(ERROR_DURATION, preferredDuration)
+            : preferredDuration
 
     const toast: Toast = {
       id: nextId++,

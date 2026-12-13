@@ -20,8 +20,11 @@ __all__ = [
     "PermissionDenied",
     "PluginUnloadedError",
     "QuotaExceeded",
+    "RouteError",
     "SdkError",
+    "ToolError",
     "UiRegistrationError",
+    "ValidationFailed",
 ]
 
 
@@ -93,6 +96,42 @@ class QuotaExceeded(SdkError):
     capability kind. Quotas are a **stability** mechanism, not a security
     one (arch. 12 §8): one saturated consumer never penalises the others,
     and a quota refusal is journalised (audit + logs) but never cached.
+    """
+
+
+class ValidationFailed(SdkError):
+    """An invocation payload does not conform to the declared input schema
+    (prompt 06-01, arch. 14 §8, TOOL-001).
+
+    The validation runs **before** the handler (defense in depth, arch. 17
+    §4): the plugin code of the provider never sees an invalid payload.
+    The same canonical error is raised for every schema-governed capability
+    kind — an invocation payload that is not JSON-ready is refused the same
+    way. The message names the offending fields, never a Core-internal
+    traceback.
+    """
+
+
+class ToolError(SdkError):
+    """A tool handler failed while executing (prompt 06-01, arch. 14 §8).
+
+    The provider bug is contained: the message carries the canonical error
+    and the exception **type** only (the detail stays in the Core logs,
+    GLOB-003). The caller never receives the raw provider exception, and the
+    failure is journalised (TOOL-002/PERM-007) when the tool is audited.
+    """
+
+
+class RouteError(SdkError):
+    """A plugin API route handler failed while executing (prompt 07-01,
+    arch. 10 §9, API-ERR-001).
+
+    The provider bug is contained exactly like :class:`ToolError`: the
+    message carries the exception **type** only — the details, the stack
+    and any system path stay in the Core logs, correlated by
+    ``request_id``. At the HTTP boundary the failure leaves as the
+    canonical ``PLUGIN_ERROR`` with the request correlation id, never as
+    a raw exception (API-ERR-001/002).
     """
 
 

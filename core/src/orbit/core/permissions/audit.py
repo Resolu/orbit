@@ -115,6 +115,39 @@ class AuditAction(StrEnum):
     TOOL_INVOKED = "tool.invoked"
     #: A MCP connection event (phase 08, arch. 12 §7).
     MCP_CONNECTION = "mcp.connection"
+    #: A named external API key was created (prompt 07-02, CUI-905): the
+    #: secret itself is never journalised, only the key identity.
+    API_KEY_CREATED = "api_key.created"
+    #: A named external API key was revoked (prompt 07-02); the row and its
+    #: history stay consultable (revocation is a state, not a deletion).
+    API_KEY_REVOKED = "api_key.revoked"
+    #: An external API request was authenticated but refused (prompt 07-02,
+    #: API-AUTH-001 — authentication refusals are journalised too).
+    AUTHENTICATION_DENIED = "auth.denied"
+    #: One authenticated API request with its route, decision and Core-side
+    #: latency (prompt 07-02 task 4, arch. 12 §7).
+    API_REQUEST = "api.request"
+    #: A human answer to an action request (prompt 09-02, CUI-1308/1309,
+    #: PERM-007): the chosen action and the final state are recorded, never
+    #: executed by the Core.
+    NOTIFICATION_REQUEST_RESOLVED = "notification.request.resolved"
+    #: The emitter plugin cancelled its own request (prompt 09-02, CUI-1310);
+    #: a foreign cancellation attempt is recorded with result ``denied``.
+    NOTIFICATION_REQUEST_CANCELLED = "notification.request.cancelled"
+    #: A request expired at its ``expires_at`` deadline (prompt 09-02,
+    #: CUI-1312) — decided by the Core, never by a plugin.
+    NOTIFICATION_REQUEST_EXPIRED = "notification.request.expired"
+    #: A secret was read from the encrypted store (prompt 11-01, PERM-007,
+    #: SEC-004): the principal, the secret name and the result are recorded,
+    #: never the value.
+    SECRET_READ = "secret.read"
+    #: A secret was stored or replaced (prompt 11-01).
+    SECRET_WRITTEN = "secret.written"
+    #: A secret was deleted (prompt 11-01).
+    SECRET_DELETED = "secret.deleted"
+    #: A secret store was re-encrypted, with or without a new master key
+    #: (prompt 11-01).
+    SECRET_ROTATED = "secret.rotated"
 
 
 @dataclass(frozen=True, slots=True)

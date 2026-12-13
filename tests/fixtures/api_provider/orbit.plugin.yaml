@@ -1,0 +1,18 @@
+apiVersion: 1
+id: api-provider
+name: API Provider
+version: 0.1.0
+description: Test fixture plugin exposing API routes for the 07-03 E2E suite.
+orbit:
+  min: "0.1.0"
+sdk:
+  min: "1.4.0"
+entry:
+  module: plugin
+  factory: create_plugin
+capabilities:
+  - kind: api
+    name: report
+    description: Report API surface with a read route and a failing route.
+config:
+  defaults: {}

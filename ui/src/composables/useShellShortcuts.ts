@@ -83,6 +83,7 @@ export function useShellShortcuts(handlers: ShellShortcutHandlers): void {
         d: '/dashboard',
         p: '/plugins',
         l: '/logs',
+        n: '/notifications',
       }
       const destination = destinations[key]
       resetSequence()

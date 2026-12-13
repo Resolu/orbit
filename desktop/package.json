@@ -1,0 +1,11 @@
+{
+  "name": "orbit-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Orbit desktop control client (Tauri 2 shell around the shared Vue UI)",
+  "scripts": {
+    "assets": "../scripts/copy-ui-assets.sh",
+    "build": "../scripts/build-desktop.py",
+    "check": "../scripts/build-desktop.py --check"
+  }
+}

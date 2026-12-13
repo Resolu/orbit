@@ -35,6 +35,7 @@ import {
 } from '@/services/dashboard-data'
 import { LocalPreferenceStore, type PreferenceStore } from '@/services/preferences'
 import type { GlobalHealthReport, PluginListResponse, UiEventEnvelope } from '@/types/core-api'
+import { coreEventsUrl, toWebSocketUrl } from '@/services/api-base'
 
 export const POLLING_MIN_SECONDS = 5
 export const POLLING_MAX_SECONDS = 300
@@ -100,13 +101,13 @@ export interface UseDashboardOptions {
 
 /** Production wiring of the events seam over the 04-04 WebSocket client. */
 export function createCoreEventsConnection(
-  url = '/api/core/events',
+  url = coreEventsUrl(),
 ): DashboardEventsConnection & { client: CoreEventsClient } {
   const subscribers = new Set<(event: UiEventEnvelope) => void>()
   const stateSubscribers = new Set<(state: CoreEventsConnectionState) => void>()
   const resumeSubscribers = new Set<() => void>()
   const client = new CoreEventsClient({
-    url: absoluteWebSocketUrl(url),
+    url: toWebSocketUrl(url),
     // The loopback-token plumbing arrives with the auth settings (OQ-05);
     // same-origin unauthenticated dev requests are the current default.
     tokenProvider: () => '',
@@ -136,12 +137,6 @@ export function createCoreEventsConnection(
   }
 }
 
-function absoluteWebSocketUrl(url: string): string {
-  if (url.startsWith('ws://') || url.startsWith('wss://')) return url
-  if (typeof window === 'undefined' || window.location === undefined) return url
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  return `${protocol}//${window.location.host}${url}`
-}
 
 function clampPolling(seconds: number): number {
   if (!Number.isFinite(seconds)) return POLLING_DEFAULT_SECONDS

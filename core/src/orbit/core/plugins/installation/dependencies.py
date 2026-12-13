@@ -365,6 +365,9 @@ class VenvPreparationResult:
         message: Readable outcome (explicit cause on failure).
         cause: Structured cause of a failed preparation.
         reused: ``True`` when an idempotent replay changed nothing.
+        fingerprint: SHA-256 of the requirements set the venv was fed with
+            (OQ-04(b)/DEC-V22 installation traceability; ``None`` when the
+            step does not compute one).
     """
 
     wired: bool
@@ -374,6 +377,7 @@ class VenvPreparationResult:
     message: str = ""
     cause: str | None = None
     reused: bool = False
+    fingerprint: str | None = None
 
 
 class VenvPreparationStep(Protocol):

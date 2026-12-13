@@ -7,7 +7,8 @@
  * details and recovery actions — adaptive tabs (CUI-508): Overview always,
  * Tools/API/MCP per declared capability kind, Views per registration, Logs
  * always, Configuration only when a config schema is declared, Permissions
- * hidden in v1 (phase 05) — About side panel (CUI-507) — Data-space zone
+ * (05-04, ui 05 §3.1: plugin grants as consumer + pending requests + audit
+ * cross-links) — About side panel (CUI-507) — Data-space zone
  * (CUI-509: size only, Backup unavailable in v1, Purge behind CONFIRM-002
  * with the plugin **id** typed back).
  */
@@ -24,6 +25,7 @@ import DsIconButton from '@/components/ds/buttons/DsIconButton.vue'
 import DsKeyValueList from '@/components/ds/tables/DsKeyValueList.vue'
 import DsLogViewer from '@/components/ds/data/DsLogViewer.vue'
 import DsPanel from '@/components/ds/cards/DsPanel.vue'
+import DsRefDisplay from '@/components/ds/data/DsRefDisplay.vue'
 import DsSegmented from '@/components/ds/buttons/DsSegmented.vue'
 import DsSidePanel from '@/components/ds/layout/DsSidePanel.vue'
 import DsStatusIndicator from '@/components/ds/data/DsStatusIndicator.vue'
@@ -45,6 +47,8 @@ import type { PreferenceStore } from '@/services/preferences'
 import { translate } from '@/i18n'
 import { useNavigationStore } from '@/stores/navigation'
 import { useRouterStore } from '@/stores/router'
+
+import PluginPermissionsTab from './PluginPermissionsTab.vue'
 
 const props = defineProps<{
   pluginId: string
@@ -133,7 +137,8 @@ const tabs = computed<SegmentedOption[]>(() => {
   if ((detail.value?.views.length ?? 0) > 0) {
     options.push({ value: 'views', label: translate('plugins.detail.tab.views') })
   }
-  // Permissions tab: hidden in v1 — grants arrive in phase 05.
+  // Permissions tab (05-04): the plugin's grants as consumer, ui 05 §3.1.
+  options.push({ value: 'permissions', label: translate('plugins.detail.tab.permissions') })
   options.push({ value: 'logs', label: translate('plugins.detail.tab.logs') })
   // Configuration tab: only when the plugin declares a config schema path.
   if (
@@ -614,14 +619,19 @@ onMounted(() => {
             </DsPanel>
           </template>
 
-          <!-- Adaptive capability tabs (CUI-508). -->
+          <!-- Adaptive capability tabs (CUI-508). The tool names link to
+               their /tools detail (CUI-106, prompt 06-03). -->
           <template v-else-if="activeTab === 'tools'">
             <p v-if="toolsList.length === 0" class="detail__hint">
               {{ translate('plugins.detail.tools.empty') }}
             </p>
             <ul v-else class="detail__list">
               <li v-for="capability in toolsList" :key="capability.name">
-                <span class="detail__capability-name">{{ capability.name }}</span>
+                <DsRefDisplay
+                  :value="capability.name"
+                  :link="`/tools/${encodeURIComponent(props.pluginId)}/${encodeURIComponent(capability.name)}`"
+                  @navigate="router.navigate($event)"
+                />
                 <span v-if="capability.description !== ''" class="detail__hint">
                   {{ capability.description }}
                 </span>
@@ -680,6 +690,12 @@ onMounted(() => {
               icon="settings"
             />
           </template>
+
+          <!-- Permissions tab (05-04, ui 05 §3.1). -->
+          <PluginPermissionsTab
+            v-else-if="activeTab === 'permissions'"
+            :plugin-id="props.pluginId"
+          />
 
           <!-- Logs tab: recent events + cross-link to /logs (UI 05 §2.2). -->
           <template v-else-if="activeTab === 'logs'">

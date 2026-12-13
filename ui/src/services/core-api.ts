@@ -10,22 +10,76 @@
  * (API-ERR-002, CUI-202).
  */
 
+import { coreApiBase, coreToken } from '@/services/api-base'
 import {
   CANONICAL_ERROR_CODES,
   type ActionAccepted,
+  type AccessRequestDecisionResponse,
+  type AccessRequestListResponse,
+  type AdminCapabilityListResponse,
+  type CapabilityCatalogResponse,
+  type CapabilityDetail,
   type ApiErrorBody,
+  type AuditListResponse,
+  type ConfigurationSnapshot,
+  type ConfigurationUpdateResult,
   type CoreApiErrorCode,
   type GlobalHealthReport,
+  type HealthIncidentList,
+  type OrbitConfigPayload,
+  type RestartResult,
+  type SystemInfo,
+  type UpdateCheckResult,
+  type GrantCreateInput,
+  type GrantListResponse,
+  type GrantMutationResponse,
   type InstallOutcome,
   type InstallPreflightReport,
+  type LogListResponse,
+  type LogSourcesResponse,
   type NavigationSnapshot,
+  type PermissionCheck,
   type PluginDetail,
+  type PluginHealthOverviewList,
   type PluginHealthReport,
   type PluginListResponse,
+  type ToolCatalogResponse,
+  type ToolDetail,
+  type ToolRecommendationsResponse,
   type UninstallOptions,
 } from '@/types/core-api'
+import type {
+  ActionRequest,
+  ActionRequestListResponse,
+  ActionRequestResponse,
+  AppNotification,
+  NotificationBulkReadResponse,
+  NotificationCounters,
+  NotificationListResponse,
+  NotificationReadResponse,
+} from '@/types/notifications'
+import type {
+  ApiInventoryResponse,
+  ApiKey,
+  ApiKeyCreated,
+  ApiKeyListResponse,
+} from '@/types/api-gateway'
+import type {
+  McpClientRevoke,
+  McpExposureDetail,
+  McpOverview,
+  McpSessionAction,
+} from '@/types/mcp'
 
-export const CORE_API_BASE = '/api/core'
+/** URL-encoded query string of the defined filter values (empty → ''). */
+function buildQuery(filters?: Record<string, string | number | undefined>): string {
+  if (filters === undefined) return ''
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== '') query.set(key, String(value))
+  }
+  return query.size > 0 ? `?${query.toString()}` : ''
+}
 
 /** SEC-005 hard cap of an uploaded plugin archive (mirrors the Core). */
 export const MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
@@ -118,7 +172,7 @@ export class CoreAdminApiClient {
   private readonly fetchImpl: FetchLike
 
   constructor(options: CoreAdminApiClientOptions) {
-    this.baseUrl = (options.baseUrl ?? CORE_API_BASE).replace(/\/+$/, '')
+    this.baseUrl = (options.baseUrl ?? coreApiBase()).replace(/\/+$/, '')
     this.tokenProvider = options.tokenProvider
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis)
   }
@@ -203,10 +257,447 @@ export class CoreAdminApiClient {
     )
   }
 
+  /** `GET /api/core/health/incidents` — cross-plugin incidents, filterable. */
+  async listHealthIncidents(filters?: {
+    pluginId?: string
+    severity?: string
+    since?: string
+    limit?: number
+  }): Promise<HealthIncidentList> {
+    const query = buildQuery({
+      plugin_id: filters?.pluginId,
+      severity: filters?.severity,
+      since: filters?.since,
+      limit: filters?.limit,
+    })
+    return await this.getJson<HealthIncidentList>(`${this.baseUrl}/health/incidents${query}`)
+  }
+
+  /** `GET /api/core/health/plugins` — health of every registered plugin. */
+  async listHealthPlugins(): Promise<PluginHealthOverviewList> {
+    return await this.getJson<PluginHealthOverviewList>(`${this.baseUrl}/health/plugins`)
+  }
+
+  // ------------------------------------------------ permissions (05-04) ---
+
+  /**
+   * `GET /api/core/permissions/grants` — every grant in every state
+   * (CUI-801: a suspended or revoked grant is never removed).
+   */
+  async listGrants(filters?: {
+    state?: string
+    consumer?: string
+    provider?: string
+    capability?: string
+  }): Promise<GrantListResponse> {
+    return await this.getJson<GrantListResponse>(
+      `${this.baseUrl}/permissions/grants${buildQuery(filters)}`,
+    )
+  }
+
+  /**
+   * `POST /api/core/permissions/grants` — the human decision of the modal
+   * (CUI-803/806): the Core applies and journals it, never the UI.
+   */
+  async createGrant(input: GrantCreateInput): Promise<GrantMutationResponse> {
+    return await this.getJson<GrantMutationResponse>(`${this.baseUrl}/permissions/grants`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+  }
+
+  /**
+   * `POST /api/core/permissions/grants/{id}/revoke` — immediate (CUI-802,
+   * PERM-005): the next invocation is denied Core-side.
+   */
+  async revokeGrant(grantId: string): Promise<GrantMutationResponse> {
+    return await this.getJson<GrantMutationResponse>(
+      `${this.baseUrl}/permissions/grants/${encodeURIComponent(grantId)}/revoke`,
+      { method: 'POST' },
+    )
+  }
+
+  /**
+   * `GET /api/core/permissions/capabilities` — the active inventory of the
+   * modal select (CAP-001: discovery, never an authorization).
+   */
+  async listPermissionCapabilities(): Promise<AdminCapabilityListResponse> {
+    return await this.getJson<AdminCapabilityListResponse>(
+      `${this.baseUrl}/permissions/capabilities`,
+    )
+  }
+
+  /**
+   * `GET /api/core/permissions/requests` — the access requests (05-03):
+   * the pending ones feed the decision tab and the sidebar badge (CUI-304).
+   */
+  async listAccessRequests(filters?: {
+    state?: string
+    consumer?: string
+  }): Promise<AccessRequestListResponse> {
+    return await this.getJson<AccessRequestListResponse>(
+      `${this.baseUrl}/permissions/requests${buildQuery(filters)}`,
+    )
+  }
+
+  /** `POST …/requests/{id}/grant` — the granting branch of CUI-804. */
+  async grantAccessRequest(
+    requestId: string,
+    options?: { dangerousConfirmed?: boolean },
+  ): Promise<AccessRequestDecisionResponse> {
+    const body: Record<string, unknown> = {}
+    if (options?.dangerousConfirmed === true) body['dangerous_confirmed'] = true
+    return await this.getJson<AccessRequestDecisionResponse>(
+      `${this.baseUrl}/permissions/requests/${encodeURIComponent(requestId)}/grant`,
+      { method: 'POST', ...(Object.keys(body).length > 0 ? { body: JSON.stringify(body) } : {}) },
+    )
+  }
+
+  /** `POST …/requests/{id}/reject` — the refusal branch of CUI-804. */
+  async rejectAccessRequest(requestId: string): Promise<AccessRequestDecisionResponse> {
+    return await this.getJson<AccessRequestDecisionResponse>(
+      `${this.baseUrl}/permissions/requests/${encodeURIComponent(requestId)}/reject`,
+      { method: 'POST' },
+    )
+  }
+
+  /**
+   * `GET /api/core/permissions/check` — the no-cache consultation of the
+   * PermissionManager (CUI-317/CUI-318): the UI masks, the Core revalidates.
+   */
+  async checkPermission(consumer: string, capability: string): Promise<PermissionCheck> {
+    const query = buildQuery({ consumer, capability })
+    return await this.getJson<PermissionCheck>(`${this.baseUrl}/permissions/check${query}`)
+  }
+
+  /**
+   * `GET /api/core/permissions/audit` — the read-only authorization-domain
+   * projection of the AuditLog (CUI-805/PERM-007).
+   */
+  async queryPermissionsAudit(filters?: {
+    action?: string
+    principal?: string
+    limit?: number
+  }): Promise<AuditListResponse> {
+    return await this.getJson<AuditListResponse>(
+      `${this.baseUrl}/permissions/audit${buildQuery(filters)}`,
+    )
+  }
+
+  // ------------------------------------------------ capabilities (04-09) ---
+
+  /** `GET /api/core/capabilities` — catalogue (discovery, no authorization). */
+  async listCapabilities(filters?: {
+    kind?: string
+    provider?: string
+    q?: string
+  }): Promise<CapabilityCatalogResponse> {
+    return await this.getJson<CapabilityCatalogResponse>(
+      `${this.baseUrl}/capabilities${buildQuery(filters)}`,
+    )
+  }
+
+  /** `GET /api/core/capabilities/{ref}` — detail (consumers + contract). */
+  async getCapability(ref: string): Promise<CapabilityDetail> {
+    return await this.getJson<CapabilityDetail>(
+      `${this.baseUrl}/capabilities/${encodeURIComponent(ref)}`,
+    )
+  }
+
+  // ------------------------------------------------------ tools (06-03) ---
+
+  /**
+   * `GET /api/core/tools` — the catalogue with the tool-specific contract
+   * fields (CUI-601/602): discovery only, never an authorization.
+   */
+  async listTools(filters?: {
+    provider?: string
+    risk?: string
+    status?: string
+    q?: string
+  }): Promise<ToolCatalogResponse> {
+    return await this.getJson<ToolCatalogResponse>(
+      `${this.baseUrl}/tools${buildQuery(filters)}`,
+    )
+  }
+
+  /**
+   * `GET /api/core/tools/{ref}` — detail with the « Accès par
+   * consommateur » union (CUI-603). The reference is accepted with or
+   * without `@major` (the CUI-312 route carries none).
+   */
+  async getTool(toolRef: string): Promise<ToolDetail> {
+    return await this.getJson<ToolDetail>(
+      `${this.baseUrl}/tools/${encodeURIComponent(toolRef)}`,
+    )
+  }
+
+  /**
+   * `GET /api/core/tools/recommendations` — the manifest `recommends.tools`
+   * suggestions (CUI-506): a suggestion creates no right; the effective
+   * activation is the human decision through the grants endpoints.
+   */
+  async listToolRecommendations(filters?: { plugin_id?: string }): Promise<ToolRecommendationsResponse> {
+    return await this.getJson<ToolRecommendationsResponse>(
+      `${this.baseUrl}/tools/recommendations${buildQuery(filters)}`,
+    )
+  }
+
+
   /**
    * `POST /api/core/plugins/install/preflight` — the SEC-005 report shown
    * **before** acceptance (CUI-505): pure inspection, nothing registered.
    */
+  /**
+   * `GET /api/core/logs` — read-only structured logs (ui 12, CUI-1201..1203).
+   * Logs are diagnostic; the AuditLog is a separate surface (CUI-1205).
+   */
+  async listLogs(filters?: {
+    level?: string[]
+    source?: string[]
+    q?: string
+    since?: string
+    until?: string
+    limit?: number
+    order?: 'desc' | 'asc'
+  }): Promise<LogListResponse> {
+    const query = new URLSearchParams()
+    for (const value of filters?.level ?? []) query.append('level', value)
+    for (const value of filters?.source ?? []) query.append('source', value)
+    if (filters?.q) query.set('q', filters.q)
+    if (filters?.since) query.set('since', filters.since)
+    if (filters?.until) query.set('until', filters.until)
+    if (filters?.limit !== undefined) query.set('limit', String(filters.limit))
+    if (filters?.order) query.set('order', filters.order)
+    const suffix = query.size > 0 ? `?${query.toString()}` : ''
+    return await this.getJson<LogListResponse>(`${this.baseUrl}/logs${suffix}`)
+  }
+
+  /** `GET /api/core/logs/sources` — known log sources for the filter. */
+  async listLogSources(): Promise<LogSourcesResponse> {
+    return await this.getJson<LogSourcesResponse>(`${this.baseUrl}/logs/sources`)
+  }
+
+  // ------------------------------------------------ api gateway (07-03) ---
+
+  /**
+   * `GET /api/plugins` — the discovery inventory of the serving plugins and
+   * their API surfaces (07-01, ARCH-004: discovery only, never an
+   * authorization). The gateway namespace lives beside `/api/core`, not
+   * under it, so the path is derived from the configured base URL.
+   */
+  async listPluginApis(): Promise<ApiInventoryResponse> {
+    const root = this.baseUrl.replace(/\/api\/core$/, '/api')
+    return await this.getJson<ApiInventoryResponse>(`${root}/plugins`)
+  }
+
+  /**
+   * `GET /api/plugins/{id}/openapi.json` — the declared contracts of one
+   * plugin (07-01, CAP-002/CUI-904: schemas only, never handler content).
+   */
+  async getPluginOpenApi(pluginId: string): Promise<Record<string, unknown>> {
+    const root = this.baseUrl.replace(/\/api\/core$/, '/api')
+    return await this.getJson<Record<string, unknown>>(
+      `${root}/plugins/${encodeURIComponent(pluginId)}/openapi.json`,
+    )
+  }
+
+  /** `GET /api/core/api-keys` — named keys, metadata only (07-02, ui 09 §6). */
+  async listApiKeys(): Promise<ApiKeyListResponse> {
+    return await this.getJson<ApiKeyListResponse>(`${this.baseUrl}/api-keys`)
+  }
+
+  /**
+   * `POST /api/core/api-keys` — create one named key; the secret is
+   * returned **once** and never again (CUI-905, 07-02).
+   */
+  async createApiKey(name: string): Promise<ApiKeyCreated> {
+    return await this.getJson<ApiKeyCreated>(`${this.baseUrl}/api-keys`, {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    })
+  }
+
+  /** `POST /api/core/api-keys/{id}/revoke` — immediate revocation (07-02). */
+  async revokeApiKey(keyId: string): Promise<ApiKey> {
+    return await this.getJson<ApiKey>(
+      `${this.baseUrl}/api-keys/${encodeURIComponent(keyId)}/revoke`,
+      { method: 'POST' },
+    )
+  }
+
+  // ------------------------------------------------------- mcp (08-03) ---
+
+  /** `GET /api/core/mcp` — exposure, external sessions, clients, errors. */
+  async getMcpOverview(): Promise<McpOverview> {
+    return await this.getJson<McpOverview>(`${this.baseUrl}/mcp`)
+  }
+
+  /** `GET /api/core/mcp/exposure/{plugin}` — side-panel detail (ui 10 §3). */
+  async getMcpExposureDetail(pluginId: string): Promise<McpExposureDetail> {
+    return await this.getJson<McpExposureDetail>(
+      `${this.baseUrl}/mcp/exposure/${encodeURIComponent(pluginId)}`,
+    )
+  }
+
+  /** `POST …/mcp/sessions/{plugin}/{session}/stop` — confirmed stop (CUI-1004). */
+  async stopMcpSession(pluginId: string, sessionId: string): Promise<McpSessionAction> {
+    return await this.getJson<McpSessionAction>(
+      `${this.baseUrl}/mcp/sessions/${encodeURIComponent(pluginId)}/${encodeURIComponent(
+        sessionId,
+      )}/stop`,
+      { method: 'POST' },
+    )
+  }
+
+  /** `POST …/mcp/sessions/{plugin}/{session}/reconnect` — confirmed reconnect. */
+  async reconnectMcpSession(pluginId: string, sessionId: string): Promise<McpSessionAction> {
+    return await this.getJson<McpSessionAction>(
+      `${this.baseUrl}/mcp/sessions/${encodeURIComponent(pluginId)}/${encodeURIComponent(
+        sessionId,
+      )}/reconnect`,
+      { method: 'POST' },
+    )
+  }
+
+  /** `POST …/mcp/clients/{name}/revoke` — confirmed access revocation (OQ-05). */
+  async revokeMcpClient(name: string): Promise<McpClientRevoke> {
+    return await this.getJson<McpClientRevoke>(
+      `${this.baseUrl}/mcp/clients/${encodeURIComponent(name)}/revoke`,
+      { method: 'POST' },
+    )
+  }
+
+  // ------------------------------------------------- notifications (09-03) ---
+
+  /**
+   * `GET /api/core/notifications` — paginated history with the filters of
+   * CUI-1305 plus the live unread/critical counters.
+   */
+  async listNotifications(filters?: {
+    category?: string | undefined
+    level?: string | undefined
+    priority?: string | undefined
+    source?: string | undefined
+    requestState?: string | undefined
+    read?: boolean | undefined
+    limit?: number | undefined
+    cursor?: string | undefined
+  }): Promise<NotificationListResponse> {
+    const query = buildQuery({
+      category: filters?.category,
+      level: filters?.level,
+      priority: filters?.priority,
+      source: filters?.source,
+      request_state: filters?.requestState,
+      read: filters?.read === undefined ? undefined : String(filters.read),
+      limit: filters?.limit,
+      cursor: filters?.cursor,
+    })
+    return await this.getJson<NotificationListResponse>(`${this.baseUrl}/notifications${query}`)
+  }
+
+  /** `GET /api/core/notifications/counters` — bell badge (CUI-1303). */
+  async getNotificationCounters(): Promise<NotificationCounters> {
+    return await this.getJson<NotificationCounters>(`${this.baseUrl}/notifications/counters`)
+  }
+
+  /** `POST /api/core/notifications/read-all` — global mark-all-read. */
+  async markAllNotificationsRead(): Promise<NotificationBulkReadResponse> {
+    return await this.getJson<NotificationBulkReadResponse>(
+      `${this.baseUrl}/notifications/read-all`,
+      { method: 'POST' },
+    )
+  }
+
+  /** `GET /api/core/notifications/{id}` — detail (persisted after any toast). */
+  async getNotification(notificationId: string): Promise<AppNotification> {
+    return await this.getJson<AppNotification>(
+      `${this.baseUrl}/notifications/${encodeURIComponent(notificationId)}`,
+    )
+  }
+
+  /** `POST /api/core/notifications/{id}/read` — idempotent single read. */
+  async markNotificationRead(notificationId: string): Promise<NotificationReadResponse> {
+    return await this.getJson<NotificationReadResponse>(
+      `${this.baseUrl}/notifications/${encodeURIComponent(notificationId)}/read`,
+      { method: 'POST' },
+    )
+  }
+
+  /** `GET /api/core/notifications/requests` — action requests by state. */
+  async listActionRequests(filters?: {
+    state?: string | undefined
+    source?: string | undefined
+    limit?: number | undefined
+  }): Promise<ActionRequestListResponse> {
+    return await this.getJson<ActionRequestListResponse>(
+      `${this.baseUrl}/notifications/requests${buildQuery(filters)}`,
+    )
+  }
+
+  /** `GET /api/core/notifications/requests/{id}` — lifecycle + resolved target. */
+  async getActionRequest(requestId: string): Promise<ActionRequest> {
+    return await this.getJson<ActionRequest>(
+      `${this.baseUrl}/notifications/requests/${encodeURIComponent(requestId)}`,
+    )
+  }
+
+  /**
+   * `POST …/requests/{id}/respond` — the single human answer (CUI-1309).
+   * The Core relays it to the emitter and never executes the action.
+   */
+  async respondActionRequest(
+    requestId: string,
+    actionId: string,
+    decision: 'accepted' | 'rejected' = 'accepted',
+  ): Promise<ActionRequestResponse> {
+    return await this.getJson<ActionRequestResponse>(
+      `${this.baseUrl}/notifications/requests/${encodeURIComponent(requestId)}/respond`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ action_id: actionId, decision, answered_by: 'user' }),
+      },
+    )
+  }
+
+  // ------------------------------------------------- settings (04-11) ---
+
+  /** `GET /api/core/config` — effective configuration + schema defaults. */
+  async getConfiguration(): Promise<ConfigurationSnapshot> {
+    return await this.getJson<ConfigurationSnapshot>(`${this.baseUrl}/config`)
+  }
+
+  /** `PUT /api/core/config` — validated save (CFG-001/CFG-002). */
+  async updateConfiguration(config: OrbitConfigPayload): Promise<ConfigurationUpdateResult> {
+    return await this.getJson<ConfigurationUpdateResult>(`${this.baseUrl}/config`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ config }),
+    })
+  }
+
+  /** `GET /api/core/system/info` — versions and resolved directories. */
+  async getSystemInfo(): Promise<SystemInfo> {
+    return await this.getJson<SystemInfo>(`${this.baseUrl}/system/info`)
+  }
+
+  /** `POST /api/core/system/restart` — confirmed graceful restart. */
+  async restartCore(): Promise<RestartResult> {
+    return await this.getJson<RestartResult>(`${this.baseUrl}/system/restart`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmed: true }),
+    })
+  }
+
+  /** `POST /api/core/system/check-updates` — honest v1 update status. */
+  async checkUpdates(): Promise<UpdateCheckResult> {
+    return await this.getJson<UpdateCheckResult>(`${this.baseUrl}/system/check-updates`, {
+      method: 'POST',
+    })
+  }
+
   async installPreflight(archive: Blob): Promise<InstallPreflightReport> {
     return await this.sendArchive<InstallPreflightReport>('/plugins/install/preflight', archive)
   }
@@ -243,7 +734,9 @@ export class CoreAdminApiClient {
     const headers = new Headers()
     headers.set('Content-Type', 'application/zip')
     headers.set('Accept', 'application/json')
-    const token = await this.tokenProvider()
+    // Desktop shell: fall back to the injected loopback token when the
+    // caller has no token source of its own (13-02, OQ-05).
+    const token = (await this.tokenProvider()) || coreToken()
     if (token !== null && token !== '') {
       headers.set('Authorization', `Bearer ${token}`)
     }
@@ -315,7 +808,16 @@ export class CoreAdminApiClient {
   private async send(url: string, init?: FetchInit): Promise<Response> {
     const headers = new Headers(init?.headers)
     headers.set('Accept', 'application/json')
-    const token = await this.tokenProvider()
+    // A JSON body needs its content type or FastAPI refuses to parse it
+    // (422): stamped once here for every POST/PUT of the client (found by
+    // the 06-03 E2E — the 05-04 grant call was the first body POST ever
+    // exercised through the real stack).
+    if (init?.body !== undefined && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json')
+    }
+    // Desktop shell: fall back to the injected loopback token when the
+    // caller has no token source of its own (13-02, OQ-05).
+    const token = (await this.tokenProvider()) || coreToken()
     if (token !== null && token !== '') {
       headers.set('Authorization', `Bearer ${token}`)
     }

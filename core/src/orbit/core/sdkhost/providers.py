@@ -32,7 +32,7 @@ import tomllib
 from collections.abc import Mapping
 from contextlib import AbstractContextManager, contextmanager, suppress
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError as JsonSchemaError
@@ -60,6 +60,7 @@ from orbit.sdk._host import (
     LoggerProvider,
     PermissionsProvider,
     ResourceProvider,
+    SecretsProvider,
     StorageProvider,
     UiProvider,
 )
@@ -70,6 +71,7 @@ from orbit.sdk.errors import (
     PermissionDenied,
     SdkError,
     UiRegistrationError,
+    ValidationFailed,
 )
 from orbit.sdk.ui import NavigationView
 
@@ -753,10 +755,22 @@ class SdkLifecycleProvider(LifecycleProvider):
 
 
 class SdkUiProvider(UiProvider):
-    """Adapter keeping Core ``UiBridge`` errors behind the SDK boundary."""
+    """Adapter keeping Core ``UiBridge`` errors behind the SDK boundary.
 
-    def __init__(self, bridge: IUiBridge) -> None:
+    Prompt 09-01: the same provider exposes ``ctx.ui.notify``; the
+    notification ``source`` is stamped from the verified ``plugin_id``
+    (CUI-1301) and never read from the emitter payload.
+    """
+
+    def __init__(
+        self,
+        bridge: IUiBridge,
+        notification_center: Any = None,
+        action_requests: Any = None,
+    ) -> None:
         self._bridge = bridge
+        self._notification_center = notification_center
+        self._action_requests = action_requests
 
     def register_view(self, plugin_id: str, view: NavigationView) -> str:
         try:
@@ -772,6 +786,127 @@ class SdkUiProvider(UiProvider):
         # exception to plugin code.  The lifecycle compensation isolates any
         # unexpected failure through ActivationLedger.
         self._bridge.unregister_view(plugin_id, view_id)
+
+    def notify(self, plugin_id: str, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """Deliver one notification with the **verified** source (CUI-1301).
+
+        The emitter payload can never carry ``source``: the SDK proxy already
+        rejects it, and this provider stamps ``plugin:<plugin_id>`` again as
+        defence in depth. Core-internal validation failures cross back as
+        canonical SDK errors (GLOB-003).
+        """
+        from orbit.core.notifications.model import (
+            NotificationAction,
+            NotificationCategory,
+            NotificationLevel,
+            NotificationPriority,
+            NotificationRequestState,
+        )
+
+        if not plugin_id:
+            logger.warning("CUI-1301: notification refused — no verified plugin identity")
+            raise PermissionDenied("A notification requires a verified plugin identity")
+        if "source" in payload and payload["source"] is not None:
+            logger.warning(
+                "CUI-1301: notification source spoofing rejected for plugin %r "
+                "(requested source=%r)",
+                plugin_id,
+                payload.get("source"),
+            )
+            raise PermissionDenied(
+                "The notification source is injected by the Core (CUI-1301)"
+            )
+        center = self._notification_center
+        if center is None:
+            raise CapabilityUnavailable(
+                "The notification service is not wired in this deployment"
+            )
+        try:
+            notification = center.emit(
+                source=f"plugin:{plugin_id}",
+                title=str(payload.get("title", "")),
+                body=str(payload.get("body", "")),
+                category=NotificationCategory(str(payload.get("category", "informative"))),
+                level=NotificationLevel(str(payload.get("level", "info"))),
+                priority=NotificationPriority(str(payload.get("priority", "normal"))),
+                actions=tuple(
+                    NotificationAction.from_dict(dict(action))
+                    for action in payload.get("actions", ())
+                ),
+                expires_at=payload.get("expires_at"),
+                context=dict(payload.get("context") or {}),
+                request_state=(
+                    NotificationRequestState(str(payload["request_state"]))
+                    if payload.get("request_state")
+                    else None
+                ),
+            )
+        except ValueError as error:
+            raise ValidationFailed(str(error)) from error
+        return cast("dict[str, Any]", notification.as_dict())
+
+    def notify_request(self, plugin_id: str, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """Create one action request with the **verified** source (09-02).
+
+        The lifecycle is Core-owned: this provider never executes the chosen
+        action, it only persists the request and returns its identifier. The
+        human answer is relayed later on the emitter's own event space.
+        """
+        from orbit.core.notifications.model import NotificationLevel, NotificationPriority
+        from orbit.core.notifications.requests import ActionRequestError
+
+        if not plugin_id:
+            logger.warning("CUI-1301: request refused — no verified plugin identity")
+            raise PermissionDenied("An action request requires a verified plugin identity")
+        if "source" in payload and payload["source"] is not None:
+            logger.warning(
+                "CUI-1301: request source spoofing rejected for plugin %r", plugin_id
+            )
+            raise PermissionDenied("The notification source is injected by the Core (CUI-1301)")
+        manager = self._action_requests
+        if manager is None:
+            raise CapabilityUnavailable(
+                "The action-request service is not wired in this deployment"
+            )
+        try:
+            notification = manager.create(
+                source=f"plugin:{plugin_id}",
+                title=str(payload.get("title", "")),
+                body=str(payload.get("body", "")),
+                actions=tuple(dict(action) for action in payload.get("actions") or ()),
+                priority=NotificationPriority(str(payload.get("priority", "normal"))),
+                level=NotificationLevel(str(payload.get("level", "info"))),
+                expires_at=payload.get("expires_at"),
+                context=dict(payload.get("context") or {}),
+            )
+        except (ValueError, ActionRequestError) as error:
+            raise ValidationFailed(str(error)) from error
+        return {**notification.as_dict(), "request_id": notification.id}
+
+    def cancel_request(self, plugin_id: str, request_id: str) -> dict[str, Any]:
+        """Cancel a pending request of the verified emitter only (CUI-1310)."""
+        from orbit.core.notifications.requests import (
+            ActionRequestForbiddenError,
+            ActionRequestNotFoundError,
+            ActionRequestStateError,
+        )
+
+        if not plugin_id:
+            raise PermissionDenied("A cancellation requires a verified plugin identity")
+        manager = self._action_requests
+        if manager is None:
+            raise CapabilityUnavailable(
+                "The action-request service is not wired in this deployment"
+            )
+        try:
+            resolution = manager.cancel(request_id, plugin_id=plugin_id)
+        except ActionRequestForbiddenError as error:
+            raise PermissionDenied(str(error)) from error
+        except ActionRequestNotFoundError as error:
+            raise CapabilityNotFound(str(error)) from error
+        except ActionRequestStateError as error:
+            raise ValidationFailed(str(error)) from error
+        return cast("dict[str, Any]", resolution.as_dict())
 
 
 class SdkPermissionsProvider(PermissionsProvider):
@@ -853,3 +988,46 @@ class SdkPermissionsProvider(PermissionsProvider):
             "state": request.state.value,
             "created_at": request.created_at,
         }
+
+
+class SdkSecretsProvider(SecretsProvider):
+    """Core-side ``ctx.secrets`` provider (prompt 08-02, OQ-07/DEC-V25).
+
+    Forwards to the :class:`~orbit.core.secrets.manager.SecretsManager`:
+    values are encrypted at rest in the plugin's data space and never logged.
+    A ``None`` manager keeps the surface closed (``CapabilityUnavailable``).
+    """
+
+    def __init__(self, manager: Any) -> None:
+        self._manager = manager
+
+    def _require(self) -> Any:
+        if self._manager is None:
+            raise CapabilityUnavailable("The secrets service is not wired in this deployment")
+        return self._manager
+
+    def set(self, plugin_id: str, name: str, value: str) -> None:
+        from orbit.core.secrets.manager import SecretsError
+
+        try:
+            self._require().set(plugin_id, name, value)
+        except SecretsError as error:
+            raise SdkError(f"The secret {name!r} could not be stored: {error}") from error
+
+    def get(self, plugin_id: str, name: str) -> str | None:
+        from orbit.core.secrets.manager import SecretsError
+
+        try:
+            value: str | None = self._require().get(plugin_id, name)
+            return value
+        except SecretsError as error:
+            raise SdkError(f"The secret {name!r} could not be read: {error}") from error
+
+    def delete(self, plugin_id: str, name: str) -> bool:
+        from orbit.core.secrets.manager import SecretsError
+
+        try:
+            deleted: bool = self._require().delete(plugin_id, name)
+            return deleted
+        except SecretsError as error:
+            raise SdkError(f"The secret {name!r} could not be deleted: {error}") from error

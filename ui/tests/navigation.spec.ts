@@ -325,7 +325,6 @@ describe('internal routing (CUI-312..315, CRUMB-001..003)', () => {
 
 describe('command palette (SEARCH-001..004, CUI-307/308/311)', () => {
   it('opens from Cmd/Ctrl+K and the header button with five ordered groups capped at five', async () => {
-    const wrapper = await mountShell({ events: PLUGIN_EVENTS })
     const navigation = useNavigationStore()
     const ecosystemItem: SearchItem = {
       id: 'ecosystem:lint',
@@ -338,6 +337,7 @@ describe('command palette (SEARCH-001..004, CUI-307/308/311)', () => {
       path: '/tools/core/lint',
     }
     navigation.registerSearchItems([ecosystemItem])
+    const wrapper = await mountShell({ events: PLUGIN_EVENTS })
 
     await openViaShortcut(wrapper)
     const groups = wrapper

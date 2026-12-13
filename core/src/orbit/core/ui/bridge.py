@@ -190,6 +190,22 @@ class UiBridge(IUiBridge):
                 values = (view for view in values if view.plugin_id == plugin_id)
             return tuple(values)
 
+    def notification_targets(self, plugin_id: str) -> tuple[str, ...] | None:
+        """Declared notification target routes of one plugin (UI-EVOL-03).
+
+        Returns ``None`` when no manifest is attached (the caller may then
+        fall back to the registered-view check only) and the declared tuple
+        otherwise — possibly empty, in which case no target may be followed
+        (CUI-1317: only declared targets are usable).
+        """
+        with self._lock:
+            manifest = self._manifests.get(plugin_id)
+        if manifest is None or manifest.ui is None:
+            return None
+        return tuple(
+            target for declaration in manifest.ui.notifications for target in declaration.targets
+        )
+
     def reconcile(self, plugin_id: str) -> None:
         """Enforce the declared ↔ registered view set at end Initialize."""
         with self._lock:

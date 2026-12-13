@@ -6,7 +6,7 @@
 | **Phase** | 13 — Clients optionnels et déploiement |
 | **Ordre** | 56 / 57 |
 | **Prérequis** | 01-01 VALIDATED · 04-01 VALIDATED · 04-08 VALIDATED · 12-01 VALIDATED |
-| **Statut** | À faire |
+| **Statut** | VALIDATED (2026-12-11) |
 
 ## 1. Rappel du contexte projet
 

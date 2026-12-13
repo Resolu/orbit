@@ -54,7 +54,7 @@ const paletteAria = computed(() => shortcutAria('mod+k'))
         <kbd class="global-header__shortcut">{{ paletteShortcut }}</kbd>
       </button>
 
-      <SystemStatus :snapshot="health" />
+      <SystemStatus :snapshot="health" @open="emit('navigate', '/monitoring')" />
 
       <button
         class="global-header__help"

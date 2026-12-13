@@ -124,6 +124,8 @@ export interface SearchItem {
   pluginId?: string
   commandId?: string
   context?: ViewContext
+  /** UI-EVOL-03 / CUI-317: declared permission; absence means visible. */
+  permission?: string | null
 }
 
 export interface SearchGroup {

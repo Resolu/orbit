@@ -615,6 +615,9 @@ class TestFacadeGuarding:
         assert timed_out.code is ResultCode.TIMEOUT
         # The transition kept running and reached its target.
         await _wait_for(lambda: stack.facade.get_state("demo") is PluginState.ACTIVE)
+        # LC-001: the handle is released just after the state is applied;
+        # wait for it instead of racing the bookkeeping.
+        await _wait_for(lambda: not stack.manager.is_transition_in_progress("demo"))
         assert stack.loader.get_loaded("demo") is not None
         await stack.manager.request_transition("demo", PluginState.INSTALLED).result()
         _assert_no_residue(stack)
