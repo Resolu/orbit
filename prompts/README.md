@@ -328,6 +328,26 @@ Convention de lecture des prérequis : au-delà des prompts VALIDATED, certains 
 
 **Validation nécessaire** : infrastructure de build fonctionnelle ; client desktop opérationnel sur au moins une plateforme.
 
+### Phase 15 — Extensibilité de l'UI des plugins
+
+**Objectif** : permettre à un plugin d'exposer l'interface qu'il veut (déclaratif enrichi ou web sandboxé), avec actions, publication par le SDK et configuration éditable. Décision du commanditaire du 2026-12-18 : modèle **hybride**, le Host n'exécute jamais le code du plugin (iframe sandboxée à origine opaque en mode web).
+
+| Prompt | Titre | Objectif | Prérequis |
+|---|---|---|---|
+| 15-01 | Conception : UI web possédée par les plugins | Spécifier le modèle hybride, le pont `orbit.ui.bridge/1`, le modèle de menace, les propositions de correction documentaire | 13-01 · 04-07 · 07-02 · 09-03 · 11-02 |
+| 15-02 | Manifeste et SDK : déclaration d'une vue web | `renderer: web`, page d'entrée, capacités du pont, validation, UiBridge, `ctx.ui.register_view` | 15-01 · 03-02 · 02-01 |
+| 15-03 | Ticket de session et service des assets | Session web courte, service statique confiné, runtime du pont et tokens, révocation au Stop | 15-02 · 13-01 · 07-02 |
+| 15-04 | Hôte UI sandboxé et pont | Iframe sandboxée, handshake `MessageChannel`, validation, limites, cycle de vie, thème | 15-03 · 04-07 |
+| 15-05 | Services du pont et permissions | Thème, navigation, notifications, dialogues, événements, API, config, presse-papiers | 15-04 · 09-03 · 07-02 |
+| 15-06 | Registre d'actions de vue | `ctx.ui.register_action`, dispatch `invoke` encadré (permission, timeout, audit, IPC) | 15-02 · 05-02 · 07-02 |
+| 15-07 | Publication de vue par le SDK | `ctx.ui.publish_view`, révisions Core, payloads bornés, reprise après redémarrage | 15-02 · 15-06 · 03-05 |
+| 15-08 | `orbit.view/2` : schéma et validation Core | Graphiques, Metric Card, Tabs, Columns, Markdown sûr, formulaires éditables | 15-07 · 03-06 · 04-07 |
+| 15-09 | Rendu UI de `orbit.view/2` | Types, revalidation Host, `DsChart`, `DsTabs`, `DsMarkdown`, mapping des nœuds | 15-08 · 04-07 · 04-02 |
+| 15-10 | Configuration éditable | Écriture validée/atomique, routes admin, `ctx.config.save`, formulaire de configuration | 15-09 · 01-04 · 04-11 · 05-02 |
+| 15-11 | Plugin de référence et validation | Plugin `ui-lab` (v2 + web), E2E réels, isolation, doc développeur, validation de phase | 15-10 · 12-03 · 12-02 |
+
+**Validation nécessaire** : un plugin de référence affiche ses deux modes, agit, se configure et reste isolé ; suite complète verte ; revue de la checklist design system sur les nouveaux composants.
+
 ---
 
 ## 5. Graphe des dépendances
@@ -461,6 +481,17 @@ Règle : un prompt ne passe à VALIDATED qu'après revue humaine explicite. Le f
 | 12-04 | Validation globale | VALIDATED | Validé le 2026-12-11 (SemVer partout : Core `0.1.0`, SDK `1.9.0`, apiVersion 1 ; **matrice MANIFEST-003 exacte** `min` incluse / `max` **exclue**, sans `max` compatible si apiVersion reconnue ; `@1`/`@2` identités distinctes et grants par majeure COMPAT-003 ; migrations orbit.db v1→v10 versionnées/atomiques avec sauvegarde préalable ; endpoint `/api/core/version` **ajouté** + versions exposées sur `/api/core/health` ; utilitaire de dépréciation interne testé (fenêtre ≥ 2 MINOR). **Blocage de suite diagnostiqué et corrigé** : `test_admin_api_mcp.py` ouvrait une session MCP externe sans l'arrêter au teardown → fixture corrigé (`consumption.stop_plugin`), bornes produit existantes confirmées, fichier rejoué 15× ; suite complète rejouée par l'orchestrateur **1637 passed** (8:44, exit 0) ; `documentation/` intacte, aucun commit. Écarts mineurs : `08-05` fictif (prompt), contradictions `orbit.max` tranchées par MANIFEST-003, sauvegarde sous `backups/core/` (G10), `orbit.sdk.deprecation` gardé interne) |
 | 13-01 | Clients optionnels | VALIDATED | Validé le 2026-12-11 (infrastructure build/déploiement : wheels `orbit-core` + `orbit-sdk` installables en venv avec CLI `orbit` fonctionnelle et schémas embarqués, build UI Vite statique (`base` et API/WS configurables), service des fichiers statiques par le Core `/` et `/ui/` avec fallback SPA, CSP self (scripts), index no-cache + ETag, assets hashés immutable, anti-traversée y compris symlinks, mise à jour sans redémarrage, desktop-prep versionné, scripts build/deploy + `BUILD.md` ; 9 tests ciblés rejoués, UI 373/373, wheel et `npm run build` réels, suite complète rejouée **1646 passed** (après nettoyage de `/tmp` saturé par les artefacts de test — cause environnementale, pas de code) ; `documentation/` intacte, aucun commit. Décisions acceptées : `orbit-sdk` publié avec `orbit-core`, `style-src 'unsafe-inline'` pour les styles dynamiques Vue (scripts strictement self), `ORBIT_WEB_DIR` en variable d'environnement, bundle UI ~726 Ko avertissement préexistant) |
 | 13-02 | Clients optionnels | BLOCKED | Bloqué le 2026-12-11 : **toolchain Rust absente** (`rustc`/`cargo` introuvables, dépendances système Tauri non installées) → build Tauri impossible à vérifier ici. Infrastructure source livrée et testée sans Rust : `desktop/` complet (Cargo.toml Tauri 2 épinglé, shell Rust avec sidecar démarrer/arrêter le Core DEC-T11, ouverture home/logs/plugins, capabilities minimales, `tauri.conf.json` `com.orbit.desktop` 1024×768, CSP loopback), pont IPC typé frontend partagé sans duplication, barre d'hôte desktop, scripts de copie d'assets/build, `docs/DESKTOP.md` ; CORS Core étroit limité aux origines Tauri (auth toujours exigée, testé 401/200) ; 24 tests ciblés rejoués ; UI 392 Vitest (agent) ; suite complète rejouée **1660 passed + 1 E2E flaky** (`test_api_page` discovery, passe isolément 6/6). Reste à faire sur une machine avec Rust : `cargo tauri build`, lancement, tests connexion/offline/sidecar/capacités, Linux + Windows/macOS. `documentation/` intacte, aucun commit |
+| 15-01 | Plugin UI | À faire | — |
+| 15-02 | Plugin UI | À faire | — |
+| 15-03 | Plugin UI | À faire | — |
+| 15-04 | Plugin UI | À faire | — |
+| 15-05 | Plugin UI | À faire | — |
+| 15-06 | Plugin UI | À faire | — |
+| 15-07 | Plugin UI | À faire | — |
+| 15-08 | Plugin UI | À faire | — |
+| 15-09 | Plugin UI | À faire | — |
+| 15-10 | Plugin UI | À faire | — |
+| 15-11 | Plugin UI | À faire | — |
 
 ---
 
