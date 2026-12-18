@@ -43,33 +43,37 @@ Sinon : **BLOCKED**.
 
 ### 5.1 Schéma du manifeste
 
-1. Dans `ui.navigation[]`, ajouter (additif, rétrocompatible) :
+1. Dans `ui.navigation[]`, ajouter (additif, rétrocompatible, `apiVersion: 1` inchangé) :
    - `renderer` : enum `["declarative", "web"]`, défaut `declarative` ;
-   - `web` : objet fermé `{ entry: string, bridge?: string[] }`, requis si et seulement si `renderer = "web"` (contrainte `if/then`, pas de combinaison permissive).
-2. `entry` : chemin relatif POSIX, motif strict (pas de `..`, pas de chemin absolu, pas de `\\`, pas de NUL), extension `.html`, longueur bornée (ex. 200).
-3. `bridge` : tableau unique de noms de méthodes du pont, chacun appartenant à l'ensemble fermé défini par 15-01 (`theme.get`, `navigate`, `notify.toast`, `notify.push`, `dialog.confirm`, `events.subscribe`, `action.invoke`, `api.request`, `config.get`, `config.save`, `clipboard.write`) ; taille maximale (ex. 16).
-4. `additionalProperties: false` partout ; ne pas modifier les champs existants.
+   - `web` : objet fermé `{ assets?, entry, bridge?, bridge_version?, title? }`, requis si et seulement si `renderer = "web"` (contrainte `if/then`, pas de combinaison permissive), interdit sinon.
+2. Champs exacts (contrat §3.2 de `prompts/reports/15-01-plugin-web-ui-spec.md`, qui fait foi) :
+   - `assets` : racine des assets, relative au dossier du plugin, défaut `web`, segments `[A-Za-z0-9._-]+`, pas de `..`, `.`, `\\`, NUL, longueur ≤ 128 ;
+   - `entry` : chemin relatif **sous** `assets`, suffixe `.html`, ≤ 1 Mio ;
+   - `bridge` : tableau unique de **capacités** de l'enum fermé du §6.5 de la spécification (`theme`, `navigate`, `notify`, `dialogs`, `events`, `actions`, `api`, `config.read`, `config.write`, `clipboard`) ; `config.write` exige `config.read` ;
+   - `bridge_version` : chaîne `"1"` par défaut (majeure du pont) ;
+   - `title` : texte ≤ 120, nom accessible de l'iframe (défaut = `label`).
+3. `additionalProperties: false` partout ; ne pas modifier les champs existants.
 
 ### 5.2 Modèle Python
 
-5. Ajouter `WebViewDeclaration` (`entry`, `bridge: tuple[str, ...] = ()`) et enrichir `NavigationItem` (`renderer: str = "declarative"`, `web: WebViewDeclaration | None = None`).
+5. Ajouter `WebViewDeclaration` (`assets: str = "web"`, `entry`, `bridge: tuple[str, ...] = ()`, `bridge_version: str = "1"`, `title: str | None = None`) et enrichir `NavigationItem` (`renderer: str = "declarative"`, `web: WebViewDeclaration | None = None`).
 6. Mettre à jour `PluginManifest.from_dict` ; valider à la construction : `renderer = "web"` ⇔ `web is not None` ; une vue déclarative avec `web` est refusée.
-7. Exposer une constante de l'ensemble des méthodes du pont dans un module partagé (ex. `core/src/orbit/core/ui/web.py`), importable par la validation du manifeste, le SDK et le futur pont (15-04/15-05) : une seule source pour l'ensemble fermé.
+7. Exposer une constante de l'ensemble des capacités du pont dans un module partagé (ex. `core/src/orbit/core/ui/web.py`), importable par la validation du manifeste, le SDK et le futur pont (15-04/15-05) : une seule source pour l'ensemble fermé.
 
 ### 5.3 Validation à l'installation et au chargement
 
 8. `validation.py` (contrôles de 02-01) : pour chaque vue web,
-   - `entry` résolu sous la racine du plugin (`Path.resolve()` + `is_relative_to`), sans lien symbolique sortant ;
+   - `assets` et `entry` résolus sous la racine du plugin (`Path.resolve()` + `is_relative_to`), sans lien symbolique dans la racine ni sous elle ; `entry` sous `assets` ; interdiction d'un dossier de premier niveau `__orbit__` (namespace réservé au runtime) ;
    - le fichier existe et est un fichier régulier ;
    - l'ensemble des assets sous la racine `ui/` du plugin respecte le quota (constante partagée avec 15-03, ex. 20 Mio, nombre de fichiers ≤ 200) ;
    - les extensions sont dans la liste blanche de 15-03 (html, js, mjs, css, json, svg, png, jpg, jpeg, gif, webp, woff, woff2, map, txt) ;
-   - chaque méthode `bridge` est connue et unique ; une méthode inconnue rend le plugin `InstalledInvalid` avec une cause lisible.
+   - chaque capacité `bridge` est connue et unique ; `config.write` sans `config.read` ou une capacité inconnue rend le plugin `InstalledInvalid` avec une cause lisible ; `bridge_version` incompatible majeure → refus ; avertissement si `entry` ne référence pas `__orbit__/bridge.js` exactement une fois.
 9. Les vues déclaratives existantes restent valides sans modification (test de non-régression).
 
 ### 5.4 UiBridge et SDK
 
 10. `UiBridge.register_view` : vérifier la cohérence manifeste ↔ inscription (`renderer`, `entry` identiques à la déclaration quand elle existe ; rien pour le rendu déclaratif) ; `RegisteredView.as_payload` transporte `renderer` et `web_entry` (le Host en a besoin pour choisir le composant), **jamais** le jeton ou un contenu d'asset.
-11. `sdk/src/orbit/sdk/ui.py` : `NavigationView` gagne `renderer: str = "declarative"` et `web: WebView | None = None` (dataclass `WebView(entry, bridge)`), avec validation (mêmes contraintes), et `UiAccess.register_view(..., renderer="declarative", web=None)`.
+11. `sdk/src/orbit/sdk/ui.py` : `NavigationView` gagne `renderer: str = "declarative"` et `web: WebView | None = None` (dataclass `WebView(assets, entry, bridge, bridge_version, title)`), avec validation (mêmes contraintes), et `UiAccess.register_view(..., renderer="declarative", web=None)`.
 12. Versionner : `ORBIT_UI_VERSION` → **1.1.0** (MINOR, additif), `ORBIT_UI_MAJOR` reste 1 ; version SDK → **1.10.0** ; aligner `ORBIT_SDK_VERSION` et les constantes de version de l'UI si elles existent. Justifier dans le rapport.
 
 ### 5.5 Types UI
@@ -80,7 +84,7 @@ Sinon : **BLOCKED**.
 
 - `documentation/` reste intouchable (DEC-J05) ; les divergences vont en section H.
 - Aucun code de plugin n'est importé par le Core ; ce prompt ne transporte que des métadonnées (SEC-006).
-- Refus par défaut : une méthode de pont non déclarée ne sera jamais exposée (l'application est en 15-05, mais la validation de l'ensemble fermé est ici).
+- Refus par défaut : une capacité de pont non déclarée ne sera jamais exposée (l'application est en 15-05, mais la validation de l'ensemble fermé est ici).
 - Chemins : résolution et confinement obligatoires (`is_relative_to` après `resolve`), pas de comparaison de chaînes.
 - Compatibilité : aucune régression pour les plugins existants (hello-world, github-connector, ci-monitor, note-keeper).
 - Code typé, erreurs canoniques, logs utiles, pas de sur-ingénierie.
@@ -98,7 +102,7 @@ Sinon : **BLOCKED**.
 ## 8. Tests attendus
 
 Tests réels, exécutés :
-- **Schéma/manifeste** : vue web valide ; `entry` manquant quand `renderer=web` (refus) ; `web` présent quand déclaratif (refus) ; chemin `../`, absolu, `\\`, extension interdite, méthode de pont inconnue, doublon de méthode (refus avec cause) ; vue déclarative inchangée (ok).
+- **Schéma/manifeste** : vue web valide ; `entry` manquant quand `renderer=web` (refus) ; `web` présent quand déclaratif (refus) ; chemin `../`, absolu, `\\`, extension interdite, capacité de pont inconnue, doublon, `config.write` sans `config.read` (refus avec cause) ; vue déclarative inchangée (ok).
 - **Modèle/validation** : fichier d'entrée absent, lien symbolique sortant, quota dépassé (refus) ; résolution d'un chemin valide (ok).
 - **UiBridge** : l'inscription web exige le manifeste correspondant ; le payload contient `renderer`/`web_entry` et rien de sensible ; une vue déclarative produit le payload actuel.
 - **SDK** : `register_view` web appelle le provider avec les bons champs ; validation des mêmes erreurs côté SDK ; un plugin déclaratif n'est pas impacté.
@@ -110,7 +114,7 @@ Tests réels, exécutés :
 1. Une vue web se déclare au manifeste et s'enregistre via le SDK ; une vue sans déclaration reste déclarative.
 2. Les champs invalides sont refusés à l'installation (cause lisible, état `InstalledInvalid`) et à l'inscription, jamais silencieusement ignorés.
 3. Le payload de navigation transporte `renderer` et `web_entry`, et jamais un secret ou un contenu d'asset.
-4. L'ensemble des méthodes du pont a une source unique partagée.
+4. L'ensemble des capacités du pont a une source unique partagée.
 5. Les versions sont bumpées et justifiées (orbit.ui 1.1.0, SDK 1.10.0) et la compatibilité majeure est vérifiée.
 6. `documentation/` est intacte ; aucun commit n'est fait.
 7. Tous les tests nouveaux et de non-régression passent (résultats exacts dans le rapport).
