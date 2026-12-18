@@ -16,11 +16,11 @@ Ce prompt réalise le côté Host du mode web : le composant conteneur, le choix
 
 ## 2. Objectif
 
-Livrer `PluginWebViewHost.vue` et la couche de pont côté parent : iframe `sandbox` correcte, URL de session sans jeton, handshake par `MessageChannel`, validation stricte des messages, corrélation requête/réponse avec timeouts et limites, injection du thème, états loading/error/gone, démontage propre. Tests Vitest réels.
+Livrer `PluginWebViewHost.vue` et la couche de pont côté parent : iframe `sandbox` correcte, URL de session sans jeton, handshake par nonce puis `MessageChannel`, validation stricte des messages, corrélation requête/réponse avec timeouts et limites, renouvellement/fermeture de session, injection du thème, états loading/error/gone, démontage propre. Tests Vitest réels.
 
 ## 3. Prérequis à vérifier
 
-- 15-03 VALIDATED : route `web-session`, service d'assets, runtime `orbit-ui-bridge.js` et tokens CSS.
+- 15-03 VALIDATED : routes `web-session` (POST/renew/DELETE), service d'assets, runtime `__orbit__/bridge.js`, `theme.css`, `fonts.css`.
 - 04-07 VALIDATED : `PluginViewHost.vue`, `PluginViewErrorBoundary.vue`, `PluginDisabledBanner.vue`, navigation de vues, `orbit.ui` côté Host.
 - `prompts/reports/15-01-plugin-web-ui-spec.md` VALIDATED : protocole exact du pont, attributs `sandbox`, tailles/limites.
 - L'UI et ses tests tournent (`cd ui && npm run test`).
@@ -30,7 +30,7 @@ Sinon : **BLOCKED**.
 
 ## 4. Documents à consulter
 
-- `prompts/reports/15-01-plugin-web-ui-spec.md` § pont et sécurité.
+- `prompts/reports/15-01-plugin-web-ui-spec.md` §4.2 (iframe), §6 (pont), §7 (thème), §8 (a11y) — source de vérité.
 - `documentation/ui/15-plugin-ui-integration.md` (CUI-1501..1508).
 - `documentation/ui/18-responsive-and-accessibility.md`.
 - `documentation/design-system/plugins/isolation.md` et `integration.md`.
@@ -49,39 +49,40 @@ Sinon : **BLOCKED**.
 
 ### 5.2 Session et iframe
 
-3. `ui/src/services/web-session.ts` : client HTTP `POST …/web-session` via le client Core authentifié existant, type `WebSession { ticket, url, expiresAt, bridge, runtimeUrl, tokensUrl }`, erreurs typées (`401`, `404`, `409`), jamais de log du ticket.
+3. `ui/src/services/web-session.ts` : client HTTP des trois routes via le client Core authentifié existant, types `WebSession { sessionId, ticket, expiresAt, renewAfterSeconds, entryPath, bridgeVersion }`, erreurs typées (`401`, `403`, `404`, `409`), jamais de log du ticket.
 4. `PluginWebViewHost.vue` :
    - demander la session au montage, afficher `DsLoadingState` pendant ce temps, `DsErrorState` avec « Réessayer » et lien vers Paramètres > Connexion sur 401 ;
-   - créer l'iframe avec `:src="session.url"`, `sandbox` conforme à 15-01 (au minimum `allow-scripts`, jamais `allow-same-origin`, `allow-top-navigation`, `allow-popups`, `allow-modals`, `allow-downloads`), `title` = libellé/titre de la vue (a11y), `referrerpolicy="no-referrer"`, dimensions définies par 15-01 ;
-   - filet de sécurité de chargement (timeout du runtime → erreur), gestion `load`, démontage (iframe retirée du DOM, listeners retirés, canal fermé, requêtes en attente rejetées) ;
-   - écoute des préférences (thème, densité, réduction de mouvement) et envoi de `theme.changed` à l'iframe.
+   - générer un `nonce` de 128 bits (`crypto.getRandomValues`), construire `src = /api/plugins/{id}/ui/web/{ticket}/{entryPath}#orbit={nonce}` ; le nonce n'est jamais envoyé au serveur ni loggé ;
+   - créer l'iframe avec `sandbox="allow-scripts"` **uniquement**, attribut `allow` refusant toutes les permissions (caméra, micro, géolocalisation, presse-papiers, plein écran…), `title` = `web.title` ou libellé de la vue (a11y), `referrerpolicy="no-referrer"`, dimensions définies par 15-01 ;
+   - filet de chargement (timeout handshake 10 s → erreur locale), gestion `load` (réinitialisation du handshake à chaque navigation), démontage (iframe retirée du DOM, listeners retirés, port fermé, requêtes en attente rejetées, `DELETE` de la session) ;
+   - renouvellement de session (`renew`) tant que la vue est affichée, conformément à `renew_after_seconds` ; échec de renouvellement → erreur locale + Retry (nouvelle session) ;
+   - écouter les préférences (thème, densité, réduction de mouvement) et envoyer la notice `theme.changed` à l'iframe.
 5. Ne jamais placer le jeton loopback, un cookie ou une donnée d'administration dans l'URL, les attributs ou le DOM autour de l'iframe.
 
 ### 5.3 Protocole du pont (parent)
 
-6. `ui/src/services/web-bridge-protocol.ts` : types et validateurs stricts de l'enveloppe `orbit.ui.bridge/1` (version, type `request|response|event`, `id` UUID, `method`, `params`, résultat/erreur), sans dépendance à une bibliothèque de schéma tierce si le projet n'en a pas.
+6. `ui/src/services/web-bridge-protocol.ts` : types et validateurs stricts de l'enveloppe `orbit.ui.bridge/1` (§6.3 de la spec) : `orbit`, `id` (8..64 `[A-Za-z0-9_-]`), `method`, `params`, réponses `ok/result` ou `ok:false/error { code, message, retryable, details }`, notices `kind: "notice"`. Schémas fermés par méthode, types stricts, chaînes bornées.
 7. `ui/src/services/web-bridge.ts` : classe parent
-   - handshake : poster `{ type: 'orbit:hello', version }` à `iframe.contentWindow` avec `targetOrigin: '*'` (origine opaque obligatoire), puis attendre `{ type: 'orbit:ready' }` en vérifiant `event.source === iframe.contentWindow` ; transférer `MessagePort` à l'iframe et n'accepter ensuite que le port ;
+   - **handshake** : écouter `message` sur `window` ; n'accepter que `event.source === iframe.contentWindow`, `data.orbit === "orbit.ui.bridge/1"`, `kind === "hello"` et `nonce` identique ; répondre `accept` avec `port2` transféré ; ensuite n'écouter que `port1` ;
    - `request(method, params, { timeoutMs })` : corrélation par `id`, une seule réponse acceptée, rejet typé au timeout, à la fermeture du port ou à la destruction ;
-   - limites : taille maximale d'un message, nombre de requêtes en vol, débit (token bucket simple), profondeur/taille des paramètres et résultats ;
-   - messages malformés, ids inconnus, doublons, réponses non sollicitées : ignorés et comptés (pas de crash) ;
+   - limites : message ≤ 65 536 octets UTF-8, ≤ 32 requêtes en attente, 50 req/s rafale 100, 3 violations → fermeture `BRIDGE_*` ; messages malformés, ids inconnus, doublons, réponses non sollicitées ignorés et comptés (pas de crash) ;
    - méthode non supportée/non déclarée : erreur typée côté parent (l'application réelle est en 15-05) ;
-   - `dispose()` : fermeture du port, rejet de toutes les attentes, idempotent.
+   - `dispose()` : notice `close`, fermeture du port, rejet de toutes les attentes, idempotent.
 8. Le parent ne fait jamais confiance au contenu de l'iframe : toute donnée reçue est validée (types, bornes, clés autorisées) avant d'être utilisée.
 
 ### 5.4 Runtime côté iframe
 
-9. Compléter `orbit-ui-bridge.js` (livré en 15-03) côté enfant : attente du message `orbit:hello`, réponse `orbit:ready` avec la version, réception du port, API `orbit.ui.request(method, params)`, `on(method, handler)`, helpers de 15-01, application de `theme.changed` sur `document.documentElement` (`data-theme`, `data-density`, `data-reduced-motion`). Pas de dépendance, pas de secret.
+9. Compléter `__orbit__/bridge.js` (livré en 15-03) côté enfant : lecture du nonce dans le fragment, envoi de `hello`, attente d'`accept` (vérifier `event.source === window.parent` et le nonce), récupération du port, envoi de `ui.ready`, API `orbit.request(method, params)`, `orbit.on(method, handler)`, helpers de la spec (§6.8), application de `theme.changed` sur `document.documentElement` (`data-theme`, `data-density`, `data-reduced-motion`). Pas de dépendance, pas de secret.
 10. Fournir un exemple d'entrée HTML minimal dans le plugin de référence (15-11) ; ici, seuls les tests unitaires du runtime peuvent être écrits.
 
 ## 6. Contraintes techniques
 
 - `documentation/` intouchable (DEC-J05).
 - Le JS du plugin ne doit jamais être évalué dans le contexte du Host (`eval`, import dynamique, injection de script dans le document parent interdits).
-- Toujours vérifier `event.source` au handshake et préférer `MessagePort` ensuite ; ne pas se fier à `event.origin` qui vaut `"null"` pour une origine opaque.
+- Toujours vérifier `event.source` au handshake et n'échanger ensuite que sur le `MessagePort` ; ne pas se fier à `event.origin` qui vaut `"null"` pour une origine opaque.
 - Respecter WCAG 2.2 AA côté Host (titre d'iframe, focus, pas de piège).
 - Respecter `prefers-reduced-motion` et la densité (LAYOUT-014).
-- Aucun secret dans le bundle ; aucun log de ticket.
+- Aucun secret dans le bundle ; aucun log de ticket ni de nonce.
 - Code TypeScript strict (`exactOptionalPropertyTypes`), tests Vitest.
 
 ## 7. Fichiers et composants concernés
@@ -93,13 +94,14 @@ Sinon : **BLOCKED**.
 
 Vitest réels, exécutés :
 - sélection du mode : déclaratif inchangé, web monte l'iframe, web sans session → écran d'erreur ;
-- iframe : attributs `sandbox` exacts (absence des flags interdits), `title`, `src` sans jeton, `referrerpolicy` ;
-- handshake : message d'une autre source ignoré, `orbit:ready` accepté, port utilisé ensuite ;
-- requêtes : réponse corrélée, timeout, port fermé, requête en double, réponse orpheline, message malformé, dépassement de taille/débit ;
+- iframe : `sandbox="allow-scripts"` exact (absence des flags interdits), `allow` refusant tout, `title`, `src` sans jeton et avec fragment nonce, `referrerpolicy` ;
+- handshake : message d'une autre source ignoré, nonce erroné ignoré, `hello` valide → `accept` avec port, `ui.ready` → réponse de session ;
+- requêtes : réponse corrélée, timeout, port fermé, requête en double, réponse orpheline, message malformé, dépassement de taille/débit/en attente ;
+- session : renouvellement, échec de renouvellement, `DELETE` au démontage ;
 - cycle de vie : démontage → port fermé, attentes rejetées, iframe retirée, aucun listener résiduel ;
-- thème : changement de densité/thème → message `theme.changed` ;
+- thème : changement de densité/thème → notice `theme.changed` ;
 - désactivation du plugin pendant la vue → bandeau/écran de remplacement (CUI-1505) et iframe détruite ;
-- a11y : titre présent, pas de `tabindex` piégeux ajouté par le Host.
+- a11y : titre présent, `allow` restreint, pas de `tabindex` piégeux ajouté par le Host.
 
 `npm run typecheck`, `npm run lint`, `npm run test` verts. Suite complète à la fin.
 
@@ -108,7 +110,7 @@ Vitest réels, exécutés :
 1. Une vue déclarative continue de fonctionner exactement comme avant (tests 04-07 verts).
 2. Une vue web monte une iframe sandboxée à origine opaque, sans aucun jeton dans l'URL/DOM.
 3. Le pont refuse les messages forgés, malformés, hors limites ou non sollicités, avec des tests nommés.
-4. Le démontage ne laisse ni iframe, ni listener, ni promesse en attente.
+4. Le démontage ne laisse ni iframe, ni listener, ni promesse en attente, et ferme la session.
 5. Le thème et la densité sont transmis et mis à jour.
 6. L'accessibilité de base du conteneur est vérifiée.
 7. `documentation/` est intacte ; aucun commit.
@@ -135,5 +137,6 @@ Pièges :
 - `sandbox="allow-scripts allow-same-origin"` est un défaut critique : l'iframe pourrait atteindre l'origine du Host. Ne jamais l'écrire, même pour un test de commodité.
 - `event.origin` vaut `"null"` pour une origine opaque : la vérification fiable est `event.source === iframe.contentWindow` puis l'usage d'un `MessagePort`.
 - Un listener `message` sur `window` reçoit aussi les messages d'autres frames : toujours filtrer la source.
+- Le nonce dans le fragment n'est pas envoyé au serveur : ne pas le mettre dans la query string.
 - Le thème ne doit pas être injecté en CSS dans l'iframe (impossible cross-origin) : passer par messages + attributs.
-- Ne pas oublier de fermer le port et de retirer l'iframe au démontage (fuite mémoire).
+- Ne pas oublier de fermer le port, de supprimer l'iframe et de fermer la session au démontage (fuite mémoire et session orpheline).

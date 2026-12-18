@@ -42,7 +42,7 @@ Sinon : **BLOCKED**.
 
 ### 5.1 Table de dispatch et permissions
 
-1. Créer `ui/src/services/web-bridge-methods.ts` : table méthode → `{ handler, permission, allowedFor(pluginId, viewId) }`, construite à partir de l'ensemble fermé partagé et de la liste `session.bridge`.
+1. Créer `ui/src/services/web-bridge-methods.ts` : table méthode → `{ handler, capability, permission, allowedFor(pluginId, viewId) }`, construite à partir de l'ensemble fermé partagé et des capacités actives renvoyées par `ui.ready` (mapping §6.5 de la spécification : `navigate`, `notify`, `dialogs`, `events`, `actions`, `api`, `config.read`, `config.write`, `clipboard` ; `ui.ready`, `ui.resize` et `theme.get` sont des méthodes de base).
 2. À la réception d'une requête : valider la méthode, son autorisation, les paramètres (types, clés, longueurs, profondeur), puis exécuter. Erreurs canoniques : `method_not_allowed`, `invalid_params`, `permission_denied`, `unavailable`, `timeout`, `internal`.
 3. Journaliser côté Host chaque refus (plugin, vue, méthode, raison) sans donnée sensible ; ne jamais journaliser le contenu des paramètres au-delà des bornes documentées.
 
@@ -51,7 +51,7 @@ Sinon : **BLOCKED**.
 4. `theme.get` → `{ tokens: {...sémantiques...}, density, reducedMotion, colorScheme }`, en lecture seule.
 5. `navigate` `{ route }` → uniquement une route interne connue du routeur ; vérifier la permission de la vue cible (CUI-317) et l'état du plugin cible ; jamais une URL externe, `javascript:`, `file:` ou une route d'administration non autorisée. Réponse `{ ok: true }` après navigation.
 6. `notify.toast` `{ level, message }` → `toasts.show` avec source `plugin:<id>` injectée (CUI-1301) ; limites de longueur et de débit.
-7. `notify.push` `{ title, body?, level?, priority?, actions? }` → NotificationCenter (source injectée, catégorie informative) ; `notify.request` si 15-01 l'inclut (demandes d'action, actions validées comme en 09-02).
+7. `notify.push` `{ title, body?, level?, priority?, actions? }` → NotificationCenter (source injectée, catégorie informative). Les demandes d'action (`notify.request`) ne font pas partie du pont v1.
 8. `dialog.confirm` `{ title, message, confirmLabel?, danger? }` → dialogue natif DsConfirmationDialog ; réponse booléenne ; une seule demande à la fois par iframe.
 9. `events.subscribe` `{ pattern }` / `events.unsubscribe` `{ subscriptionId }` : accepter uniquement les motifs du namespace du plugin (`plugin.<plugin_id>.*` et, si 15-01 le prévoit, `ui.view.changed` pour ses propres vues) ; valider le motif ; relayer depuis le WebSocket du Host seulement les événements correspondants, filtrés et bornés ; abonnement détruit au démontage ; quota d'abonnements.
 10. `action.invoke` `{ action, args? }` → appelle le client HTTP `POST …/ui/invoke` avec l'`invocation_id` généré côté Host, retourne `{ status, payload? }` ; erreurs du Core mappées sans fuite. Dépend de 15-06 (si non disponible dans la chaîne, implémenter le passage du pont et brancher sur le registre livré en 15-06).
@@ -70,6 +70,8 @@ Sinon : **BLOCKED**.
 - Refus par défaut et double contrôle : allowlist du manifeste (Core) + permission du service (Host) + validation des paramètres.
 - Le plugin ne peut pas naviguer vers une route hors de son périmètre autorisé par la permission, ni lire les événements d'un autre plugin.
 - Les notifications ont une source injectée par le Host (CUI-1301) ; un plugin ne peut pas fournir `source`.
+- BRIDGE-008 : aucun second système de permissions ; BRIDGE-009 : le thème est en lecture seule.
+- Limites de la spécification : messages 64 Kio, 32 requêtes en attente, 50 req/s (rafale 100), timeouts par méthode (§6.6).
 - Ne pas ajouter un second système de permissions : réutiliser `PermissionManager`/les routes Core existantes.
 - Aucune donnée du Host (jeton, cookie, DOM, stores) n'est transmise telle quelle : seule la projection documentée.
 - Code TypeScript strict, tests Vitest.
