@@ -211,6 +211,13 @@ class _FakeUiProvider:
     def __init__(self) -> None:
         self.actions: dict[str, Any] = {}
         self.unregistered: list[str] = []
+        self.published: list[tuple[str, str, dict[str, Any]]] = []
+
+    def publish_view(
+        self, plugin_id: str, view_id: str, descriptor: dict[str, Any]
+    ) -> dict[str, Any]:
+        self.published.append((plugin_id, view_id, dict(descriptor)))
+        return {"view_id": f"{plugin_id}.{view_id}", "revision": len(self.published)}
 
     def register_action(
         self, plugin_id: str, name: str, handler: Any, *, source: str = "in-process"
@@ -264,6 +271,90 @@ class TestSdkUiAccess:
             ui.register_action("run", lambda args: args)
 
 
+# ---------------------------------------------------------- publish_view ---
+
+
+def _view_descriptor() -> dict[str, Any]:
+    return {
+        "format": "orbit.view/1",
+        "locale": "en",
+        "state": {},
+        "root": {"id": "panel", "type": "Panel", "variant": "standard", "children": []},
+    }
+
+
+class TestSdkPublishView:
+    """15-07: ``ctx.ui.publish_view`` validates the plugin half."""
+
+    async def test_publishes_during_initialize_and_active(self) -> None:
+        state = _state()
+        provider = _FakeUiProvider()
+        ui = UiAccess(state, provider)
+        assert ui.publish_view("main", _view_descriptor()) == {
+            "view_id": "demo.main",
+            "revision": 1,
+        }
+        state.end_initialize()  # Active lifetime: still available
+        assert ui.publish_view("main", _view_descriptor()) == {
+            "view_id": "demo.main",
+            "revision": 2,
+        }
+        assert provider.published[0][:2] == ("demo", "main")
+
+    async def test_revision_is_a_core_field(self) -> None:
+        descriptor = _view_descriptor()
+        descriptor["revision"] = 3
+        ui = UiAccess(_state(), _FakeUiProvider())
+        with pytest.raises(ValidationFailed, match="revision"):
+            ui.publish_view("main", descriptor)
+
+    async def test_format_is_required_and_supported(self) -> None:
+        descriptor = _view_descriptor()
+        descriptor["format"] = "orbit.view/2"
+        ui = UiAccess(_state(), _FakeUiProvider())
+        with pytest.raises(ValidationFailed, match="format"):
+            ui.publish_view("main", descriptor)
+        without = _view_descriptor()
+        del without["format"]
+        with pytest.raises(ValidationFailed, match="format"):
+            ui.publish_view("main", without)
+
+    async def test_oversized_descriptor_is_refused_before_the_provider(self) -> None:
+        from orbit.sdk.ui import VIEW_DESCRIPTOR_MAX_BYTES
+
+        provider = _FakeUiProvider()
+        ui = UiAccess(_state(), provider)
+        descriptor = _view_descriptor()
+        descriptor["state"] = {"huge": "x" * (VIEW_DESCRIPTOR_MAX_BYTES + 1)}
+        with pytest.raises(ValidationFailed, match="bound"):
+            ui.publish_view("main", descriptor)
+        assert provider.published == []
+
+    async def test_qualified_view_id_is_refused(self) -> None:
+        ui = UiAccess(_state(), _FakeUiProvider())
+        with pytest.raises(ValidationFailed, match="qualified"):
+            ui.publish_view("demo.main", _view_descriptor())
+
+    async def test_stopped_and_invalidated_contexts_are_unloaded(self) -> None:
+        from orbit.sdk.errors import PluginUnloadedError
+
+        stopped = _state()
+        ui = UiAccess(stopped, _FakeUiProvider())
+        stopped.stopped = True
+        with pytest.raises(PluginUnloadedError):
+            ui.publish_view("main", _view_descriptor())
+        invalidated = _state()
+        ui = UiAccess(invalidated, _FakeUiProvider())
+        invalidated.invalidate()
+        with pytest.raises(PluginUnloadedError):
+            ui.publish_view("main", _view_descriptor())
+
+    async def test_unwired_provider_is_capability_unavailable(self) -> None:
+        ui = UiAccess(_state(), None)
+        with pytest.raises(CapabilityUnavailable):
+            ui.publish_view("main", _view_descriptor())
+
+
 # ------------------------------------------------------------ IPC bridge ---
 
 
@@ -312,8 +403,106 @@ class TestIpcBridgeRegistration:
         bridge._unregister({"registration_id": "action:run", "kind": "action"})
         assert registry.resolve(PLUGIN_ID, "run") is None
 
+    async def test_view_publication_crosses_ipc_and_is_served(self) -> None:
+        """15-07: the satellite publishes through the Core registry."""
+        from orbit.core.runtime.ipc_bridge import HostAgentBridge
+        from orbit.core.sdkhost.providers import SdkUiProvider
+        from orbit.core.ui.descriptors import ViewDescriptorRegistry
+        from orbit.sdk._host import SdkProviders
+
+        bus = EventBus()
+        await bus.start()
+        descriptors = ViewDescriptorRegistry(bus, ui_bridge=_FakeUiBridge())
+        await descriptors.start()
+        try:
+            bridge = HostAgentBridge(
+                _FakeConnection(),  # type: ignore[arg-type]
+                plugin_id=PLUGIN_ID,
+                providers=SdkProviders(
+                    ui=SdkUiProvider(_FakeUiBridge(), descriptor_registry=descriptors)
+                ),
+                event_bus=bus,
+                registration_observer=lambda params: None,
+            )
+            answer = bridge._ui_publish_view(
+                {
+                    "view_id": "main",
+                    "descriptor": {
+                        "format": "orbit.view/1",
+                        "locale": "en",
+                        "state": {},
+                        "root": {
+                            "id": "main-panel",
+                            "type": "Panel",
+                            "variant": "standard",
+                            "children": [
+                                {
+                                    "id": "title",
+                                    "type": "Text",
+                                    "variant": "title-md",
+                                    "text": {"key": "view.main.title"},
+                                }
+                            ],
+                        },
+                    },
+                }
+            )
+            assert answer == {"view_id": VIEW_ID, "revision": 1}
+            assert descriptors.get(PLUGIN_ID, VIEW_ID)["revision"] == 1
+        finally:
+            await descriptors.stop()
+            await bus.stop()
+
 
 # ---------------------------------------------------------------- dispatcher ---
+
+
+class TestInvocationMemory:
+    """15-07: the result memory is bounded, expires and is purged at Stop."""
+
+    def test_ttl_expires_a_memorized_answer(self) -> None:
+        from orbit.core.ui.view_actions import _InvocationLedger
+
+        now = [0.0]
+        ledger = _InvocationLedger(ttl=10.0, clock=lambda: now[0])
+        assert ledger.begin("demo:inv", "fp") is None
+        ledger.finish("demo:inv", {"payload": "kept"})
+        now[0] = 5.0
+        assert ledger.begin("demo:inv", "fp") == {"payload": "kept"}
+        now[0] = 11.0
+        assert ledger.begin("demo:inv", "fp") is None
+
+    def test_byte_bound_evicts_the_oldest_finished_answer(self) -> None:
+        from orbit.core.ui.view_actions import _InvocationLedger
+
+        ledger = _InvocationLedger(max_entries=10, max_bytes=200)
+        for index in range(4):
+            key = f"demo:inv{index}"
+            assert ledger.begin(key, "fp") is None
+            ledger.finish(key, {"blob": "x" * 80})
+        # 4 answers of ~90 bytes exceed 200: only the newest ones remain.
+        assert ledger.begin("demo:inv0", "fp") is None
+        assert ledger.begin("demo:inv3", "fp") is not None
+
+    def test_purge_plugin_drops_only_its_answers(self) -> None:
+        from orbit.core.ui.view_actions import _InvocationLedger
+
+        ledger = _InvocationLedger()
+        for plugin in ("demo", "other"):
+            key = f"{plugin}:inv"
+            ledger.begin(key, "fp")
+            ledger.finish(key, {"ok": True})
+        assert ledger.purge_plugin("demo") == 1
+        assert ledger.begin("demo:inv", "fp") is None
+        assert ledger.begin("other:inv", "fp") == {"ok": True}
+
+    def test_registry_drop_purges_the_wired_memory(self) -> None:
+        registry = ViewActionRegistry(EventBus())
+        purged: list[str] = []
+        registry.on_drop_plugin = purged.append
+        registry.register(PLUGIN_ID, "run", lambda args: args)
+        registry.drop_plugin(PLUGIN_ID)
+        assert purged == [PLUGIN_ID]
 
 
 class TestDispatcher:

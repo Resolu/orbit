@@ -52,6 +52,7 @@ import {
   validateViewDescriptor,
   type ViewValidationResult,
 } from '@/services/view-descriptor-validation'
+import { ViewPayloadStore } from '@/services/view-payloads'
 import type { ViewI18nCatalog } from '@/services/view-i18n'
 import { resolveKey } from '@/services/view-i18n'
 import type { UiEventEnvelope } from '@/types/core-api'
@@ -94,6 +95,9 @@ const shadowRootEl = shallowRef<ShadowRoot | null>(null)
 const phase = ref<'loading' | 'ready' | 'error' | 'gone'>('loading')
 const descriptor = shallowRef<ViewDescriptor | null>(null)
 const catalog = ref<ViewI18nCatalog>({})
+// 15-07: invocation results are bounded runtime memory (TTL, count, bytes)
+// kept across descriptor revisions and dropped with the mounted view.
+const payloadStore = new ViewPayloadStore()
 const payloads = ref<Record<string, unknown>>({})
 
 /** 15-04: `renderer: web` mounts the sandboxed web host instead of the descriptor renderer. */
@@ -251,7 +255,10 @@ async function runAction(actionId: string): Promise<void> {
           return
         }
         if (response.payload !== undefined) {
-          payloads.value = { ...payloads.value, [response.invocation_id]: response.payload }
+          payloads.value = payloadStore.merge(
+            { [response.invocation_id]: response.payload },
+            { keepExisting: true },
+          )
         }
         await refreshNodes(action.on?.success?.refresh)
       } finally {
@@ -313,7 +320,7 @@ function onConfirmDialogCancel(): void {
 }
 
 // ------------------------------------------------- loading + refresh ---
-async function refreshNodes(nodeIds: string[] | undefined): Promise<void> {
+async function refreshNodes(nodeIds?: string[]): Promise<void> {
   // CUI-207: reconcile by GET (source of truth); the reactive patch then
   // touches only the nodes whose bound values actually changed. The listed
   // `nodeIds` bound the invalidation (spec §4.4); the reconciliation itself
@@ -334,13 +341,14 @@ async function load(options: { keepPhase?: boolean; keepPayloads?: boolean } = {
       return
     }
     descriptor.value = payload
-    // A targeted refresh keeps the payload of the invocation that triggered
-    // it: the GET is the state source of truth, the payload surface is the
-    // local result memory of the view (03-06 §4.4).
-    payloads.value =
-      options.keepPayloads === true
-        ? { ...payload.payloads, ...payloads.value }
-        : { ...payload.payloads }
+    // A targeted refresh (and a revision reconciliation) keeps the payload of
+    // the invocation that triggered it: the GET is the state source of truth,
+    // the payload surface is the bounded local result memory of the view
+    // (03-06 §4.4, 15-07). A fresh mount or a retry starts it over.
+    const declared = payload.payloads ?? {}
+    payloads.value = payloadStore.merge(declared, {
+      keepExisting: options.keepPayloads === true,
+    })
     try {
       catalog.value = await api.getI18nCatalog(props.view.pluginId, payload.locale)
     } catch {
@@ -404,11 +412,44 @@ watch(
 onUnmounted(() => {
   detachEvents?.()
   detachEvents = null
+  payloadStore.clear()
+  payloads.value = {}
 })
+
+// One reconciliation at a time: a revision event arriving during the GET is
+// coalesced into a single follow-up, never an overlapping double load.
+let reconciling = false
+let reconcilePending = false
+
+async function reconcileRevision(): Promise<void> {
+  if (reconciling) {
+    reconcilePending = true
+    return
+  }
+  reconciling = true
+  try {
+    do {
+      reconcilePending = false
+      await refreshNodes()
+    } while (reconcilePending)
+  } finally {
+    reconciling = false
+  }
+}
 
 function onCoreEvent(event: UiEventEnvelope): void {
   const current = descriptor.value
   if (current === null) return
+  // 15-07: a new revision served by the Core is reconciled by GET (source of
+  // truth), keeping the phase and the payloads: no double render, no state
+  // loss. The view id in the event is fully qualified.
+  if (event.type === 'ui.view.changed') {
+    const payload = event.payload as { view_id?: unknown; operation?: unknown }
+    if (payload.operation === 'published' && payload.view_id === props.view.viewId) {
+      void reconcileRevision()
+    }
+    return
+  }
   // CUI-207: only the nodes listed by the matching subscription are
   // invalidated; the payload is never written into `state`.
   for (const subscription of Object.values(current.subscriptions ?? {})) {

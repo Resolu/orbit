@@ -240,6 +240,14 @@ METHOD_SPECS: dict[str, MethodSpec] = {
     ),
     "sdk/storage.tmp_clear": MethodSpec("sdk", _p(timeout=True), _s(("ok", FieldSpec("boolean")))),
     "sdk/storage.stop": MethodSpec("sdk", _p(timeout=True), _s(("ok", FieldSpec("boolean")))),
+    # --- ui (publication of a declarative view descriptor, 15-07) ----------
+    # Kept in the existing ``sdk`` family: ``orbit.ipc/1`` has six closed
+    # families and adding a seventh would be a MAJOR protocol change.
+    "sdk/ui.publishView": MethodSpec(
+        "sdk",
+        _p(("view_id", _STRING), ("descriptor", _OBJECT), timeout=True),
+        _s(("view_id", _STRING), ("revision", _INTEGER)),
+    ),
     "sdk/config.values": MethodSpec("sdk", _p(timeout=True), _s(("values", _OBJECT))),
     "sdk/config.get": MethodSpec(
         "sdk",

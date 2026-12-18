@@ -199,6 +199,29 @@ def test_view_action_handler_runs_in_the_plugin_process(tmp_path: Path) -> None:
         assert all(r["kind"] != "action" for r in core.registrations)  # LC-006
 
 
+def test_view_publication_over_ipc(tmp_path: Path) -> None:
+    """15-07: ``ctx.ui.publish_view`` crosses ``orbit.ipc/1`` from a satellite.
+
+    The small descriptor is relayed; the oversize one is refused locally by
+    the SDK (never sent), which the fixture reports through an event.
+    """
+    fixture = Path(__file__).parents[1] / "fixtures" / "ipc_publish"
+    with _running_agent(tmp_path, fixture=fixture, plugin_id="ipc-publish") as (
+        _process,
+        core,
+        info,
+    ):
+        core.connection.request("lifecycle/initialize", info["identity"], timeout_ms=_TIMEOUT_MS)
+        core.wait_for(lambda: any(r["kind"] == "view" for r in core.registrations))
+        core.connection.request("lifecycle/start", {}, timeout_ms=_TIMEOUT_MS)
+        core.wait_for(lambda: bool(core.events))
+        report = core.events[0]["payload"]
+        assert report["published"] == {"view_id": "ipc-publish.main", "revision": 1}
+        assert report["huge_refused"] is True
+        assert len(core.published_views) == 1
+        assert core.published_views[0]["format"] == "orbit.view/1"
+
+
 def test_timeout_reports_structured_error_and_incident(tmp_path: Path) -> None:
     with _running_agent(tmp_path) as (_process, core, info):
         core.connection.request("lifecycle/initialize", info["identity"], timeout_ms=_TIMEOUT_MS)

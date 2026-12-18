@@ -162,7 +162,7 @@ def test_system_info_reports_versions_and_directories(tmp_path: Path) -> None:
     info = admin.system_info()
 
     assert info.core_version == "0.1.0"
-    assert info.sdk_version == "1.11.0"
+    assert info.sdk_version == "1.12.0"
     assert info.python_version
     assert info.platform
     assert info.home == str(tmp_path / "home")

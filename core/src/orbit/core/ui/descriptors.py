@@ -39,6 +39,7 @@ from orbit.core.events.bus import EventBus
 from orbit.core.plugins.registry.states import PluginState
 from orbit.core.services import Service
 from orbit.core.ui.bridge import UiBridge
+from orbit.sdk.ui import VIEW_DESCRIPTOR_FORMATS, VIEW_DESCRIPTOR_MAX_BYTES
 
 __all__ = [
     "VIEW_DESCRIPTOR_FORMAT",
@@ -49,6 +50,10 @@ __all__ = [
 logger = logging.getLogger("orbit.core.ui.descriptors")
 
 VIEW_DESCRIPTOR_FORMAT: Final[str] = "orbit.view/1"
+
+#: Semantic refusal reason of a descriptor operation on a ``renderer: web``
+#: view (15-01 §3.7): a web view has no descriptor, in either direction.
+VIEW_IS_WEB: Final[str] = "view-is-web"
 
 #: Plugin states for which a published descriptor stays served (03-06 §7:
 #: consultation and pause keep the descriptor; stop/disactivation invalidates).
@@ -145,48 +150,24 @@ class ViewDescriptorRegistry(Service):
     def publish(self, plugin_id: str, descriptor: dict[str, Any]) -> dict[str, Any]:
         """Validate and publish one descriptor (PUT contract of 03-06 §5.2).
 
+        This is the **operator** path: the descriptor carries an explicit
+        ``revision`` and a non-increasing one is a conflict. It coexists with
+        :meth:`publish_from_plugin`, which allocates the revision itself; both
+        share the same lock, so the operator must always send a revision
+        greater than the last one published by either path.
+
         Returns:
             The stored descriptor (defensive copy).
 
         Raises:
             ViewDescriptorError: Schema violation, foreign ``view_id``,
-                unregistered view or unknown referenced node/action.
+                unregistered view, web view or unknown referenced node/action.
             OrbitError ``VALIDATION_FAILED``: payload is not an object.
         """
         if not isinstance(descriptor, dict):
             msg = "A view descriptor must be a JSON object."
             raise ValidationError(msg)
-        view_id = descriptor.get("view_id")
-        format_value = descriptor.get("format")
-        if format_value != VIEW_DESCRIPTOR_FORMAT:
-            msg = (
-                f"Unsupported view descriptor format {format_value!r}; "
-                f"this Core serves {VIEW_DESCRIPTOR_FORMAT!r} only."
-            )
-            raise ViewDescriptorError(msg, code=ErrorCode.VALIDATION_FAILED)
-        if not isinstance(view_id, str) or not view_id.startswith(f"{plugin_id}."):
-            msg = (
-                f"Descriptor view_id {view_id!r} does not belong to the "
-                f"namespace of plugin {plugin_id!r} (CUI-313)."
-            )
-            raise ViewDescriptorError(msg, code=ErrorCode.VALIDATION_FAILED)
-        self._check_registered_view(plugin_id, view_id)
-        errors = sorted(self._validator.iter_errors(descriptor), key=lambda error: list(error.path))
-        if errors:
-            violations = [
-                {
-                    "path": list(error.path),
-                    "message": error.message,
-                }
-                for error in errors[:10]
-            ]
-            msg = f"Descriptor {view_id!r} is not a valid {VIEW_DESCRIPTOR_FORMAT} document."
-            raise ViewDescriptorError(
-                msg,
-                code=ErrorCode.VALIDATION_FAILED,
-                details={"violations": violations},
-            )
-        self._check_references(descriptor)
+        view_id = self._validate_descriptor(plugin_id, descriptor)
         revision = descriptor["revision"]
         with self._lock:
             previous = self._descriptors.get(view_id)
@@ -196,33 +177,71 @@ class ViewDescriptorRegistry(Service):
                     f"strictly greater than the published revision {previous['revision']}."
                 )
                 raise ViewDescriptorError(msg, http_status=409)
-            stored = json.loads(json.dumps(descriptor))
-            self._descriptors[view_id] = stored
-            self._event_bus.publish_threadsafe(
-                "ui.view.changed",
-                {
-                    "operation": "published",
-                    "plugin_id": plugin_id,
-                    "view_id": view_id,
-                    "revision": revision,
-                },
-                producer=self._producer,
+            stored = self._store(plugin_id, view_id, descriptor, revision)
+            return stored
+
+    def publish_from_plugin(
+        self, plugin_id: str, view_id: str, descriptor: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Publish one descriptor of a plugin, revision allocated by the Core.
+
+        Prompt 15-07. The plugin supplies the **local** view id and a
+        descriptor without ``revision``: the Core qualifies the id
+        (``<plugin-id>.<view-id>``) from the verified identity (PERM-004),
+        validates the document exactly like the operator path, then allocates
+        ``previous + 1`` (or ``1``) **under the registry lock** and stores it.
+        Two concurrent publications therefore get two distinct, strictly
+        increasing revisions without any conflict visible to the plugin.
+
+        A ``renderer: web`` view is refused (15-01 §3.7/WEB-002): its page is
+        served by the asset service, it has no descriptor.
+
+        Returns:
+            ``{"view_id": "<plugin-id>.<view-id>", "revision": <int>}``.
+
+        Raises:
+            ViewDescriptorError: Invalid/foreign view id, unregistered or web
+                view, plugin-provided ``revision``, schema violation or
+                oversized descriptor.
+        """
+        if not isinstance(descriptor, dict):
+            msg = "A view descriptor must be a JSON object."
+            raise ValidationError(msg)
+        if "revision" in descriptor:
+            msg = (
+                "The descriptor revision is allocated by the Core; a plugin "
+                "must not provide it (15-07)."
             )
-            logger.info(
-                "Descriptor published: plugin=%r view=%r revision=%s",
-                plugin_id,
-                view_id,
-                revision,
-            )
-            copied: dict[str, Any] = json.loads(json.dumps(stored))
-            return copied
+            raise ViewDescriptorError(msg, code=ErrorCode.VALIDATION_FAILED)
+        qualified = f"{plugin_id}.{view_id}"
+        candidate = dict(descriptor)
+        candidate["view_id"] = qualified
+        self._check_size(candidate)
+        # The schema requires a revision; validate with a placeholder, then
+        # replace it with the Core-allocated one under the lock (the plugin
+        # can never supply it: it was refused above).
+        candidate["revision"] = 1
+        self._validate_descriptor(plugin_id, candidate)
+        with self._lock:
+            previous = self._descriptors.get(qualified)
+            revision = previous["revision"] + 1 if previous is not None else 1
+            candidate["revision"] = revision
+            self._store(plugin_id, qualified, candidate, revision)
+        return {"view_id": qualified, "revision": revision}
 
     def get(self, plugin_id: str, view_id: str) -> dict[str, Any]:
         """Serve the published descriptor (GET source of truth, idempotent).
 
+        The read mutates nothing: no revision increment, no content rewrite
+        (15-07 regression contract). A web view has no descriptor (15-01
+        §3.7).
+
         Raises:
+            ViewDescriptorError: ``view_id`` belongs to a ``renderer: web``
+                view.
             NotFoundError: No descriptor is published for this view.
         """
+        self._refuse_web_view(plugin_id, view_id)
         with self._lock:
             stored = self._descriptors.get(view_id)
         if stored is None:
@@ -283,16 +302,125 @@ class ViewDescriptorRegistry(Service):
 
     # ----------------------------------------------------------- internal ---
 
-    def _check_registered_view(self, plugin_id: str, view_id: str) -> None:
+    def _validate_descriptor(self, plugin_id: str, descriptor: dict[str, Any]) -> str:
+        """Shared schema + semantic validation of one descriptor.
+
+        Returns the fully qualified ``view_id``. Never allocates a revision.
+        """
+        view_id = descriptor.get("view_id")
+        format_value = descriptor.get("format")
+        if format_value not in VIEW_DESCRIPTOR_FORMATS:
+            msg = (
+                f"Unsupported view descriptor format {format_value!r}; "
+                f"this Core serves {sorted(VIEW_DESCRIPTOR_FORMATS)}."
+            )
+            raise ViewDescriptorError(msg, code=ErrorCode.VALIDATION_FAILED)
+        if not isinstance(view_id, str) or not view_id.startswith(f"{plugin_id}."):
+            msg = (
+                f"Descriptor view_id {view_id!r} does not belong to the "
+                f"namespace of plugin {plugin_id!r} (CUI-313)."
+            )
+            raise ViewDescriptorError(msg, code=ErrorCode.VALIDATION_FAILED)
+        registered = self._registered_view(plugin_id, view_id)
+        if registered is not None and getattr(registered, "renderer", "declarative") == "web":
+            self._raise_view_is_web(view_id)
+        errors = sorted(self._validator.iter_errors(descriptor), key=lambda error: list(error.path))
+        if errors:
+            violations = [
+                {
+                    "path": list(error.path),
+                    "message": error.message,
+                }
+                for error in errors[:10]
+            ]
+            msg = f"Descriptor {view_id!r} is not a valid {VIEW_DESCRIPTOR_FORMAT} document."
+            raise ViewDescriptorError(
+                msg,
+                code=ErrorCode.VALIDATION_FAILED,
+                details={"violations": violations},
+            )
+        self._check_references(descriptor)
+        return view_id
+
+    def _registered_view(self, plugin_id: str, view_id: str) -> Any | None:
+        """The UiBridge registration of ``view_id`` for ``plugin_id``, or ``None``.
+
+        Raises:
+            ViewDescriptorError: The view is not registered for this plugin
+                (CUI-1501: the navigation registration comes first).
+        """
+        if self._ui_bridge is None:
+            return None
+        for view in self._ui_bridge.views(plugin_id):
+            if view.view_id == view_id:
+                return view
+        msg = (
+            f"View {view_id!r} is not registered in the UiBridge for plugin "
+            f"{plugin_id!r}; publish the navigation registration first (CUI-1501)."
+        )
+        raise ViewDescriptorError(msg)
+
+    def _refuse_web_view(self, plugin_id: str, view_id: str) -> None:
+        """Refuse a descriptor operation on a web view (15-01 §3.7)."""
         if self._ui_bridge is None:
             return
-        registered = {view.view_id for view in self._ui_bridge.views(plugin_id)}
-        if view_id not in registered:
-            msg = (
-                f"View {view_id!r} is not registered in the UiBridge for plugin "
-                f"{plugin_id!r}; publish the navigation registration first (CUI-1501)."
-            )
-            raise ViewDescriptorError(msg)
+        for view in self._ui_bridge.views(plugin_id):
+            if view.view_id == view_id and getattr(view, "renderer", "declarative") == "web":
+                self._raise_view_is_web(view_id)
+
+    @staticmethod
+    def _raise_view_is_web(view_id: str) -> None:
+        msg = f"View {view_id!r} is a web view: it has no declarative descriptor (15-01 §3.7)."
+        raise ViewDescriptorError(
+            msg,
+            code=ErrorCode.VALIDATION_FAILED,
+            details={"reason": VIEW_IS_WEB},
+        )
+
+    @staticmethod
+    def _check_size(descriptor: dict[str, Any]) -> None:
+        """Bound the serialized descriptor before validation/storage (15-07)."""
+        try:
+            encoded = json.dumps(descriptor, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError) as error:
+            msg = "A view descriptor must be JSON-ready."
+            raise ViewDescriptorError(msg, code=ErrorCode.VALIDATION_FAILED) from error
+        if len(encoded.encode("utf-8")) > VIEW_DESCRIPTOR_MAX_BYTES:
+            msg = f"The view descriptor exceeds the {VIEW_DESCRIPTOR_MAX_BYTES}-byte bound."
+            raise ViewDescriptorError(msg, code=ErrorCode.VALIDATION_FAILED)
+
+    def _store(
+        self,
+        plugin_id: str,
+        view_id: str,
+        descriptor: dict[str, Any],
+        revision: int,
+    ) -> dict[str, Any]:
+        """Store a validated descriptor and publish ``ui.view.changed``.
+
+        The caller holds the registry lock: read-modify-write of the revision
+        is never interleaved.
+        """
+        stored: dict[str, Any] = json.loads(json.dumps(descriptor))
+        self._descriptors[view_id] = stored
+        self._event_bus.publish_threadsafe(
+            "ui.view.changed",
+            {
+                "operation": "published",
+                "plugin_id": plugin_id,
+                "view_id": view_id,
+                "revision": revision,
+            },
+            producer=self._producer,
+        )
+        logger.info(
+            "Descriptor published: plugin=%r view=%r revision=%s",
+            plugin_id,
+            view_id,
+            revision,
+        )
+        copied: dict[str, Any] = json.loads(json.dumps(stored))
+        return copied
 
     def _check_references(self, descriptor: dict[str, Any]) -> None:
         """Semantic checks beyond the schema: referenced ids must exist."""

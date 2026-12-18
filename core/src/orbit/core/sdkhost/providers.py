@@ -763,6 +763,7 @@ class SdkUiProvider(UiProvider):
         notification_center: Any = None,
         action_requests: Any = None,
         view_actions: Any = None,
+        descriptor_registry: Any = None,
     ) -> None:
         self._bridge = bridge
         self._notification_center = notification_center
@@ -770,6 +771,9 @@ class SdkUiProvider(UiProvider):
         #: Prompt 15-06: the Core ``ViewActionRegistry`` behind
         #: ``ctx.ui.register_action``. ``None`` keeps the surface closed.
         self._view_actions = view_actions
+        #: Prompt 15-07: the Core ``ViewDescriptorRegistry`` behind
+        #: ``ctx.ui.publish_view``. ``None`` keeps the surface closed.
+        self._descriptors = descriptor_registry
 
     def register_view(self, plugin_id: str, view: NavigationView) -> str:
         try:
@@ -814,6 +818,31 @@ class SdkUiProvider(UiProvider):
         if self._view_actions is None:
             return
         self._view_actions.unregister(plugin_id, name)
+
+    def publish_view(
+        self, plugin_id: str, view_id: str, descriptor: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Publish one descriptor through the Core registry (15-07).
+
+        The ``plugin_id`` is the Core-verified identity (PERM-004); the Core
+        allocates the revision atomically and answers
+        ``{"view_id", "revision"}``. A registry refusal crosses the SDK
+        boundary as the canonical ``ValidationFailed``.
+        """
+        from orbit.core.ui.descriptors import ViewDescriptorError
+
+        if self._descriptors is None:
+            raise CapabilityUnavailable(
+                "The view publication service is not wired in this deployment"
+            )
+        try:
+            return cast(
+                "dict[str, Any]",
+                self._descriptors.publish_from_plugin(plugin_id, view_id, dict(descriptor)),
+            )
+        except ViewDescriptorError as error:
+            logger.warning("View publication refused for plugin %r: %s", plugin_id, error)
+            raise ValidationFailed(str(error)) from error
 
     def notify(self, plugin_id: str, payload: Mapping[str, Any]) -> dict[str, Any]:
         """Deliver one notification with the **verified** source (CUI-1301).

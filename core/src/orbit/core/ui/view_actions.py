@@ -80,6 +80,9 @@ ACTION_RESULT_MAX_BYTES: Final[int] = 64 * 1024
 INVOCATION_MEMORY_SECONDS: Final[float] = 300.0
 #: Bound of the invocation memory per plugin (oldest finished entries go).
 INVOCATION_MEMORY_MAX: Final[int] = 128
+#: Byte bound of the remembered answers (15-07 §5.3): a result payload is
+#: runtime data, never durable storage.
+INVOCATION_MEMORY_MAX_BYTES: Final[int] = 4 * 1024 * 1024
 
 #: Plugin states for which an action stays registered (same serving states
 #: as the descriptor registry, 03-06 §7).
@@ -161,6 +164,9 @@ class ViewActionRegistry(Service):
         self._actions: dict[tuple[str, str], ViewAction] = {}
         self._lock = threading.RLock()
         self._unsubscribe_lifecycle: Callable[[], None] | None = None
+        #: Wired by the bootstrap to the dispatcher's ledger purge (15-07):
+        #: a stopped plugin leaves no invocation result in memory.
+        self.on_drop_plugin: Callable[[str], Any] | None = None
 
     # --------------------------------------------------------- registry ---
 
@@ -227,6 +233,12 @@ class ViewActionRegistry(Service):
                 del self._actions[key]
         if owned:
             logger.info("View actions dropped: plugin=%r count=%d", plugin_id, len(owned))
+        purge = self.on_drop_plugin
+        if purge is not None:
+            try:
+                purge(plugin_id)
+            except Exception:  # pragma: no cover - purge is best effort
+                logger.exception("Invocation memory purge failed for plugin %r", plugin_id)
 
     def resolve(self, plugin_id: str, name: str) -> ViewAction | None:
         """Return the registered handler (or ``None``: unknown action)."""
@@ -271,11 +283,22 @@ class ViewActionRegistry(Service):
 # ------------------------------------------------------------------ ledger ---
 
 
+def _json_size(value: Any) -> int:
+    """Serialized UTF-8 size of one JSON-ready value (best effort)."""
+    try:
+        return len(json.dumps(value, ensure_ascii=False).encode("utf-8"))
+    except (TypeError, ValueError):
+        return 0
+
+
 class _InvocationLedger:
     """Bounded idempotence memory: one execution per ``invocation_id``.
 
     A running key is a conflict; a finished key returns the memorized answer
-    (for a bounded time and count) instead of running the handler again.
+    (for a bounded time, count and total bytes) instead of running the
+    handler again. A result payload is runtime memory only: it is dropped at
+    TTL, evicted oldest-first beyond the bounds, and purged when its plugin
+    stops (15-07 §5.3).
     """
 
     def __init__(
@@ -283,12 +306,14 @@ class _InvocationLedger:
         *,
         ttl: float = INVOCATION_MEMORY_SECONDS,
         max_entries: int = INVOCATION_MEMORY_MAX,
+        max_bytes: int = INVOCATION_MEMORY_MAX_BYTES,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._ttl = ttl
         self._max_entries = max_entries
+        self._max_bytes = max_bytes
         self._clock = clock
-        self._entries: OrderedDict[str, tuple[str, dict[str, Any] | None, float, str]] = (
+        self._entries: OrderedDict[str, tuple[str, dict[str, Any] | None, float, str, int]] = (
             OrderedDict()
         )
 
@@ -296,7 +321,7 @@ class _InvocationLedger:
         now = self._clock()
         expired = [
             key
-            for key, (state, _answer, stamp, _fingerprint) in self._entries.items()
+            for key, (state, _answer, stamp, _fingerprint, _size) in self._entries.items()
             if state == "done" and now - stamp > self._ttl
         ]
         for key in expired:
@@ -304,6 +329,23 @@ class _InvocationLedger:
         finished = [key for key, entry in self._entries.items() if entry[0] == "done"]
         while len(self._entries) > self._max_entries and finished:
             del self._entries[finished.pop(0)]
+        total = sum(entry[4] for entry in self._entries.values())
+        while total > self._max_bytes and finished:
+            evicted = self._entries.pop(finished.pop(0), None)
+            if evicted is not None:
+                total -= evicted[4]
+
+    def purge_plugin(self, plugin_id: str) -> int:
+        """Forget every memorized answer of one plugin (Stop, 15-07)."""
+        prefix = f"{plugin_id}:"
+        keys = [key for key in self._entries if key.startswith(prefix)]
+        for key in keys:
+            del self._entries[key]
+        return len(keys)
+
+    def clear(self) -> None:
+        """Forget everything (Core shutdown / tests)."""
+        self._entries.clear()
 
     def begin(self, key: str, fingerprint: str) -> dict[str, Any] | None:
         """Reserve ``key``; return the memorized answer or ``None``.
@@ -319,7 +361,7 @@ class _InvocationLedger:
         self._prune()
         entry = self._entries.get(key)
         if entry is not None:
-            state, answer, _stamp, known = entry
+            state, answer, _stamp, known, _size = entry
             if known != fingerprint:
                 msg = "This invocation_id was already used for another request."
                 raise ViewActionError(
@@ -336,14 +378,20 @@ class _InvocationLedger:
                 )
             if answer is not None:
                 return dict(answer)
-        self._entries[key] = ("running", None, self._clock(), fingerprint)
+        self._entries[key] = ("running", None, self._clock(), fingerprint, 0)
         return None
 
     def finish(self, key: str, answer: dict[str, Any]) -> None:
         """Memorize the final answer of ``key`` (bounded memory)."""
         entry = self._entries.get(key)
         fingerprint = entry[3] if entry is not None else ""
-        self._entries[key] = ("done", dict(answer), self._clock(), fingerprint)
+        self._entries[key] = (
+            "done",
+            dict(answer),
+            self._clock(),
+            fingerprint,
+            _json_size(answer),
+        )
         self._prune()
 
     def abort(self, key: str) -> None:
@@ -636,6 +684,10 @@ class ViewActionDispatcher:
         return answer
 
     # ---------------------------------------------------------- internal ---
+
+    def purge_plugin(self, plugin_id: str) -> int:
+        """Drop the memorized invocation answers of one plugin (15-07)."""
+        return self._ledger.purge_plugin(plugin_id)
 
     async def _execute(
         self, handler: Callable[[Mapping[str, Any]], Any], args: dict[str, Any]

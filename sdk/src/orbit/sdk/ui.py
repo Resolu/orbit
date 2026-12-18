@@ -7,6 +7,7 @@ view content or a renderer from this module; the UI Host consumes the
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from collections.abc import Callable, Iterable, Mapping
@@ -17,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 from orbit.sdk.errors import (
     CapabilityUnavailable,
     PermissionDenied,
+    PluginUnloadedError,
     UiRegistrationError,
     ValidationFailed,
 )
@@ -32,6 +34,8 @@ __all__ = [
     "BRIDGE_MAJOR",
     "BRIDGE_VERSION",
     "UI_VERSION",
+    "VIEW_DESCRIPTOR_FORMATS",
+    "VIEW_DESCRIPTOR_MAX_BYTES",
     "NavigationView",
     "NotificationAccess",
     "UiAccess",
@@ -51,6 +55,14 @@ NOTIFICATION_PRIORITIES: frozenset[str] = frozenset({"low", "normal", "critical"
 ACTION_STYLES: frozenset[str] = frozenset({"primary", "danger", "neutral"})
 
 UI_VERSION = "1.1.0"
+
+#: Descriptor formats this SDK can publish (15-07). ``orbit.view/2`` joins
+#: this set with prompt 15-08, never before.
+VIEW_DESCRIPTOR_FORMATS: frozenset[str] = frozenset({"orbit.view/1"})
+
+#: Upper bound of one serialized descriptor crossing the SDK boundary
+#: (15-07 §5.1): the Core re-checks it, the SDK refuses it first.
+VIEW_DESCRIPTOR_MAX_BYTES = 1024 * 1024
 
 #: Major version of the ``orbit.ui.bridge`` protocol (15-01 §6.10). The
 #: manifest declares the major it requires (``web.bridge_version``); a view
@@ -611,6 +623,79 @@ class UiAccess:
                 provider.unregister_action(plugin_id, name)
                 raise
         return action_id
+
+    def publish_view(self, view_id: str, descriptor: Mapping[str, Any]) -> dict[str, Any]:
+        """Publish (or refresh) the declarative descriptor of one view.
+
+        Prompt 15-07. Available during Initialize **and** for the whole
+        Active lifetime of the context (the Core reaps the descriptor at
+        Stop, LC-006). Call it from ``on_start`` so the view is served again
+        after a Core restart: nothing is persisted on disk, the running
+        plugin is the source of truth.
+
+        ``view_id`` is the **local** view id (``main``): the Core qualifies
+        it as ``<plugin-id>.<view-id>`` from the verified identity
+        (PERM-004). ``descriptor`` must be an ``orbit.view/1`` JSON object
+        **without** ``revision``: the revision is a Core field, allocated
+        atomically by the Core. A ``renderer: web`` view publishes no
+        descriptor (its page is served by 15-03).
+
+        Returns:
+            ``{"view_id": "<plugin-id>.<view-id>", "revision": <int>}``.
+
+        Raises:
+            ValidationFailed: Invalid view id, descriptor not JSON, missing
+                ``revision`` (a Core field), unsupported format, oversized
+                descriptor or a Core-side validation refusal.
+            CapabilityUnavailable: The view publication surface is not wired.
+            PluginUnloadedError: The context is stopped or invalidated
+                (SDK-002).
+        """
+        self._state.require_alive()
+        if self._state.stopped:
+            raise PluginUnloadedError(
+                "The plugin context is stopped (LC-006): no view can be published "
+                "until the next activation (SDK-002)"
+            )
+        if _VIEW_ID_RE.fullmatch(view_id or "") is None:
+            raise ValidationFailed(
+                f"Invalid view id {view_id!r}: expected the local view id "
+                "[a-z][a-z0-9.-]* (the Core qualifies it)"
+            )
+        plugin_id = self._state.identity.plugin_id
+        if view_id.startswith(f"{plugin_id}."):
+            raise ValidationFailed(
+                f"View id {view_id!r} is already qualified: pass the local view id "
+                "without the plugin namespace"
+            )
+        if not isinstance(descriptor, Mapping):
+            raise ValidationFailed("A view descriptor must be a JSON object")
+        payload = dict(descriptor)
+        if "revision" in payload:
+            raise ValidationFailed(
+                "The descriptor revision is allocated by the Core and cannot be "
+                "provided by a plugin (15-07)"
+            )
+        format_value = payload.get("format")
+        if format_value not in VIEW_DESCRIPTOR_FORMATS:
+            raise ValidationFailed(
+                f"Unsupported view descriptor format {format_value!r}; this SDK "
+                f"publishes {sorted(VIEW_DESCRIPTOR_FORMATS)}"
+            )
+        try:
+            encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError) as error:
+            raise ValidationFailed(
+                "A view descriptor must be JSON-ready (no NaN/Infinity, no non-serializable object)"
+            ) from error
+        if len(encoded.encode("utf-8")) > VIEW_DESCRIPTOR_MAX_BYTES:
+            raise ValidationFailed(
+                f"The view descriptor exceeds the {VIEW_DESCRIPTOR_MAX_BYTES}-byte bound"
+            )
+        provider = self._provider
+        if provider is None:
+            raise CapabilityUnavailable("The UI service is not wired in this deployment")
+        return provider.publish_view(plugin_id, view_id, payload)
 
     def navigate(self, route_id: str, params: Mapping[str, Any] | None = None) -> None:
         """Reserved navigation command; rendering belongs to the UI Host."""

@@ -614,6 +614,22 @@ class HostAgentBridge:
         )
         return {"request": request}
 
+    def _ui_publish_view(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Proxy ``ctx.ui.publish_view`` (prompt 15-07).
+
+        The Core allocates the revision and validates the descriptor exactly
+        like an in-process publication: the satellite gains no private path.
+        """
+        ui = self._providers.ui
+        if ui is None:
+            raise CapabilityUnavailable("The UI service is not wired in this deployment")
+        answer = ui.publish_view(
+            self._plugin_id,
+            str(params["view_id"]),
+            dict(params["descriptor"]),
+        )
+        return {"view_id": str(answer["view_id"]), "revision": int(answer["revision"])}
+
     def _resource_read_bytes(self, params: Mapping[str, Any]) -> dict[str, Any]:
         resources = self._require_resources()
         data = resources.read_bytes(self._plugin_id, str(params["relative"]))
@@ -698,6 +714,7 @@ class HostAgentBridge:
         "sdk/resource.read_text": _resource_read_text,
         "sdk/resource.exists": _resource_exists,
         "sdk/resource.stamp": _resource_stamp,
+        "sdk/ui.publishView": _ui_publish_view,
         "health/heartbeat": _health,
         "health/report": _health,
         "log/emit": _log,

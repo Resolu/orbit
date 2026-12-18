@@ -255,6 +255,20 @@ class UiProvider:
         msg = "The view action surface is not wired in this deployment"
         raise CapabilityUnavailable(msg)
 
+    def publish_view(
+        self, plugin_id: str, view_id: str, descriptor: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Publish one validated view descriptor for the verified plugin.
+
+        Prompt 15-07: the Core allocates the revision atomically and returns
+        ``{"view_id": "<plugin-id>.<view-id>", "revision": <int>}``. The
+        default keeps deployments without a descriptor registry closed with a
+        canonical SDK error.
+        """
+        _ = (plugin_id, view_id, descriptor)
+        msg = "The view publication surface is not wired in this deployment"
+        raise CapabilityUnavailable(msg)
+
     def notify(self, plugin_id: str, payload: Mapping[str, Any]) -> dict[str, Any]:
         """Deliver one notification to the Core NotificationCenter.
 

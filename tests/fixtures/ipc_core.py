@@ -43,6 +43,7 @@ class FakeCoreHost:
         self.config: dict[str, Any] = dict(config or {})
         self.storage: dict[tuple[str, str], dict[str, Any]] = {}
         self.registrations: list[dict[str, Any]] = []
+        self.published_views: list[dict[str, Any]] = []
         self.events: list[dict[str, Any]] = []
         self.logs: list[dict[str, Any]] = []
         self.incidents: list[dict[str, Any]] = []
@@ -91,6 +92,13 @@ class FakeCoreHost:
                 r for r in self.registrations if r["registration_id"] != identifier
             ]
             return {"removed": True}
+        if method == "sdk/ui.publishView":
+            descriptor = dict(params["descriptor"])
+            self.published_views.append(descriptor)
+            return {
+                "view_id": f"ipc-publish.{params['view_id']}",
+                "revision": len(self.published_views),
+            }
         if method == "sdk/storage.get":
             return {"document": self.storage.get((str(params["collection"]), str(params["key"])))}
         if method == "sdk/storage.set":

@@ -450,6 +450,23 @@ class IpcUiProvider(_IpcProvider, UiProvider):
         self._actions.pop(registration_id, None)
         self._call("registry/unregister", registration_id=registration_id, kind="action")
 
+    def publish_view(
+        self, plugin_id: str, view_id: str, descriptor: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Relay ``ctx.ui.publish_view`` to the Core (15-07).
+
+        The Core allocates the revision and validates the descriptor exactly
+        like an in-process publication; a channel failure is rebuilt as its
+        canonical SDK error by :meth:`_IpcProvider._call`.
+        """
+        _ = plugin_id
+        result = self._call(
+            "sdk/ui.publishView",
+            view_id=view_id,
+            descriptor=dict(descriptor),
+        )
+        return {"view_id": str(result["view_id"]), "revision": int(result["revision"])}
+
     def action_invoker(self, registration_id: str) -> Any | None:
         """The local invoker of one registered action (Core ``invoke/call``)."""
         handler = self._actions.get(registration_id)

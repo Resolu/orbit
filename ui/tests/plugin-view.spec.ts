@@ -21,6 +21,7 @@ import { useRouterStore } from '@/stores/router'
 import { useToastStore } from '@/stores/toasts'
 import {
   CATALOG_FIXTURE,
+  INVOCATION_ID,
   PLUGIN_ID,
   VIEW_ID,
   descriptorFixture,
@@ -337,6 +338,69 @@ describe('plugin view — actions (03-06 §5)', () => {
     expect(wrapper.text()).toContain(CATALOG_FIXTURE['confirm.title'])
     // Nothing invoked before confirmation.
     expect(api.invoke).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+})
+
+describe('plugin view — revision reconciliation (15-07)', () => {
+  it('reconciles by GET on ui.view.changed for this view only', async () => {
+    const api = fakeApi()
+    const events = fakeEvents()
+    const wrapper = await mountHost(api, events)
+    expect(api.getDescriptor).toHaveBeenCalledTimes(1)
+
+    events.emit('ui.view.changed', {
+      operation: 'published',
+      plugin_id: PLUGIN_ID,
+      view_id: VIEW_ID,
+      revision: 2,
+    })
+    await flushPromises()
+    expect(api.getDescriptor).toHaveBeenCalledTimes(2)
+
+    // Another view's revision never reloads this one.
+    events.emit('ui.view.changed', {
+      operation: 'published',
+      plugin_id: PLUGIN_ID,
+      view_id: 'hello-world.other',
+      revision: 1,
+    })
+    await flushPromises()
+    expect(api.getDescriptor).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('keeps the invocation payload across a descriptor revision', async () => {
+    const descriptor = descriptorFixture()
+    const root = descriptor['root'] as Record<string, unknown>
+    const children = root['children'] as Array<Record<string, unknown>>
+    children.push({
+      id: 'payload-text',
+      type: 'Text',
+      variant: 'body-md',
+      text: {
+        source: 'payload',
+        invocation_id: INVOCATION_ID,
+        path: `${INVOCATION_ID}.message`,
+      },
+    })
+    const api = fakeApi({ descriptor, invokePayload: { message: 'kept across revisions' } })
+    const events = fakeEvents()
+    const wrapper = await mountHost(api, events)
+    findButton(shadowOf(wrapper), 'Refresh').click()
+    await flushPromises()
+    expect(shadowText(shadowOf(wrapper))).toContain('kept across revisions')
+
+    // The plugin republishes (new revision): the Host reconciles by GET and
+    // the result payload of the invocation is not wiped.
+    events.emit('ui.view.changed', {
+      operation: 'published',
+      plugin_id: PLUGIN_ID,
+      view_id: VIEW_ID,
+      revision: 2,
+    })
+    await flushPromises()
+    expect(shadowText(shadowOf(wrapper))).toContain('kept across revisions')
     wrapper.unmount()
   })
 })

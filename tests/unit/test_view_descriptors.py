@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -58,14 +60,19 @@ BASE_DESCRIPTOR: dict[str, Any] = {
 
 
 class _FakeBridge:
-    """Minimal stand-in exposing only ``views`` like :class:`UiBridge`."""
+    """Minimal stand-in exposing ``views`` like :class:`UiBridge`."""
 
-    def __init__(self, view_ids: set[str]) -> None:
-        self._view_ids = view_ids
+    def __init__(self, view_ids: set[str] | dict[str, str]) -> None:
+        if isinstance(view_ids, dict):
+            self._views = dict(view_ids)
+        else:
+            self._views = {view_id: "declarative" for view_id in view_ids}
 
     def views(self, plugin_id: str | None = None) -> tuple[Any, ...]:
+        _ = plugin_id
         return tuple(
-            type("RegisteredViewStub", (), {"view_id": view_id})() for view_id in self._view_ids
+            SimpleNamespace(view_id=view_id, renderer=renderer)
+            for view_id, renderer in self._views.items()
         )
 
 
@@ -174,6 +181,112 @@ class TestPublish:
         updated["state"] = {"greeting": "Updated"}
         registry.publish("hello-world", updated)
         assert registry.get("hello-world", "hello-world.main")["state"]["greeting"] == "Updated"
+
+
+def _plugin_descriptor() -> dict[str, Any]:
+    """Descriptor as a plugin sends it: no ``revision``, no ``view_id``."""
+    descriptor = json.loads(json.dumps(BASE_DESCRIPTOR))
+    descriptor.pop("revision", None)
+    descriptor.pop("view_id", None)
+    return descriptor
+
+
+class TestPluginPublication:
+    """15-07: ``publish_from_plugin`` allocates the revision Core-side."""
+
+    async def test_revision_is_allocated_by_the_core(
+        self, registry_and_bus: tuple[ViewDescriptorRegistry, EventBus]
+    ) -> None:
+        registry, _ = registry_and_bus
+        first = registry.publish_from_plugin("hello-world", "main", _plugin_descriptor())
+        second = registry.publish_from_plugin("hello-world", "main", _plugin_descriptor())
+        assert first == {"view_id": "hello-world.main", "revision": 1}
+        assert second == {"view_id": "hello-world.main", "revision": 2}
+        served = registry.get("hello-world", "hello-world.main")
+        assert served["view_id"] == "hello-world.main"
+        assert served["revision"] == 2
+
+    async def test_plugin_provided_revision_is_refused(
+        self, registry_and_bus: tuple[ViewDescriptorRegistry, EventBus]
+    ) -> None:
+        registry, _ = registry_and_bus
+        descriptor = _plugin_descriptor()
+        descriptor["revision"] = 7
+        with pytest.raises(ViewDescriptorError, match="revision"):
+            registry.publish_from_plugin("hello-world", "main", descriptor)
+
+    async def test_oversized_descriptor_is_refused(
+        self, registry_and_bus: tuple[ViewDescriptorRegistry, EventBus]
+    ) -> None:
+        from orbit.sdk.ui import VIEW_DESCRIPTOR_MAX_BYTES
+
+        registry, _ = registry_and_bus
+        descriptor = _plugin_descriptor()
+        descriptor["state"] = {"huge": "x" * (VIEW_DESCRIPTOR_MAX_BYTES + 1)}
+        with pytest.raises(ViewDescriptorError, match="bound"):
+            registry.publish_from_plugin("hello-world", "main", descriptor)
+        with pytest.raises(NotFoundError):
+            registry.get("hello-world", "hello-world.main")
+
+    async def test_foreign_plugin_view_is_refused(
+        self, registry_and_bus: tuple[ViewDescriptorRegistry, EventBus]
+    ) -> None:
+        registry, _ = registry_and_bus
+        with pytest.raises(ViewDescriptorError, match="UiBridge"):
+            registry.publish_from_plugin("other-plugin", "main", _plugin_descriptor())
+
+    async def test_unregistered_view_is_refused(
+        self, registry_and_bus: tuple[ViewDescriptorRegistry, EventBus]
+    ) -> None:
+        registry, _ = registry_and_bus
+        with pytest.raises(ViewDescriptorError, match="UiBridge"):
+            registry.publish_from_plugin("hello-world", "missing", _plugin_descriptor())
+
+    async def test_web_view_publishes_no_descriptor(self) -> None:
+        bus = EventBus()
+        await bus.start()
+        registry = ViewDescriptorRegistry(bus, ui_bridge=_FakeBridge({"hello-world.main": "web"}))
+        await registry.start()
+        try:
+            with pytest.raises(ViewDescriptorError) as caught:
+                registry.publish_from_plugin("hello-world", "main", _plugin_descriptor())
+            assert caught.value.details == {"reason": "view-is-web"}
+            with pytest.raises(ViewDescriptorError) as read:
+                registry.get("hello-world", "hello-world.main")
+            assert read.value.details == {"reason": "view-is-web"}
+        finally:
+            await registry.stop()
+            await bus.stop()
+
+    async def test_get_never_mutates_revision_or_content(
+        self, registry_and_bus: tuple[ViewDescriptorRegistry, EventBus]
+    ) -> None:
+        registry, _ = registry_and_bus
+        registry.publish_from_plugin("hello-world", "main", _plugin_descriptor())
+        first = registry.get("hello-world", "hello-world.main")
+        for _ in range(3):
+            again = registry.get("hello-world", "hello-world.main")
+            assert again == first
+            assert again["revision"] == 1
+
+    async def test_concurrent_publications_get_distinct_revisions(
+        self, registry_and_bus: tuple[ViewDescriptorRegistry, EventBus]
+    ) -> None:
+        registry, _ = registry_and_bus
+        loop = asyncio.get_running_loop()
+
+        def _publish(_index: int) -> int:
+            return int(
+                registry.publish_from_plugin("hello-world", "main", _plugin_descriptor())[
+                    "revision"
+                ]
+            )
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            futures = [loop.run_in_executor(pool, _publish, index) for index in range(8)]
+            revisions = await asyncio.gather(*futures)
+        assert sorted(revisions) == list(range(1, 9))
+        assert registry.get("hello-world", "hello-world.main")["revision"] == 8
 
 
 class TestLifecycleInvalidation:

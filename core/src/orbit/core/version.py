@@ -16,15 +16,15 @@ from __future__ import annotations
 ORBIT_CORE_VERSION: str = "0.1.0"
 
 #: Version of the Orbit SDK contract shipped by the Core (``orbit.sdk``) —
-#: SDK 1.10.0 since prompt 15-02 (1.1.0 capabilities 05-01, 1.2.0 access
+#: SDK 1.12.0 since prompt 15-07 (1.1.0 capabilities 05-01, 1.2.0 access
 #: requests 05-03, 1.3.0 tools 06-01, 1.4.0 api routes 07-01, 1.5.0 MCP
 #: exposure 08-01, 1.6.0 MCP consumption + secrets 08-02, 1.7.0 notification
 #: emission 09-01, 1.8.0 action requests 09-02, 1.9.0 SecretValue +
-#: get_secret 11-01, 1.10.0 web view declaration 15-02; SemVer,
-#: DEC-P10/SDK-005); kept in sync with ``sdk/pyproject.toml``. This default
-#: feeds MANIFEST-003, so a stale value would reject legitimate ``sdk.min``
-#: requirements.
-ORBIT_SDK_VERSION: str = "1.11.0"
+#: get_secret 11-01, 1.10.0 web view declaration 15-02, 1.11.0 view actions
+#: 15-06, 1.12.0 view publication 15-07; SemVer, DEC-P10/SDK-005); kept in
+#: sync with ``sdk/pyproject.toml``. This default feeds MANIFEST-003, so a
+#: stale value would reject legitimate ``sdk.min`` requirements.
+ORBIT_SDK_VERSION: str = "1.12.0"
 
 __all__ = [
     "ORBIT_CORE_VERSION",
