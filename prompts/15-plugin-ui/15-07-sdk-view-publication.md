@@ -12,7 +12,7 @@
 
 Orbit est un Core Python générique de gestion de plugins (ARCH-001) ; les plugins n'accèdent au Core que par le SDK (ARCH-002). Le descriptif de vue `orbit.view/1` est aujourd'hui publié par un `PUT` HTTP authentifié avec le jeton loopback, c'est-à-dire par un opérateur, et non par le plugin lui-même : c'est le manque n°2 constaté par un plugin réel (`next_step.md` §3.2). Sans publication par le plugin, une vue ne peut pas refléter ses données courantes, et après un redémarrage du Core elle n'est plus servie tant qu'un opérateur ne la republie pas.
 
-Ce prompt ajoute la surface SDK `ctx.ui.publish_view`, la gestion Core des révisions (attribuées par le Core, GET non mutant), le cycle de vie borné des payloads de résultats, et la reprise après redémarrage. Le mode web (iframe) n'est pas requis pour publier une vue : les deux modes en bénéficient.
+Ce prompt ajoute la surface SDK `ctx.ui.publish_view`, la gestion Core des révisions (attribuées par le Core, GET non mutant), le cycle de vie borné des payloads de résultats, et la reprise après redémarrage. La publication ne concerne que le mode **déclaratif** : une vue `renderer: web` ne publie pas de descriptif (sa page est servie par 15-03) ; elle peut en revanche enregistrer des actions (15-06).
 
 ## 2. Objectif
 
@@ -57,7 +57,7 @@ Sinon : **BLOCKED**.
    - `view_id` local (`main`), qualifié par le provider ;
    - `descriptor` sans `revision` (champ Core) : si le plugin en fournit une, `ValidationFailed` explicite ;
    - `format` requis (`orbit.view/1` supporté, `orbit.view/2` après 15-08) ;
-   - disponible pendant toute la durée de vie Active (pas seulement Initialize), `require_alive` vérifié ;
+   - disponible pendant toute la durée de vie Active (pas seulement Initialize), `require_alive` vérifié ; refusée pour une vue `renderer: web` ;
    - retourne la révision publiée et l'identifiant complet.
 5. `UiProvider.publish_view(plugin_id, view_id, descriptor) -> dict` (défaut fermé).
 6. Mode subprocess : relayer par IPC (`ui/publishView`), avec limite de taille, validation Core identique, erreurs canoniques. In-process : appel direct au registre.
