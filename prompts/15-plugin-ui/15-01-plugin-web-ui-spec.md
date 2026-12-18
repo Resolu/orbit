@@ -6,7 +6,7 @@
 | **Phase** | 15 — Extensibilité de l'UI des plugins |
 | **Ordre** | 58 / 68 |
 | **Prérequis** | 04-07 VALIDATED · 07-02 VALIDATED · 09-03 VALIDATED · 11-02 VALIDATED · 13-01 VALIDATED · décision du commanditaire du 2026-12-18 (voir §1) |
-| **Statut** | À faire |
+| **Statut** | VALIDATED (2026-12-18, revue orchestrateur : spécification `15-01-plugin-web-ui-spec.md`, section H H1..H17 proposée, DEC-J08 enregistré) |
 
 ## 1. Rappel du contexte projet
 
