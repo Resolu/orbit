@@ -6,7 +6,7 @@
 | **Phase** | 15 — Extensibilité de l'UI des plugins |
 | **Ordre** | 60 / 68 |
 | **Prérequis** | 15-02 VALIDATED · 13-01 VALIDATED · 07-02 VALIDATED |
-| **Statut** | À faire |
+| **Statut** | VALIDATED (2026-12-18, revue orchestrateur : régression `ProcessKilledData.details` trouvée puis corrigée, 99 tests ciblés rejoués dont le test de régression, `theme.css` généré depuis la source des tokens, lint vert) |
 
 ## 1. Rappel du contexte projet
 

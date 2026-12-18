@@ -35,9 +35,24 @@ __all__ = [
     "WEB_ASSETS_MAX_FILES",
     "WEB_ASSETS_MAX_LENGTH",
     "WEB_ASSET_EXTENSIONS",
+    "WEB_ASSET_MAX_DEPTH",
     "WEB_ASSET_MAX_FILE_BYTES",
+    "WEB_ASSET_MAX_PATH_LENGTH",
+    "WEB_ASSET_MAX_URL_LENGTH",
+    "WEB_ASSET_RATE_BURST",
+    "WEB_ASSET_RATE_PER_SECOND",
     "WEB_ENTRY_MAX_BYTES",
     "WEB_ENTRY_MAX_LENGTH",
+    "WEB_INVALID_TICKET_LIMIT",
+    "WEB_INVALID_TICKET_WINDOW_SECONDS",
+    "WEB_SESSION_IDLE_SECONDS",
+    "WEB_SESSION_MAX_PER_CORE",
+    "WEB_SESSION_MAX_PER_PLUGIN",
+    "WEB_SESSION_MAX_PER_VIEW",
+    "WEB_SESSION_MAX_SECONDS",
+    "WEB_SESSION_MAX_SERVED_BYTES",
+    "WEB_SESSION_RENEW_AFTER_SECONDS",
+    "WEB_SESSION_TTL_SECONDS",
     "WEB_TITLE_MAX_LENGTH",
 ]
 
@@ -78,3 +93,33 @@ WEB_ASSETS_MAX_BYTES = 20 * 1024 * 1024
 WEB_ASSETS_MAX_FILES = 2000
 WEB_ASSET_MAX_FILE_BYTES = 5 * 1024 * 1024
 WEB_ENTRY_MAX_BYTES = 1024 * 1024
+
+# --- Web session service (15-03, 15-01 §5.2/§5.8) ---------------------------
+# Every value below is a documented default of the specification. They are
+# constants (not configuration) until 15-01 §5.8 asks for a setting.
+
+#: Sliding lifetime of a ticket, renewed by the Host while the view is shown.
+WEB_SESSION_TTL_SECONDS = 15 * 60
+#: The Host is expected to renew every five minutes (15-01 §9.4).
+WEB_SESSION_RENEW_AFTER_SECONDS = 5 * 60
+#: A session without asset request nor renewal expires after this delay.
+WEB_SESSION_IDLE_SECONDS = 30 * 60
+#: Absolute cap: renewals can never keep a session alive longer.
+WEB_SESSION_MAX_SECONDS = 8 * 60 * 60
+#: Simultaneous sessions, checked at creation (WEB-SESSION-004).
+WEB_SESSION_MAX_PER_VIEW = 4
+WEB_SESSION_MAX_PER_PLUGIN = 16
+WEB_SESSION_MAX_PER_CORE = 64
+#: Bytes served by one session before it is closed with reason ``quota``.
+WEB_SESSION_MAX_SERVED_BYTES = 100 * 1024 * 1024
+
+#: Asset serving token bucket (15-01 §5.8): 200 req/s, burst 400.
+WEB_ASSET_RATE_PER_SECOND = 200.0
+WEB_ASSET_RATE_BURST = 400.0
+#: URL and path bounds of the normative resolution algorithm (§5.5).
+WEB_ASSET_MAX_URL_LENGTH = 1024
+WEB_ASSET_MAX_PATH_LENGTH = 512
+WEB_ASSET_MAX_DEPTH = 16
+#: Repeated invalid tickets from one client address (15-01 §5.9).
+WEB_INVALID_TICKET_LIMIT = 30
+WEB_INVALID_TICKET_WINDOW_SECONDS = 60.0

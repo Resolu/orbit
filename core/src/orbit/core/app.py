@@ -71,6 +71,7 @@ from orbit.core.tools.native import register_native_tools
 from orbit.core.tools.registry import ToolRegistry
 from orbit.core.ui.bridge import UiBridge
 from orbit.core.ui.descriptors import ViewDescriptorRegistry
+from orbit.core.ui.web_assets import WebSessionRegistry, core_public_origin
 
 logger = logging.getLogger("orbit.core.app")
 
@@ -795,6 +796,28 @@ class OrbitApp:
             view_descriptors.catalog_loader = _plugin_i18n_catalog_loader(self._paths.plugins_dir)
             self._registry.register(view_descriptors)
             server.app.state.view_descriptor_registry = view_descriptors
+            # 9. web sessions — prompt 15-03 (spec 15-01 §5): the short-lived
+            #    asset-read capability of a web view and its confined static
+            #    service. The registry only sees metadata (views, plugin
+            #    state, permission decision); it never holds the loopback
+            #    token and never creates a principal from a ticket.
+            web_sessions = WebSessionRegistry(
+                self._paths.plugins_dir,
+                event_bus,
+                view_lookup=ui_bridge.views,
+                plugin_state=lambda plugin_id: (
+                    record.state.value
+                    if (record := plugin_registry.get(plugin_id)) is not None
+                    else None
+                ),
+                permission_check=lambda capability: (
+                    permission_manager.evaluate("user", capability).allowed
+                ),
+                audit_log=audit_log,
+                core_origin=core_public_origin(config.server.host, config.server.port),
+            )
+            self._registry.register(web_sessions)
+            server.app.state.web_sessions = web_sessions
             # None of them may delay the `running` transition (GLOB-004).
             failures = await self._registry.start_all()
         except ConfigurationError as error:

@@ -184,7 +184,11 @@ async def test_bus_stops_before_the_http_server(make_app) -> None:
     # PluginRegistry (it reads the plugin states through for its 404/503
     # gate): it stops just before the registry it reads (prompt 07-01,
     # arch. 10 §3).
+    # Since 15-03 the WebSessionRegistry is registered after the view
+    # descriptor registry (it consumes the UI bridge, the plugin states and
+    # the event bus): it stops first, before every component it reads.
     assert stop_order == [
+        "web-sessions",
         "view-descriptors",
         "core-admin-api",
         "plugin-manager",

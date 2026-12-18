@@ -58,6 +58,8 @@ __all__ = [
     "ToolRecommendedData",
     "ToolReconciliationData",
     "UiNavigationChangedData",
+    "UiWebSessionClosedData",
+    "UiWebSessionOpenedData",
     "UnknownEventTypeError",
     "build_core_catalogue",
 ]
@@ -299,6 +301,30 @@ class ProcessKilledData(BaseModel):
     reason: str
     graceful: bool = False
     details: dict[str, Any] = Field(default_factory=dict)
+
+
+class UiWebSessionOpenedData(BaseModel):
+    """Payload of ``plugin.<id>.ui.web_session.opened`` (prompt 15-03, 15-01 §9.4).
+
+    Observability only: the ticket, the asset content and the theme never
+    travel in the event.
+    """
+
+    session_id: str
+    view_id: str
+    expires_at: str
+
+
+class UiWebSessionClosedData(BaseModel):
+    """Payload of ``plugin.<id>.ui.web_session.closed`` (prompt 15-03).
+
+    ``reason`` is one of ``expired``, ``navigated-away``, ``plugin-stopped``,
+    ``protocol-violation`` or ``quota``.
+    """
+
+    session_id: str
+    view_id: str
+    reason: str
 
 
 class PluginHealthChangedData(BaseModel):
@@ -569,6 +595,8 @@ def build_core_catalogue() -> EventTypeCatalogue:
     catalogue.register("core.notification.request.resolved", NotificationRequestResolvedData)
     catalogue.register("ui.navigation.changed", UiNavigationChangedData)
     catalogue.register("ui.view.changed", UiViewChangedData)
+    catalogue.register("plugin.*.ui.web_session.opened", UiWebSessionOpenedData)
+    catalogue.register("plugin.*.ui.web_session.closed", UiWebSessionClosedData)
     # Plugin event namespace (prompt 03-01): one pattern per allowed depth
     # (a single-segment wildcard never crosses segment boundaries, arch. 03 §5.3).
     catalogue.register("event.*.*", PluginEventData)
