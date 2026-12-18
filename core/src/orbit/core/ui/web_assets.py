@@ -87,9 +87,11 @@ __all__ = [
     "WebSessionQuotaError",
     "WebSessionRegistry",
     "WebTicketRedactionFilter",
+    "WebViewManifestDeclaration",
     "core_public_origin",
     "format_iso",
     "load_web_view_declaration",
+    "load_web_view_manifest_declaration",
     "redact_web_ticket",
     "validate_asset_path",
 ]
@@ -226,6 +228,10 @@ class WebViewTarget:
     entry_path: str
     assets_root: Path
     permission: str | None = None
+    #: Bridge capabilities the manifest declared for this view (closed set,
+    #: 15-01 §6.5). Metadata only: every call is still revalidated by the
+    #: Host method table and the Core service behind it.
+    bridge: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,6 +245,10 @@ class WebSessionGrant:
     renew_after_seconds: int
     entry_path: str
     bridge_version: str = BRIDGE_VERSION
+    #: Declared bridge capabilities of the view, transported to the Host so
+    #: `ui.ready` can answer the effective list (15-01 §6.4). Never a grant:
+    #: the Host table and the Core services decide each call.
+    bridge: tuple[str, ...] = ()
 
     def expires_at_iso(self) -> str:
         return format_iso(self.expires_at)
@@ -525,10 +535,20 @@ def _runtime_asset(name: str) -> bytes:
     return resource.read_bytes()
 
 
-def load_web_view_declaration(
+@dataclass(frozen=True, slots=True)
+class WebViewManifestDeclaration:
+    """Web declaration of one view read from its manifest (data only)."""
+
+    assets: str
+    entry: str
+    bridge: tuple[str, ...] = ()
+    bridge_version: str = "1"
+
+
+def load_web_view_manifest_declaration(
     plugins_dir: Path, plugin_id: str, qualified_view_id: str
-) -> tuple[str, str] | None:
-    """Read ``(assets, entry)`` of a web view from its manifest, or ``None``.
+) -> WebViewManifestDeclaration | None:
+    """Read the web declaration of a view from its manifest, or ``None``.
 
     Data only: the manifest is parsed and validated as a document, no plugin
     code is imported (SEC-006). Any unreadable/invalid manifest is treated as
@@ -550,8 +570,23 @@ def load_web_view_declaration(
     for item in manifest.ui.navigation:
         qualified = f"{manifest.id}.{item.id}"
         if qualified == qualified_view_id and item.web is not None:
-            return item.web.assets, item.web.entry
+            return WebViewManifestDeclaration(
+                assets=item.web.assets,
+                entry=item.web.entry,
+                bridge=tuple(item.web.bridge),
+                bridge_version=item.web.bridge_version,
+            )
     return None
+
+
+def load_web_view_declaration(
+    plugins_dir: Path, plugin_id: str, qualified_view_id: str
+) -> tuple[str, str] | None:
+    """Read ``(assets, entry)`` of a web view from its manifest, or ``None``."""
+    declaration = load_web_view_manifest_declaration(plugins_dir, plugin_id, qualified_view_id)
+    if declaration is None:
+        return None
+    return declaration.assets, declaration.entry
 
 
 # --- Registry -----------------------------------------------------------------
@@ -714,6 +749,7 @@ class WebSessionRegistry(Service):
                     expires_at=session.expires_at,
                     renew_after_seconds=WEB_SESSION_RENEW_AFTER_SECONDS,
                     entry_path=target.entry_path,
+                    bridge=target.bridge,
                 )
         self._notify_closed(closed)
         if quota_reached or grant is None:
@@ -780,12 +816,14 @@ class WebSessionRegistry(Service):
                 plugin_id=plugin_id,
                 http_status=403,
             )
-        declaration = load_web_view_declaration(self._plugins_dir, plugin_id, registered.view_id)
+        declaration = load_web_view_manifest_declaration(
+            self._plugins_dir, plugin_id, registered.view_id
+        )
         if declaration is None:
             raise WebSessionError(
                 f"No web asset declaration is readable for view {registered.view_id!r}."
             )
-        assets, declared_entry = declaration
+        assets, declared_entry = declaration.assets, declaration.entry
         plugin_root = (self._plugins_dir / plugin_id).resolve()
         assets_root = (self._plugins_dir / plugin_id / assets).resolve()
         if (
@@ -812,6 +850,7 @@ class WebSessionRegistry(Service):
             entry_path=entry_path,
             assets_root=assets_root,
             permission=permission,
+            bridge=declaration.bridge,
         )
 
     # -------------------------------------------------------------- renew ---

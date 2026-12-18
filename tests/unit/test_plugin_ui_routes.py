@@ -56,6 +56,7 @@ ui:
         entry: index.html
         assets: web
         bridge_version: "1"
+        bridge: [theme, notify, navigate]
 """
 
 ASSETS = {
@@ -226,10 +227,12 @@ class TestSessionRoutes:
             "renew_after_seconds",
             "entry_path",
             "bridge_version",
+            "bridge",
         }
         assert len(body["ticket"]) == 43
         assert body["entry_path"] == "index.html"
         assert body["bridge_version"] == "1"
+        assert body["bridge"] == ["theme", "notify", "navigate"]
         assert TOKEN not in response.text
 
     async def test_declarative_view_is_refused(self, admin: CoreAdminApi, tmp_path: Path) -> None:

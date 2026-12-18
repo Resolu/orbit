@@ -223,6 +223,10 @@ async def create_web_session(
             "renew_after_seconds": grant.renew_after_seconds,
             "entry_path": grant.entry_path,
             "bridge_version": grant.bridge_version,
+            # Declared capabilities of the view (15-01 §6.4/§6.5): the Host
+            # answers `ui.ready` with them and refuses everything else. They
+            # are discovery, never a grant: each call is revalidated.
+            "bridge": list(grant.bridge),
         },
         headers={"Cache-Control": "no-store"},
     )

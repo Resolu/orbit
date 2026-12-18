@@ -13,16 +13,26 @@
  *   unmount/failure (never a token or a ticket in the DOM around the iframe);
  * - iframe attributes and bounded height (`ui.resize`);
  * - handshake deadline, loading/error/gone states, retry with a new session;
- * - theme/density/reduced-motion forwarding as `theme.changed` notices.
+ * - theme/density/reduced-motion forwarding as `theme.changed` notices;
+ * - service methods of 15-05 (table `web-bridge-methods.ts`): each one is
+ *   wired to a Host service, the declared capabilities come from the session
+ *   (manifest), and everything is disposed with the view.
  *
  * The plugin script is never evaluated in the Host: it runs in the iframe.
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 
 import DsButton from '@/components/ds/buttons/DsButton.vue'
+import DsConfirmationDialog from '@/components/ds/feedback/DsConfirmationDialog.vue'
 import DsErrorState from '@/components/ds/feedback/DsErrorState.vue'
 import DsLoadingState from '@/components/ds/feedback/DsLoadingState.vue'
+import { createCoreEventsConnection } from '@/composables/useDashboard'
 import { translate, type TranslationKey } from '@/i18n'
+import { CoreAdminApiClient } from '@/services/core-api'
+import {
+  createBridgeMethodTable,
+  type BridgeMethodTable,
+} from '@/services/web-bridge-methods'
 import {
   generateBridgeNonce,
   HANDSHAKE_TIMEOUT_MS,
@@ -43,8 +53,10 @@ import {
   type WebSessionApi,
 } from '@/services/web-session'
 import { useNavigationStore } from '@/stores/navigation'
+import { useNotificationsStore } from '@/stores/notifications'
 import { useRouterStore } from '@/stores/router'
 import { useShellStore } from '@/stores/shell'
+import { useToastStore } from '@/stores/toasts'
 import type { PluginView } from '@/types/navigation'
 
 const props = defineProps<{
@@ -128,6 +140,10 @@ const FAILURE_COPY: Record<WebFailureCode, { title: TranslationKey; description:
 const navigation = useNavigationStore()
 const router = useRouterStore()
 const shell = useShellStore()
+const toasts = useToastStore()
+const notifications = useNotificationsStore()
+/** No-cache Core permission consultation; the bridge fails closed on error. */
+const permissionClient = new CoreAdminApiClient({ tokenProvider: () => null })
 
 // Density is a Host preference (LAYOUT-014): forward every change to the
 // iframe as a read-only `theme.changed` notice.
@@ -148,7 +164,20 @@ const iframeSrc = ref<string>('')
 const iframeEl = ref<HTMLIFrameElement | null>(null)
 const frameHeight = ref(DEFAULT_FRAME_HEIGHT)
 
+interface PendingBridgeConfirm {
+  title: string
+  message: string
+  confirmLabel: string
+  cancelLabel?: string
+  danger?: boolean
+  resolve(confirmed: boolean): void
+}
+
+const pendingConfirm = ref<PendingBridgeConfirm | null>(null)
+
 let bridge: WebBridgeHandle | null = null
+let services: BridgeMethodTable | null = null
+let eventsConnection: ReturnType<typeof createCoreEventsConnection> | null = null
 let renewTimer: ReturnType<typeof setTimeout> | null = null
 let handshakeTimer: ReturnType<typeof setTimeout> | null = null
 let frameLoadCount = 0
@@ -211,8 +240,14 @@ function closeSession(): void {
 
 function stopRuntime(): void {
   clearTimers()
+  // Pending dialogs are resolved before the port closes (never a leaked
+  // promise), subscriptions are dropped and the event stream is closed.
+  services?.dispose()
+  services = null
+  settleConfirm(false)
   bridge?.dispose('host-unmount')
   bridge = null
+  closeEventsConnection()
   iframeSrc.value = ''
   closeSession()
 }
@@ -263,6 +298,73 @@ async function renewSession(): Promise<void> {
   }
 }
 
+/**
+ * Lazy Host event stream for `events.subscribe`: opened on the first
+ * subscription, closed with the view. A missing WebSocket is a closed
+ * failure (the bridge answers nothing rather than relaying foreign events).
+ */
+function ensureEventsConnection(): ReturnType<typeof createCoreEventsConnection> | null {
+  if (eventsConnection !== null) return eventsConnection
+  try {
+    eventsConnection = createCoreEventsConnection()
+    eventsConnection.client.connect()
+    return eventsConnection
+  } catch {
+    eventsConnection = null
+    return null
+  }
+}
+
+function closeEventsConnection(): void {
+  eventsConnection?.client.close()
+  eventsConnection = null
+}
+
+function confirmFromBridge(input: Omit<PendingBridgeConfirm, 'resolve'>): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    pendingConfirm.value = { ...input, resolve }
+  })
+}
+
+function settleConfirm(confirmed: boolean): void {
+  pendingConfirm.value?.resolve(confirmed)
+  pendingConfirm.value = null
+}
+
+/** Dispatch table of the bridge services for this session (15-05). */
+function createServices(webSession: WebSession): BridgeMethodTable {
+  return createBridgeMethodTable({
+    pluginId: props.view.pluginId,
+    viewId: props.view.viewId,
+    sessionId: webSession.sessionId,
+    views: () => navigation.views,
+    pluginState: (pluginId) => navigation.pluginState(pluginId),
+    navigate: (route) => router.navigate(route),
+    checkPermission: async (consumer, capability) => {
+      try {
+        const answer = await permissionClient.checkPermission(consumer, capability)
+        return answer.allowed === true
+      } catch {
+        // Fail closed: an unreachable Core is never an authorization.
+        return false
+      }
+    },
+    showToast: (input) => toasts.show(input),
+    pushNotification: (input) => notifications.ingestBridgeNotification(input),
+    confirm: (input) => confirmFromBridge(input),
+    subscribeEvents: (listener) => {
+      const connection = ensureEventsConnection()
+      if (connection === null) return () => undefined
+      return connection.subscribe((event) =>
+        listener({ type: event.type, payload: event.payload }),
+      )
+    },
+    sendNotice: (method, params) => {
+      bridge?.notify(method, params)
+    },
+  })
+}
+
 function notifyTheme(): void {
   bridge?.notify('theme.changed', { theme: readThemeSnapshot() })
 }
@@ -294,6 +396,8 @@ function removeThemeWatchers(): void {
 
 function startBridge(webSession: WebSession): void {
   bridge?.dispose('reload')
+  services?.dispose()
+  services = createServices(webSession)
   const handle = createBridge({
     nonce: nonce.value,
     target: () => iframeEl.value?.contentWindow ?? null,
@@ -304,8 +408,10 @@ function startBridge(webSession: WebSession): void {
       locale: 'en',
     },
     theme: () => readThemeSnapshot(),
-    // Declared bridge capabilities are wired by 15-05.
-    capabilities: [],
+    // Declared capabilities (manifest, transported by the session): the
+    // transport and the method table refuse everything else by default.
+    capabilities: webSession.bridgeCapabilities ?? [],
+    handlers: services.entries,
     onReady: () => {
       if (handshakeTimer !== null) clearTimeout(handshakeTimer)
       handshakeTimer = null
@@ -430,6 +536,18 @@ onUnmounted(() => {
         loading="eager"
         :style="{ height: `${frameHeight}px` }"
         @load="onFrameLoad"
+      />
+      <!-- The dialog is rendered by the Host, never by the plugin
+           (WEB-SEC-009, PLUGIN-API-006); one request at a time. -->
+      <DsConfirmationDialog
+        :open="pendingConfirm !== null"
+        :title="pendingConfirm?.title ?? ''"
+        :description="pendingConfirm?.message ?? ''"
+        :confirm-label="pendingConfirm?.confirmLabel ?? ''"
+        :cancel-label="pendingConfirm?.cancelLabel ?? ''"
+        :danger="pendingConfirm?.danger ?? false"
+        @confirm="settleConfirm(true)"
+        @cancel="settleConfirm(false)"
       />
     </div>
   </section>

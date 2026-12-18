@@ -56,6 +56,7 @@ function sessionFixture(overrides: Partial<WebSession> = {}): WebSession {
     renewAfterSeconds: 300,
     entryPath: 'index.html',
     bridgeVersion: '1',
+    bridgeCapabilities: [],
     ...overrides,
   }
 }
@@ -165,6 +166,22 @@ describe('iframe attributes (15-01 §4.2)', () => {
     expect(wrapper.find('iframe').exists()).toBe(false)
     expect(wrapper.text()).toContain(translate('pluginWeb.error.noEntry.title'))
     expect(api.create).not.toHaveBeenCalled()
+  })
+})
+
+describe('bridge services (15-05)', () => {
+  it('forwards the declared capabilities and the service table to the bridge', async () => {
+    const api = fakeSessionApi()
+    api.create.mockResolvedValueOnce(
+      sessionFixture({ bridgeCapabilities: ['notify', 'navigate'] }),
+    )
+    const bridge = fakeBridgeFactory()
+    await mountWebHost({ api, bridge })
+    const options = bridge.options()
+    expect(options?.capabilities).toEqual(['notify', 'navigate'])
+    expect(Object.keys(options?.handlers ?? {})).toEqual(
+      expect.arrayContaining(['navigate', 'notify.toast', 'dialog.confirm', 'events.subscribe']),
+    )
   })
 })
 
@@ -347,6 +364,7 @@ describe('HttpWebSessionApi', () => {
         renew_after_seconds: 300,
         entry_path: 'index.html',
         bridge_version: '1',
+        bridge: ['theme', 'notify', 'navigate'],
       })
     }) as unknown as typeof fetch
     const api = new HttpWebSessionApi({
@@ -355,7 +373,9 @@ describe('HttpWebSessionApi', () => {
       tokenProvider: () => 'secret',
     })
     const session = await api.create('demo', 'demo.main')
-    expect(session).toEqual(sessionFixture())
+    expect(session).toEqual(
+      sessionFixture({ bridgeCapabilities: ['theme', 'notify', 'navigate'] }),
+    )
     await api.renew('demo', 'demo.main', SESSION_ID)
     await api.close('demo', 'demo.main', SESSION_ID)
 

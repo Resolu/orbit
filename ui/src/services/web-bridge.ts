@@ -203,6 +203,22 @@ export type BridgeMethodHandler = (
   params: Record<string, unknown>,
 ) => Record<string, unknown> | Promise<Record<string, unknown>>
 
+/**
+ * One service method registered on the bridge (15-05).
+ *
+ * - `timeoutMs` bounds the handler (per-method contractual timeout of
+ *   15-01 §6.6); `null` means no automatic timeout (a human dialog).
+ * - `serialized` puts the requests of this method in a single queue: the
+ *   next one only starts when the previous answered (dialogs, navigation).
+ */
+export interface BridgeMethodHandlerEntry {
+  handle: BridgeMethodHandler
+  timeoutMs?: number | null
+  serialized?: boolean
+}
+
+export type BridgeMethodRegistration = BridgeMethodHandler | BridgeMethodHandlerEntry
+
 export interface WebBridgeOptions {
   /** 128-bit value carried by the iframe fragment, never sent to the Core. */
   nonce: string
@@ -211,7 +227,7 @@ export interface WebBridgeOptions {
   session: BridgeSessionContext
   theme: () => ThemeSnapshot
   capabilities?: readonly string[]
-  handlers?: Readonly<Record<string, BridgeMethodHandler>>
+  handlers?: Readonly<Record<string, BridgeMethodRegistration>>
   onReady?: (info: UiReadyResult) => void
   onResize?: (height: number) => void
   onViolation?: (error: BridgeErrorPayload) => void
@@ -288,7 +304,9 @@ export class WebBridge implements WebBridgeHandle {
   private readonly session: BridgeSessionContext
   private readonly theme: () => ThemeSnapshot
   private readonly capabilities: readonly string[]
-  private readonly handlers: Readonly<Record<string, BridgeMethodHandler>>
+  private readonly handlers: Readonly<Record<string, BridgeMethodRegistration>>
+  /** One FIFO per serialized method (dialog.confirm, navigate). */
+  private readonly methodQueues = new Map<string, Promise<void>>()
   private readonly onReady: ((info: UiReadyResult) => void) | undefined
   private readonly onResize: ((height: number) => void) | undefined
   private readonly onViolation: ((error: BridgeErrorPayload) => void) | undefined
@@ -503,8 +521,8 @@ export class WebBridge implements WebBridgeHandle {
       )
       return
     }
-    const handler = this.handlers[request.method]
-    if (handler === undefined) {
+    const registration = this.handlers[request.method]
+    if (registration === undefined) {
       this.respondError(
         request.id,
         'CAPABILITY_UNAVAILABLE',
@@ -513,18 +531,70 @@ export class WebBridge implements WebBridgeHandle {
       )
       return
     }
-    void Promise.resolve()
-      .then(() => handler(params.value))
-      .then(
-        (result) => {
-          if (this.disposed) return
-          this.respondOk(request.id, result)
-        },
-        () => {
-          if (this.disposed) return
-          this.respondError(request.id, 'PLUGIN_ERROR', 'The bridge service failed.', true)
-        },
+    const entry: BridgeMethodHandlerEntry =
+      typeof registration === 'function' ? { handle: registration } : registration
+    const run = (): Promise<void> => this.runHandler(request.id, entry, params.value)
+    if (entry.serialized === true) {
+      this.enqueue(request.method, run)
+    } else {
+      void run()
+    }
+  }
+
+  /** Serialize the requests of one method: arrival order, one at a time. */
+  private enqueue(method: string, run: () => Promise<void>): void {
+    const previous = this.methodQueues.get(method) ?? Promise.resolve()
+    const next = previous.then(run, run)
+    this.methodQueues.set(
+      method,
+      next.then(
+        () => undefined,
+        () => undefined,
+      ),
+    )
+  }
+
+  /** Execute one service handler with its timeout and canonical error mapping. */
+  private async runHandler(
+    id: string,
+    entry: BridgeMethodHandlerEntry,
+    params: Record<string, unknown>,
+  ): Promise<void> {
+    let result: Record<string, unknown>
+    try {
+      result = await this.withTimeout(
+        Promise.resolve().then(() => entry.handle(params)),
+        entry.timeoutMs ?? null,
       )
+    } catch (error) {
+      if (this.disposed) return
+      if (error instanceof BridgeError) {
+        this.respondError(id, error.code, error.message, error.retryable, error.details)
+      } else {
+        // A handler failure never leaks its stack or message (API-ERR-002).
+        this.respondError(id, 'PLUGIN_ERROR', 'The bridge service failed.', true)
+      }
+      return
+    }
+    if (this.disposed) return
+    this.respondOk(id, result)
+  }
+
+  private async withTimeout<T>(work: Promise<T>, timeoutMs: number | null): Promise<T> {
+    if (timeoutMs === null) return await work
+    let timer: unknown = null
+    try {
+      return await Promise.race([
+        work,
+        new Promise<never>((_resolve, reject) => {
+          timer = this.setTimer(() => {
+            reject(new BridgeError('BRIDGE_TIMEOUT', 'The bridge service timed out.', true))
+          }, timeoutMs)
+        }),
+      ])
+    } finally {
+      if (timer !== null) this.clearTimer(timer)
+    }
   }
 
   private handleReady(request: BridgeRequestMessage, params: Record<string, unknown>): void {
@@ -551,7 +621,11 @@ export class WebBridge implements WebBridgeHandle {
       bridge_version: BRIDGE_VERSION,
       locale: this.session.locale,
       theme: this.theme(),
-      capabilities: [...new Set(this.capabilities)].slice(0, 32),
+      // Declared *and active*: a capability this Host has no method for is
+      // not advertised (15-01 §6.5, ARCH-004 discovery ≠ authorization).
+      capabilities: [...new Set(this.capabilities)]
+        .filter((capability) => CAPABILITY_METHODS[capability] !== undefined)
+        .slice(0, 32),
       limits: {
         max_message_bytes: BRIDGE_LIMITS.max_message_bytes,
         max_requests_per_second: BRIDGE_LIMITS.max_requests_per_second,
@@ -696,6 +770,7 @@ export class WebBridge implements WebBridgeHandle {
       }
     }
     this.closePort()
+    this.methodQueues.clear()
     this.window.removeEventListener('message', this.onWindowMessage)
     this.started = false
     this.disposed = true

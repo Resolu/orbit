@@ -6,7 +6,7 @@
 | **Phase** | 15 — Extensibilité de l'UI des plugins |
 | **Ordre** | 62 / 68 |
 | **Prérequis** | 15-04 VALIDATED · 09-03 VALIDATED · 07-02 VALIDATED |
-| **Statut** | À faire |
+| **Statut** | VALIDATED (2026-12-18, revue orchestrateur : 161 Vitest ciblés et 99 tests backend rejoués, typecheck/lint verts ; limite assumée : `notify.push` affiché localement faute de route de création Core) |
 
 ## 1. Rappel du contexte projet
 

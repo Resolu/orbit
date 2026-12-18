@@ -24,6 +24,11 @@ export interface WebSession {
   renewAfterSeconds: number
   entryPath: string
   bridgeVersion: string
+  /**
+   * Bridge capabilities declared by the view manifest (15-05, 15-01 §6.4):
+   * discovery only, every call is revalidated. Empty for an old Core.
+   */
+  bridgeCapabilities: string[]
 }
 
 export type WebSessionErrorCode =
@@ -100,6 +105,17 @@ function readReason(payload: unknown): string | null {
   return null
 }
 
+/** Closed, bounded capability list of the view (unknown entries dropped). */
+function readCapabilities(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const result: string[] = []
+  for (const entry of raw) {
+    if (typeof entry !== 'string' || !/^[a-z][a-z0-9._-]{0,31}$/.test(entry)) continue
+    if (!result.includes(entry)) result.push(entry)
+  }
+  return result.slice(0, 16)
+}
+
 function requireString(payload: Record<string, unknown>, key: string): string {
   const value = payload[key]
   if (typeof value !== 'string' || value.length === 0) {
@@ -138,6 +154,7 @@ export class HttpWebSessionApi implements WebSessionApi {
       renewAfterSeconds: renewAfter,
       entryPath: requireString(payload, 'entry_path'),
       bridgeVersion: requireString(payload, 'bridge_version'),
+      bridgeCapabilities: readCapabilities(payload['bridge']),
     }
   }
 

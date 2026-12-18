@@ -25,6 +25,7 @@ from orbit.core.ui.web_assets import (
     WebSessionRegistry,
     core_public_origin,
     load_web_view_declaration,
+    load_web_view_manifest_declaration,
     redact_web_ticket,
     validate_asset_path,
 )
@@ -53,6 +54,7 @@ def _manifest(
     assets: str = "web",
     permission: str | None = None,
     renderer: str = "web",
+    bridge: tuple[str, ...] = (),
 ) -> str:
     lines = [
         "apiVersion: 1",
@@ -85,6 +87,8 @@ def _manifest(
             f"        assets: {assets}",
             '        bridge_version: "1"',
         ]
+        if bridge:
+            lines.append(f"        bridge: [{', '.join(bridge)}]")
     return "\n".join(lines) + "\n"
 
 
@@ -480,3 +484,15 @@ class TestRuntimeHelpers:
         )
         assert load_web_view_declaration(plugins_dir, "../evil", "x.y") is None
         assert load_web_view_declaration(plugins_dir, PLUGIN_ID, "web-demo.other") is None
+
+    def test_full_web_declaration_carries_the_bridge_capabilities(self, tmp_path: Path) -> None:
+        plugins_dir = make_plugin(tmp_path, bridge=("theme", "notify", "navigate"))
+        declaration = load_web_view_manifest_declaration(
+            plugins_dir, PLUGIN_ID, f"{PLUGIN_ID}.board"
+        )
+        assert declaration is not None
+        assert declaration.assets == "web"
+        assert declaration.entry == "index.html"
+        assert declaration.bridge == ("theme", "notify", "navigate")
+        assert declaration.bridge_version == "1"
+        assert load_web_view_manifest_declaration(plugins_dir, PLUGIN_ID, "other.view") is None

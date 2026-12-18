@@ -624,6 +624,9 @@ export const en = {
   'pluginWeb.error.unknown.description':
     'The web view could not be opened. Retry, or check the plugin details if the problem persists.',
 
+  // 15-05 — services of the web bridge (`orbit.ui.bridge/1`).
+  'bridge.clipboard.copied': 'Copied to the clipboard',
+
   // 05-04 — permissions page (/permissions, ui 08).
   'permissions.description': 'Grants, pending access requests and the authorization audit.',
   'permissions.action.grant': 'Grant permission',

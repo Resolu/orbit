@@ -225,6 +225,54 @@ export const useNotificationsStore = defineStore('notifications', () => {
     })
   }
 
+  /**
+   * 15-05 — present an informative notification pushed by a plugin web view.
+   *
+   * The source is injected here (`plugin:<id>`), never accepted from the
+   * iframe (CUI-1301). The Core NotificationCenter has no creation HTTP route
+   * yet, so this entry is presented locally (bell list + toast policy) and is
+   * not persisted; a Core route would replace this adapter without changing
+   * the bridge contract.
+   */
+  function ingestBridgeNotification(input: {
+    pluginId: string
+    title: string
+    body: string
+    level?: 'info' | 'success' | 'warning' | 'error'
+    category?: string
+  }): { notification_id: string } {
+    const id =
+      typeof globalThis.crypto?.randomUUID === 'function'
+        ? `bridge_${globalThis.crypto.randomUUID()}`
+        : `bridge_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e9).toString(36)}`
+    const notification: AppNotification = {
+      id,
+      source: `plugin:${input.pluginId}`,
+      category: input.category ?? 'informative',
+      level: input.level ?? 'info',
+      priority: 'normal',
+      title: input.title,
+      body: input.body,
+      actions: [],
+      request_state: null,
+      context: {},
+      read: false,
+      created_at: new Date().toISOString(),
+      read_at: null,
+      answered_at: null,
+      answered_by: null,
+      expires_at: null,
+      channels: [],
+      aggregation_key: null,
+      aggregation_count: 1,
+      aggregation_started_at: null,
+    }
+    items.value = [notification, ...items.value]
+    unreadCount.value += 1
+    presentToast(notification)
+    return { notification_id: id }
+  }
+
   // ------------------------------------------------------------ loading ---
 
   async function load(reset = true): Promise<void> {
@@ -606,5 +654,6 @@ export const useNotificationsStore = defineStore('notifications', () => {
     sourceEnabled,
     presentToast,
     refreshPreferences,
+    ingestBridgeNotification,
   }
 })
