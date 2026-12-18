@@ -1,0 +1,46 @@
+apiVersion: 1
+id: ci-monitor
+name: CI Monitor
+version: 0.1.0
+description: Consumes the pr-feed contract of another plugin and degrades cleanly when access is missing or revoked.
+author: Orbit Team <team@example.com>
+license: MIT
+
+orbit:
+  min: "0.1.0"
+  max: "2.0.0"
+sdk:
+  min: "1.9.0"
+
+entry:
+  module: plugin
+  factory: create_plugin
+
+runtime:
+  mode: in-process
+
+dependencies:
+  python: ">=3.12"
+  packages: []
+
+permissions:
+  recommended:
+    - tool:core:time.now@1
+    - event:publish:ci-monitor.*
+
+capabilities:
+  - kind: api
+    name: feed
+    version: "1"
+    description: Status and refresh routes of the pr-feed consumer.
+
+config:
+  schema: schemas/config.schema.json
+  defaults:
+    poll_interval_seconds: 30.0
+    feed_contract: pr-feed
+    limit: 10
+
+recommends:
+  tools:
+    - tool:core:time.now@1

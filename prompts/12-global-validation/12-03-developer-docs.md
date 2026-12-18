@@ -6,7 +6,7 @@
 | **Phase** | 12 — Validation globale |
 | **Ordre** | 51 / 51 |
 | **Prérequis** | 00-03, 12-02 VALIDATED |
-| **Statut** | À faire |
+| **Statut** | VALIDATED (2026-12-11) |
 
 ## 1. Rappel du contexte projet
 

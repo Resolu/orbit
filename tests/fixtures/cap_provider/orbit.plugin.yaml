@@ -1,0 +1,14 @@
+apiVersion: 1
+id: cap-provider
+name: Capability Provider
+version: 0.1.0
+description: Test fixture plugin exposing a capability for 04-09 E2E.
+orbit:
+  min: "0.1.0"
+sdk:
+  min: "1.0.0"
+entry:
+  module: plugin
+  factory: create_plugin
+config:
+  defaults: {}

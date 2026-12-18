@@ -1,0 +1,8 @@
+{
+  "view.notes.title": "Notes",
+  "view.notes.description": "Stored notes of the Note Keeper plugin.",
+  "lifecycle.started": "Note Keeper started",
+  "lifecycle.paused": "Note Keeper paused",
+  "lifecycle.resumed": "Note Keeper resumed",
+  "lifecycle.stopped": "Note Keeper stopped"
+}

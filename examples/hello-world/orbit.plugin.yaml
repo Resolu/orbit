@@ -1,0 +1,24 @@
+apiVersion: 1
+id: hello-world
+name: Hello World
+version: 0.1.0
+description: Minimal reference plugin validating the Orbit SDK contract.
+orbit:
+  min: "0.1.0"
+sdk:
+  min: "1.0.0"
+entry:
+  module: plugin
+  factory: create_plugin
+ui:
+  version: "1.0.0"
+  navigation:
+    - id: main
+      label: Hello World
+      icon: bot
+      route: /plugins/hello-world/main
+config:
+  schema: schemas/config.schema.json
+  defaults:
+    greeting: Hello from Orbit!
+    tick_interval_seconds: 60.0

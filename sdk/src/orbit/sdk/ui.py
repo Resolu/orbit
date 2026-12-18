@@ -1,0 +1,407 @@
+"""The ``ctx.ui`` navigation bridge (prompt 03-02).
+
+Only navigation metadata crosses this boundary.  The Core never receives
+view content or a renderer from this module; the UI Host consumes the
+``ui.navigation.changed`` events emitted by the Core ``UiBridge``.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from orbit.sdk.errors import (
+    CapabilityUnavailable,
+    PermissionDenied,
+    UiRegistrationError,
+    ValidationFailed,
+)
+
+if TYPE_CHECKING:
+    from orbit.sdk._host import UiProvider
+    from orbit.sdk._state import ContextState
+
+__all__ = [
+    "ACTION_STYLES",
+    "UI_VERSION",
+    "NavigationView",
+    "NotificationAccess",
+    "UiAccess",
+    "UiRegistrationError",
+]
+
+logger = logging.getLogger("orbit.sdk.ui")
+
+#: Levels accepted by the notification contract (ui 13 §1).
+NOTIFICATION_LEVELS: frozenset[str] = frozenset({"info", "success", "warning", "error"})
+
+#: Priorities accepted by the notification contract (UI-DEC-P06).
+NOTIFICATION_PRIORITIES: frozenset[str] = frozenset({"low", "normal", "critical"})
+
+#: Action styles accepted by an interactive request (ui 13 §1, 09-02).
+ACTION_STYLES: frozenset[str] = frozenset({"primary", "danger", "neutral"})
+
+UI_VERSION = "1.0.0"
+_VIEW_ID_RE = re.compile(r"^[a-z][a-z0-9.-]*$")
+
+# KEYB-001 is intentionally closed.  These values are the normalized forms
+# of the shortcuts reserved by the Core in v1 (keyboard-and-search.md).
+CANONICAL_SHORTCUTS: frozenset[str] = frozenset(
+    {
+        "cmd/ctrl+k",
+        "cmd/ctrl+p",
+        "?",
+        "escape",
+        "tab",
+        "shift+tab",
+        "up",
+        "down",
+        "left",
+        "right",
+        "enter",
+        "space",
+        "cmd/ctrl+s",
+        "cmd/ctrl+f",
+        "cmd/ctrl+c",
+        "g d",
+        "g p",
+        "g l",
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class NavigationView:
+    """Navigation-only data registered by a plugin (CUI-1502)."""
+
+    id: str
+    label: str
+    icon: str | None
+    route: str
+    section: str = "default"
+    permission: str | None = None
+    title: str | None = None
+    description: str | None = None
+    shortcuts: tuple[str, ...] = ()
+    ui_version: str = UI_VERSION
+
+    def __post_init__(self) -> None:
+        if not self.id or _VIEW_ID_RE.fullmatch(self.id) is None:
+            raise ValueError("View id must be kebab/dot-case and start with a letter")
+        if not self.label.strip():
+            raise ValueError("View label must not be blank")
+        if not self.route.startswith("/"):
+            raise ValueError("View route must be an absolute internal path")
+        if not self.section.strip():
+            raise ValueError("View section must not be blank")
+        for field_name in ("label", "title", "description"):
+            value = getattr(self, field_name)
+            if value is not None and "<" in value and ">" in value:
+                raise ValueError(f"View {field_name} must be text, not HTML")
+
+
+class NotificationAccess:
+    """The ``ctx.ui.notify`` surface (prompt 09-01, UI-EVOL-01/02, ui 13).
+
+    Aligned on the design-system contract (``notify.toast`` / ``notify.push``)
+    and extended with ``priority`` / ``expires_at`` / ``context``. The
+    ``source`` is **never** accepted from the emitter: the Core injects the
+    verified ``plugin:<id>`` identity (CUI-1301, SDK-001). Every call checks
+    the context is alive first (SDK-002: ``PluginUnloadedError`` after Stop).
+    """
+
+    __slots__ = ("_provider", "_state")
+
+    def __init__(self, state: ContextState, provider: UiProvider | None) -> None:
+        self._state = state
+        self._provider = provider
+
+    def _require_provider(self) -> UiProvider:
+        if self._provider is None:
+            raise CapabilityUnavailable("The notification service is not wired in this deployment")
+        return self._provider
+
+    def _emit(self, payload: dict[str, Any]) -> dict[str, Any]:
+        self._state.require_alive()
+        provider = self._require_provider()
+        return provider.notify(self._state.identity.plugin_id, payload)
+
+    @staticmethod
+    def _check_source(source: str | None) -> None:
+        if source is not None:
+            logger.warning(
+                "CUI-1301: notification source spoofing rejected "
+                "(plugin tried to declare source=%r)",
+                source,
+            )
+            msg = (
+                "The notification source is injected by the Core from the verified "
+                "plugin identity (CUI-1301); an emitter cannot declare it"
+            )
+            raise PermissionDenied(msg)
+
+    @staticmethod
+    def _check_level(level: str) -> None:
+        if level not in NOTIFICATION_LEVELS:
+            msg = f"Unknown notification level {level!r}: info, success, warning or error expected"
+            raise ValidationFailed(msg)
+
+    @staticmethod
+    def _check_priority(priority: str) -> None:
+        if priority not in NOTIFICATION_PRIORITIES:
+            msg = f"Unknown notification priority {priority!r}: low, normal or critical expected"
+            raise ValidationFailed(msg)
+
+    def toast(
+        self,
+        *,
+        level: str = "info",
+        message: str,
+        duration: float | None = None,
+        priority: str = "normal",
+        expires_at: str | None = None,
+        context: Mapping[str, Any] | None = None,
+        source: str | None = None,
+    ) -> dict[str, Any]:
+        """Show one instant toast (still persisted in the centre, CUI-1304).
+
+        ``duration`` is a presentation hint carried in the context (the UI
+        queue and quotas stay UI-side, TOAST-001). A ``low`` priority never
+        produces a toast (CUI-1306/1307) even when requested here.
+        """
+        self._check_source(source)
+        self._check_level(level)
+        self._check_priority(priority)
+        if not message or not message.strip():
+            raise ValidationFailed("A toast message must not be blank")
+        merged_context = dict(context or {})
+        if duration is not None:
+            if duration <= 0:
+                raise ValidationFailed("A toast duration must be > 0 seconds")
+            merged_context["toast_duration_ms"] = int(duration * 1000)
+        return self._emit(
+            {
+                "title": message,
+                "body": "",
+                "category": "informative",
+                "level": level,
+                "priority": priority,
+                "expires_at": expires_at,
+                "context": merged_context,
+            }
+        )
+
+    def push(
+        self,
+        *,
+        title: str,
+        body: str = "",
+        level: str = "info",
+        priority: str = "normal",
+        category: str = "informative",
+        actions: list[Mapping[str, Any]] | None = None,
+        request_state: str | None = None,
+        expires_at: str | None = None,
+        context: Mapping[str, Any] | None = None,
+        source: str | None = None,
+    ) -> dict[str, Any]:
+        """Push one notification into the centre (and the toast channel
+        according to its priority).
+
+        Interactive requests are the UI-EVOL-02 contract owned by prompt
+        09-02: this surface accepts their model fields, the lifecycle stays
+        Core-side.
+        """
+        self._check_source(source)
+        self._check_level(level)
+        self._check_priority(priority)
+        if category not in ("informative", "interactive"):
+            raise ValidationFailed(
+                f"Unknown notification category {category!r}: informative or interactive expected"
+            )
+        if not title or not title.strip():
+            raise ValidationFailed("A notification title must not be blank")
+        return self._emit(
+            {
+                "title": title,
+                "body": body,
+                "category": category,
+                "level": level,
+                "priority": priority,
+                "actions": [dict(action) for action in actions or ()],
+                "request_state": request_state,
+                "expires_at": expires_at,
+                "context": dict(context or {}),
+            }
+        )
+
+    def request(
+        self,
+        *,
+        title: str,
+        actions: list[Mapping[str, Any]],
+        body: str = "",
+        priority: str = "normal",
+        expires_at: str | None = None,
+        context: Mapping[str, Any] | None = None,
+        level: str = "info",
+        source: str | None = None,
+    ) -> str:
+        """Create one human action request and return its ``request_id``.
+
+        Prompt 09-02 (UI-EVOL-02, ui 13 §4/§5): the request is persisted by the
+        Core ``NotificationCenter`` and answered later; the call is
+        **non-blocking** (CAP-003 by analogy) and the plugin keeps running in
+        degraded mode until the response event
+        ``event.<plugin_id>.notification.request.resolved`` arrives. The Core
+        never executes the chosen action (CUI-1308): the response is relayed to
+        the emitter, which stays responsible for the outcome.
+
+        Each action is a mapping ``{"id", "label", "style"}`` with a unique
+        ``id`` and a ``style`` among ``primary``/``danger``/``neutral``. The
+        ``context`` may carry an internal navigation target
+        ``{"target": {"plugin_id", "view_id", "params"}}`` validated by the
+        Core (CUI-1317/1318) — never a free URL.
+        """
+        self._check_source(source)
+        self._check_priority(priority)
+        self._check_level(level)
+        if not title or not title.strip():
+            raise ValidationFailed("A request title must not be blank")
+        if not actions:
+            raise ValidationFailed("A request requires at least one action")
+        normalized: list[dict[str, str]] = []
+        seen: set[str] = set()
+        for action in actions:
+            action_id = str(action.get("id", ""))
+            label = str(action.get("label", ""))
+            style = str(action.get("style", "neutral"))
+            if not action_id.strip():
+                raise ValidationFailed("An action id must not be blank")
+            if action_id in seen:
+                raise ValidationFailed(f"Duplicate action id {action_id!r}")
+            seen.add(action_id)
+            if not label.strip():
+                raise ValidationFailed("An action label must not be blank")
+            if style not in ACTION_STYLES:
+                raise ValidationFailed(
+                    f"Unknown action style {style!r}: primary, danger or neutral expected"
+                )
+            normalized.append({"id": action_id, "label": label, "style": style})
+        self._state.require_alive()
+        provider = self._require_provider()
+        response = provider.notify_request(
+            self._state.identity.plugin_id,
+            {
+                "title": title,
+                "body": body,
+                "level": level,
+                "priority": priority,
+                "actions": normalized,
+                "expires_at": expires_at,
+                "context": dict(context or {}),
+            },
+        )
+        return str(response["request_id"])
+
+    def cancel(self, request_id: str) -> dict[str, Any]:
+        """Cancel one pending request of this plugin (emitter only, CUI-1310)."""
+        if not request_id.strip():
+            raise ValidationFailed("A request id must not be blank")
+        self._state.require_alive()
+        provider = self._require_provider()
+        return provider.cancel_request(self._state.identity.plugin_id, request_id)
+
+
+class UiAccess:
+    """The SDK proxy for the Core ``UiBridge`` (SDK-001/002)."""
+
+    __slots__ = ("_notify", "_provider", "_record_registration", "_state")
+
+    def __init__(
+        self,
+        state: ContextState,
+        provider: UiProvider | None,
+        record_registration: Callable[[str, Callable[[], None]], None] | None = None,
+    ) -> None:
+        self._state = state
+        self._provider = provider
+        self._record_registration = record_registration
+        self._notify = NotificationAccess(state, provider)
+
+    @property
+    def notify(self) -> NotificationAccess:
+        """The notification emission surface (prompt 09-01, UI-EVOL-01)."""
+        return self._notify
+
+    def register_view(
+        self,
+        *,
+        id: str,
+        label: str,
+        icon: str | None = None,
+        route: str,
+        section: str | None = None,
+        permission: str | None = None,
+        title: str | None = None,
+        description: str | None = None,
+        shortcuts: tuple[str, ...] | list[str] = (),
+    ) -> str:
+        """Register one navigation entry during ``on_initialize`` only.
+
+        Returns the Core-confirmed ``<plugin-id>.<view-id>`` identifier.  The
+        Core-side provider performs the manifest, namespace, icon, shortcut
+        and version checks; the SDK adds the verified plugin identity and
+        records the reversible registration for LC-006.
+        """
+        self._state.require_alive()
+        if not self._state.initializing:
+            raise UiRegistrationError(
+                "ctx.ui.register_view is only available during Initialize "
+                "(on_initialize) "
+                "(CUI-1501); late registration was rejected"
+            )
+        provider = self._provider
+        if provider is None:
+            raise CapabilityUnavailable("The UI service is not wired in this deployment")
+        view = NavigationView(
+            id=id,
+            label=label,
+            icon=icon,
+            route=route,
+            section=section or "default",
+            permission=permission,
+            title=title,
+            description=description,
+            shortcuts=tuple(shortcuts),
+            ui_version=UI_VERSION,
+        )
+        plugin_id = self._state.identity.plugin_id
+        view_id = provider.register_view(plugin_id, view)
+        if self._record_registration is not None:
+            try:
+                self._record_registration(
+                    f"ui.view.{view_id}", lambda: provider.unregister_view(plugin_id, view_id)
+                )
+            except Exception:
+                # Keep the registry and the activation ledger atomic if the
+                # Core refuses to record the undo callback.
+                provider.unregister_view(plugin_id, view_id)
+                raise
+        return view_id
+
+    def navigate(self, route_id: str, params: Mapping[str, Any] | None = None) -> None:
+        """Reserved navigation command; rendering belongs to the UI Host."""
+        self._state.require_alive()
+        raise CapabilityUnavailable(
+            f"Navigation rendering is owned by the UI Host; route {route_id!r} "
+            "is not invokable from the Core bridge yet"
+        )
+
+    def on_navigate(self, callback: Callable[[Any], Any]) -> Callable[[], None]:
+        """Reserved navigation callback; implemented with the UI Host later."""
+        self._state.require_alive()
+        raise CapabilityUnavailable("Navigation callbacks are owned by the UI Host")

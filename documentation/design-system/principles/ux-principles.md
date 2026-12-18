@@ -3,7 +3,7 @@
 Utilisateurs : développeurs et profils techniques, sessions longues, forte sollicitation parallèle (agents, builds, PRs, tickets). Objectif : productivité et faible charge cognitive.
 
 - **UX-001 (MUST)** — Toute action fréquentée (≥ 1 fois par session) est accessible en ≤ 2 interactions depuis n'importe quelle vue : navigation directe, recherche globale, ou raccourci clavier.
-- **UX-002 (MUST)** — Feedback immédiat : toute action déclenche un retour visuel en ≤ 200 ms (ANIM-006). Les opérations asynchrones suivent patterns/asynchronous-operations.md.
+- **UX-002 (MUST)** — Feedback immédiat : toute action déclenche un retour visuel en ≤ 200 ms (ID canonique ; ANIM-006 est un renvoi vers cette règle). Les opérations asynchrones suivent patterns/asynchronous-operations.md.
 - **UX-003 (MUST)** — Aucune interruption modale pour informer. Les dialogues modaux sont réservés aux décisions (confirmation, choix bloquant) et aux erreurs bloquantes. L'information passe par toast, badge ou panneau.
 - **UX-004 (MUST)** — Le contexte de navigation est préservé : revenir sur une vue restaure le scroll, la sélection, les filtres et les tabs actifs (persistance en session, voir patterns/layouts.md).
 - **UX-005 (MUST)** — Les opérations irréversibles (supprimer un agent, annuler un déploiement, réinitialiser une config) exigent une Confirmation Dialog explicite avec le nom de l'objet en question et le verbe exact de l'action. Voir components/feedback.md.

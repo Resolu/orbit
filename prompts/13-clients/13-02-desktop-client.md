@@ -6,7 +6,7 @@
 | **Phase** | 13 — Clients optionnels et déploiement |
 | **Ordre** | 57 / 57 |
 | **Prérequis** | 04-01 VALIDATED · 04-08 VALIDATED · 07-01 VALIDATED · 13-01 VALIDATED · Rust toolchain disponible · décision DEC-T03 VALIDATED |
-| **Statut** | À faire |
+| **Statut** | BLOCKED (2026-12-11) — toolchain Rust absente de l'environnement ; infrastructure source livrée et testée |
 
 ## 1. Rappel du contexte projet
 

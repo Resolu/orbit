@@ -61,7 +61,7 @@ include_drafts = false
 | Écriture (plugin sur sa propre config) | Autorisée via SDK (`ctx.config.save()`), bornée à `data/plugins/<id>/` |
 | Édition par l'utilisateur | Via l'UI d'Orbit (formulaires générés du schéma — design system §forms) ou édition directe du fichier |
 | Changement à chaud | Le ConfigurationManager détecte la modification, revalide, publie `core.config.changed` / `plugin.<id>.config.changed` ; le plugin réagit via `config.on_change` (07§3.2). Configuration invalide à chaud : **l'ancienne config reste active** + notification d'erreur |
-| Secrets | Pas dans les fichiers de configuration : `ctx.secrets` (chiffrés au repos, OQ-07) |
+| Secrets | Pas dans les fichiers de configuration : `ctx.secrets` (chiffrés au repos, DEC-V25) |
 
 ## 3. Stockage des plugins
 
@@ -133,7 +133,7 @@ flowchart TD
 
 ## 6. Données internes du Core (`data/core/orbit.db`)
 
-Contient : PluginRegistry, CapabilityRegistry, AuthorizationRegistry, AuditLog, historique de santé, préférences UI. Migrées par un mécanisme de migrations versionnées internes. Sauvegardée avec `data/`. Ne contient **jamais** de données applicatives de plugins.
+Contient : PluginRegistry, CapabilityRegistry, AuthorizationRegistry, AuditLog, historique de santé, **notifications et demandes d'action du NotificationCenter** (UI-EVOL-01, UI-DEC-P07 ; rétention configurable — CUI-1315 : défaut 30 jours pour les informatives, décisions humaines conservées jusqu'à purge explicite), **préférences UI** (LAYOUT-014, décision DEC-J03). Migrées par un mécanisme de migrations versionnées internes. Sauvegardée avec `data/`. Ne contient **jamais** de données applicatives de plugins.
 
 ## 7. Registre des règles
 
@@ -144,5 +144,6 @@ Contient : PluginRegistry, CapabilityRegistry, AuthorizationRegistry, AuditLog, 
 | CFG-003 | Secrets hors fichiers de configuration | MUST | VALIDATED (OQ-07, DEC-V25) |
 | STOR-001 | Accès stockage limité à l'espace du plugin, échappements refusés + journalisés | MUST | PROPOSED |
 | STOR-002 | Accès SQLite mono-processus ; subprocess passe par l'IPC | MUST | PROPOSED |
+| STOR-003 | Blobs volumineux stockés hors SQLite (fichiers + référence) | SHOULD | PROPOSED |
 | STOR-004 | tmp/ purgeable à tout moment, le plugin ne doit rien y persister d'important | MUST | PROPOSED |
 | DATA-001 | Désinstallation conserve les données ; purge = action séparée double-confirmée | MUST | VALIDATED |

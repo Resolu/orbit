@@ -1,0 +1,18 @@
+apiVersion: 1
+id: broken-api
+name: Broken API
+version: 0.1.0
+description: Test fixture declaring an API surface it never registers (MANIFEST-001).
+orbit:
+  min: "0.1.0"
+sdk:
+  min: "1.4.0"
+entry:
+  module: plugin
+  factory: create_plugin
+capabilities:
+  - kind: api
+    name: report
+    description: Declared but never registered during Initialize.
+config:
+  defaults: {}

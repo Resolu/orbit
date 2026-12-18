@@ -1,0 +1,15 @@
+# Invalid: unknown field (refused by additionalProperties: false).
+apiVersion: 1
+id: unknown-field
+name: Unknown Field
+version: 1.0.0
+description: Manifeste avec un champ inconnu.
+orbit:
+  min: "1.0.0"
+sdk:
+  min: "1.0.0"
+entry:
+  module: plugin
+  factory: create_plugin
+branding:
+  color: "#ff0000"

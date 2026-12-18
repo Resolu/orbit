@@ -34,7 +34,7 @@ Base : `design-system/foundations/*` (espacements, typographie), `design-system/
 
 Applique KEYB-001..004 et A11Y-004..008 :
 
-- Liste canonique fermée : `Cmd/Ctrl+K` (palette), `Cmd/Ctrl+P` (vues), `?` (aide), `Escape` en cascade, `Cmd/Ctrl+F` (recherche locale), `Cmd/Ctrl+B` (sidebar), séquences `g` + touche pour les pages fréquentes (`g` `d` Dashboard, `g` `p` Plugins, `g` `l` Logs — proposition, à figer avec l'implémentation).
+- Liste canonique fermée : `Cmd/Ctrl+K` (palette), `Cmd/Ctrl+P` (vues), `?` (aide), `Escape` en cascade, `Cmd/Ctrl+F` (recherche locale), `Cmd/Ctrl+B` (sidebar), séquences `g` + touche pour les pages fréquentes (`g` `d` Dashboard, `g` `p` Plugins, `g` `l` Logs — séquences figées en v1, KEYB-002 / UI-EVOL-05).
 - **CUI-1804 (MUST)** — Tables et listes : pattern ARIA (roving tabindex, flèches, Home/End) ; `Enter` ouvre le détail ; `Space` sélectionne.
 - **CUI-1805 (MUST)** — Escape ferme un seul niveau : tooltip → menu → dropdown → side panel → modale → palette (KEYB-004).
 - **CUI-1806 (MUST)** — Raccourcis proposés par les plugins (15 §2) validés contre la liste canonique : un plugin ne réattribue jamais un raccourci (KEYB-001).

@@ -1,0 +1,12 @@
+{
+  "view.main.label": "Hello World",
+  "view.main.title": "Hello World",
+  "view.main.status.label": "Plugin status",
+  "view.main.greeting": "Greeting",
+  "view.main.activations": "Activations",
+  "state.running": "Running",
+  "lifecycle.started": "Hello World plugin started",
+  "lifecycle.paused": "Hello World plugin paused",
+  "lifecycle.resumed": "Hello World plugin resumed",
+  "lifecycle.stopped": "Hello World plugin stopped"
+}

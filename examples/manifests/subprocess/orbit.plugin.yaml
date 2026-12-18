@@ -1,0 +1,25 @@
+# Subprocess plugin manifest with dedicated venv (arch. 05 §5.2, test fixture).
+apiVersion: 1
+id: heavy-ml
+name: Heavy ML Models
+version: 2.0.0
+description: Inférence locale nécessitant torch (incompatible avec l'env partagé).
+orbit:
+  min: "1.0.0"
+  max: "2.0.0"
+sdk:
+  min: "1.0.0"
+entry:
+  module: plugin
+  factory: create_plugin
+runtime:
+  mode: subprocess
+  python: ">=3.12"
+dependencies:
+  packages:
+    - name: torch
+      version: ">=2.2"
+capabilities:
+  - kind: tool
+    name: ml.classify
+    inputSchema: schemas/capabilities/ml-classify.schema.json

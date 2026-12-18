@@ -1,0 +1,13 @@
+# Invalid: entry.module points to a file absent from the plugin directory.
+apiVersion: 1
+id: missing-entry
+name: Missing Entry
+version: 1.0.0
+description: Module d'entrée absent du disque.
+orbit:
+  min: "1.0.0"
+sdk:
+  min: "1.0.0"
+entry:
+  module: nowhere
+  factory: create_plugin

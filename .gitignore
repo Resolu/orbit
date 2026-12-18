@@ -1,6 +1,30 @@
-# Sublime Text
-*.sublime-workspace
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
 
-# OS
+# Tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Runtime state — never committed (lives under ORBIT_HOME).
+# Anchored to the repository root: the source package core/src/orbit/core/
+# config/ must stay committable, unlike the runtime config/ directory.
+/data/
+/logs/
+/backups/
+/config/
+
+# OS / editor
 .DS_Store
 Thumbs.db
+.idea/
+*.sublime-workspace

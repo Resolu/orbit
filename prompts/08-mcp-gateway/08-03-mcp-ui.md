@@ -6,7 +6,7 @@
 | **Phase** | 08 — MCP Gateway |
 | **Ordre** | 41 / 51 |
 | **Prérequis** | 08-02 VALIDATED · 04-06 VALIDATED · 00-03 VALIDATED |
-| **Statut** | À faire |
+| **Statut** | VALIDATED (2026-12-11) |
 
 ## 1. Rappel du contexte projet
 

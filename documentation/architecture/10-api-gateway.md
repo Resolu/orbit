@@ -130,7 +130,16 @@ Codes canoniques : `NOT_FOUND`, `PLUGIN_INACTIVE`, `CAPABILITY_UNAVAILABLE`, `UN
 - JSON UTF-8 par défaut ; `Content-Type` respecté.
 - Pagination standard (`limit`/`cursor`), définie au niveau des conventions, appliquée par les plugins qui paginent (recommandation SDK).
 - Horodatage ISO 8601 UTC (TIME-001 côté UI).
-- WebSocket : canal unique `/api/plugins/<id>/…/ws` possible ; events push via l'EventBus → UI (STREAM-*).
+- WebSocket de plugins : `/api/plugins/<id>/…/ws` possible (register_websocket, 07§3.4 du SDK) ; events push via l'EventBus → UI (STREAM-*). Ces routes suivent le routage normal des capacités API et sont **distinctes** du canal d'administration `/api/core/events` (§10bis).
+
+## 10bis. WebSocket d'administration `/api/core/events` (VALIDATED — DEC-T05, DEC-T15)
+
+En complément des routes WebSocket de plugins (§10), le Core expose un **canal d'événements unique et multiplexé** vers les clients (UI web, desktop, Android), spécifié en détail dans [`../technology/07-client-server-communication.md`](../technology/07-client-server-communication.md) §2 :
+
+- **Route unique** : `/api/core/events` (authentification §8) — elle multiplexe tous les types d'événements (états de plugins, santé, notifications, configuration, monitoring…) ; le filtrage par permissions du client est effectué **côté Core** (le WebSocket n'expose jamais de décisions d'autorisation précalculées — ARCH-004).
+- **Enveloppe** : JSON `{seq, type, ts, payload}` (DEC-T15), horodatage ISO 8601 UTC (TIME-001).
+- **Connexion** : heartbeat / ping-pong ~30 s ; tampon d'envoi borné, client lent déconnecté puis resynchronisé.
+- **Resynchronisation** (DEC-T13) : à la reconnexion, le client transmet son curseur (dernier `seq`) ; le Core rejoue les événements manqués depuis le journal borné (DEC-V24) ; au-delà de la borne, le client se réconcilie par GET.
 
 ## 11. Plugins subprocess (cohérence garantie)
 

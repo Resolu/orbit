@@ -6,7 +6,7 @@
 | **Phase** | 02 — Plugin System |
 | **Ordre** | 12 / 51 |
 | **Prérequis** | 00-03 VALIDATED · 02-02 VALIDATED |
-| **Statut** | À faire |
+| **Statut** | VALIDATED |
 
 ## 1. Rappel du contexte projet
 

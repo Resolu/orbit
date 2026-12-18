@@ -6,7 +6,7 @@
 | **Phase** | 01 — Fondations |
 | **Ordre** | 8 / 51 |
 | **Prérequis** | 00-03 VALIDATED · 01-02 VALIDATED |
-| **Statut** | À faire |
+| **Statut** | VALIDATED |
 
 ## 1. Rappel du contexte projet
 

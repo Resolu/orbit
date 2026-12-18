@@ -16,7 +16,7 @@ Un plugin ne doit jamais donner l'impression d'être une application étrangère
 |---|---|---|---|
 | 1. Design Tokens | `tokens.json`, variables CSS `--orbit-*` | Orbit (core) | Tout le monde |
 | 2. Core Components | Catalogue de composants/* | Orbit (core) | Orbit + plugins |
-| 3. Shared Components | Composants transverses non génériques mais mutualisés (ex. Agent Card, PR Row), promus depuis les plugins | Orbit (revue des plugins) | Orbit + plugins |
+| 3. Shared Components | Composants transverses non génériques mais mutualisés (ex. Ref Display, Consumer Access List, Request Card — `components/shared.md`), promus depuis les plugins | Orbit (revue des plugins) | Orbit + plugins |
 | 4. Plugin Components | Composants spécifiques à un domaine de plugin | Plugin | Le plugin seul |
 | 5. Plugin Layouts | Agencements de vues du plugin, construits sur les patterns/layouts d'Orbit | Plugin | Le plugin seul |
 

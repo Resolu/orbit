@@ -6,7 +6,7 @@
 | **Phase** | 02 — Plugin System |
 | **Ordre** | 10 / 51 |
 | **Prérequis** | 00-03 VALIDATED · 01-06 VALIDATED · décisions de `prompts/reports/decisions-journal.md` disponibles (DEC-P03) |
-| **Statut** | À faire |
+| **Statut** | VALIDATED |
 
 ## 1. Rappel du contexte projet
 
@@ -32,7 +32,7 @@ Sinon : **BLOCKED**.
 
 ## 5. Tâches à réaliser
 
-1. **JSON Schema v1** : fichier `schemas/manifest/orbit-plugin-manifest.schema.json` (emplacement exact selon la structure de 01-01, embarqué comme ressource du paquet `core/`), couvrant **intégralement** les champs de arch. 05 §3 — identité (`apiVersion: 1`, `id` regex, `name`, `version`, `description`, `author`, `homepage`, `license`), compatibilité (`orbit.min`/`orbit.max`, `sdk.min`), point d'entrée (`entry.module`, `entry.factory`), exécution (`runtime.mode`), dépendances (`dependencies.python/packages/system`), permissions recommandées, capacités (`kind: api|tool|mcp|generic`), `ui` (routes + navigation), `config` (schema + defaults), `recommends` — avec `additionalProperties: false` et les contraintes de longueur/format du tableau §3. Le schéma est versionné avec `apiVersion`.
+1. **JSON Schema v1** : fichier `schemas/manifest/orbit-plugin-manifest.schema.json` (emplacement exact selon la structure de 01-01, embarqué comme ressource du paquet `core/`), couvrant **intégralement** les champs de arch. 05 §3 — identité (`apiVersion: 1`, `id` regex, `name`, `version`, `description`, `author`, `homepage`, `license`), compatibilité (`orbit.min`/`orbit.max`, `sdk.min`), point d'entrée (`entry.module`, `entry.factory`), exécution (`runtime.mode`), dépendances (`dependencies.python/packages/system`), permissions recommandées, capacités (`kind: api|tool|mcp|generic`), `ui` (routes + navigation), `config` (schema + defaults), `recommends` — avec `additionalProperties: false` et les contraintes de longueur/format du tableau §3. Le schéma est versionné avec `apiVersion`. **Compléments à couvrir (audit 00-01)** : `runtime.cpu_heavy` (référencé par arch. 09 §2.1 mais absent de arch. 05 §3 — correction proposée A5) et les ajouts UI-EVOL-03 (`ui.navigation[].permission`, `ui.notifications[].targets`) ; le schéma de arch. 05 §4 n'est qu'un extrait — c'est ce prompt qui produit le schéma intégral, seul livrable de référence.
 2. **Parseur YAML sûr** : chargement avec parseur en mode safe (aucun type exécutable), puis **normalisation des types** (DEC-P03 : neutraliser les surprises YAML — booléens `yes/no`, dates, octaux) avant validation ; la revalidation par le schéma après normalisation est la garantie finale.
 3. **Modèle de manifeste** : classe `PluginManifest` typée (pydantic) instanciée après validation, immuable, exposant les champs normalisés (versions en objets SemVer).
 4. **Les cinq contrôles de validation** (arch. 05 §6), successifs, chacun produisant une cause lisible en cas d'échec :

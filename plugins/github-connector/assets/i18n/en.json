@@ -1,0 +1,7 @@
+{
+  "view.main.title": "Pull requests",
+  "view.main.description": "Simulated pull requests tracked by the connector.",
+  "view.main.greeting": "Tracked pull requests",
+  "lifecycle.started": "GitHub connector synchronised",
+  "lifecycle.stopped": "GitHub connector stopped"
+}

@@ -6,7 +6,7 @@
 | **Phase** | 07 — API Gateway |
 | **Ordre** | 36 / 51 |
 | **Prérequis** | 03-01 VALIDATED · 05-02 VALIDATED · 00-03 VALIDATED |
-| **Statut** | À faire |
+| **Statut** | VALIDATED (2026-12-11) |
 
 ## 1. Rappel du contexte projet
 

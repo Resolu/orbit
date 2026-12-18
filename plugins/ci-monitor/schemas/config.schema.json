@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://orbit.local/plugins/ci-monitor/config.schema.json",
+  "title": "CI Monitor configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "poll_interval_seconds": {
+      "type": "number",
+      "minimum": 1,
+      "description": "Interval between two scheduled feed refreshes."
+    },
+    "feed_contract": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Name of the generic capability contract consumed (never a provider identity)."
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "description": "Maximum number of pull requests requested per invocation."
+    }
+  },
+  "required": ["poll_interval_seconds", "feed_contract", "limit"]
+}

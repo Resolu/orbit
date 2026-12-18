@@ -6,8 +6,8 @@ Philosophie : **fluide et moderne**. Une animation informe (état, opération, t
 
 - **ANIM-004 (MUST)** — Chaque animation a un patron nommé (liste §3). Interdit d'inventer une durée ou une courbe hors tokens, interdit de faire bouger un élément sans patron.
 - **ANIM-005 (MUST)** — Animations autorisées uniquement sur : `opacity`, `transform` (translate, scale), `color`/`background-color`/`border-color`, `box-shadow`, et `width`/`height` des progress bars. Tout le reste (layout animé, top/left) est interdit hors justification de performance mesurée.
-- **ANIM-006 (MUST)** — Le mouvement est court et local : une interaction utilisateur reçoit son feedback en ≤ `duration.base` (200 ms). Passé ce délai, le retour passe par un état persistant (spinner, toast), pas par une animation plus longue.
-- **ANIM-007 (MUST)** — `prefers-reduced-motion: reduce` : les translations/scales/pulses sont remplacées par un fondu `duration.instant` ou un changement d'état immédiat. Les spinners restent (indicateur fonctionnel) mais deviennent statiques avec un libellé « In progress » quand possible.
+- **ANIM-006 (MUST)** — Renvoi : voir UX-002 (feedback ≤ 200 ms) — même règle, ID canonique UX-002 (`principles/ux-principles.md`).
+- **ANIM-007 (MUST)** — Renvoi : voir ANIM-002 (prefers-reduced-motion) — même règle, ID canonique ANIM-002 (`tokens/README.md` §8).
 - **ANIM-008 (MUST)** — Un état permanent (running, en attente de données) doit avoir une représentation statique lisible : l'animation de pulse/spinner est un renfort, jamais l'unique signal (déclinaison de ANIM-003). Un point cyan sans libellé ne suffit pas à dire « running ».
 
 ## 2. Interdictions
@@ -49,8 +49,8 @@ Philosophie : **fluide et moderne**. Une animation informe (état, opération, t
 | ANIM-001/002/003 | Voir tokens/README.md §8 | MUST |
 | ANIM-004 | Patrons nommés fermés | MUST |
 | ANIM-005 | Propriétés animables limitées | MUST |
-| ANIM-006 | Feedback ≤ 200 ms | MUST |
-| ANIM-007 | prefers-reduced-motion | MUST |
+| ANIM-006 | Renvoi : voir UX-002 | MUST |
+| ANIM-007 | Renvoi : voir ANIM-002 | MUST |
 | ANIM-008 | État permanent lisible statiquement | MUST |
 | ANIM-009 | Effets interdits | MUST |
 | ANIM-010 | Pas d'animation bloquante | MUST |

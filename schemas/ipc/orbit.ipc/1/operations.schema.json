@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://orbit.dev/schemas/ipc/orbit.ipc/1/operations.schema.json",
+  "title": "orbit.ipc/1 operation catalogue",
+  "description": "Human-readable catalogue of the operations of the six families. The executable runtime contract is orbit.ipc.schema.METHOD_SPECS; both are versioned together under orbit.ipc/1.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "protocol": { "const": "orbit.ipc/1" },
+    "families": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lifecycle": { "$ref": "#/$defs/ops" },
+        "registry": { "$ref": "#/$defs/ops" },
+        "invoke": { "$ref": "#/$defs/ops" },
+        "sdk": { "$ref": "#/$defs/ops" },
+        "health": { "$ref": "#/$defs/ops" },
+        "log": { "$ref": "#/$defs/ops" }
+      },
+      "required": ["lifecycle", "registry", "invoke", "sdk", "health", "log"]
+    }
+  },
+  "required": ["protocol", "families"],
+  "$defs": {
+    "ops": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "direction": { "enum": ["core-to-host", "host-to-core", "both"] },
+          "kind": { "enum": ["request", "notification"] },
+          "auth": { "const": "token+session" },
+          "bounded": { "type": "boolean" }
+        },
+        "required": ["direction", "kind", "auth", "bounded"]
+      }
+    }
+  }
+}

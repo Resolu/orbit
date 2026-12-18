@@ -6,7 +6,7 @@
 | **Phase** | 12 — Validation globale |
 | **Ordre** | 49 / 51 |
 | **Prérequis** | 00-03, 06-02, 07-01, 08-03, 09-03 VALIDATED ; décisions de `prompts/reports/decisions-journal.md` disponibles |
-| **Statut** | À faire |
+| **Statut** | VALIDATED (2026-12-11) |
 
 ## 1. Rappel du contexte projet
 

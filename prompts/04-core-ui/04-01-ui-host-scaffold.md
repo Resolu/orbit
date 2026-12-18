@@ -6,7 +6,7 @@
 | **Phase** | 04 — Core UI |
 | **Ordre** | 21 / 51 |
 | **Prérequis** | 03-02 VALIDATED · décisions de `prompts/reports/decisions-journal.md` disponibles (OQ-02 framework frontend : **tranchée — Vue 3 + TypeScript + Vite**, `DEC-T01` dans `documentation/technology/10-technology-decisions.md`) |
-| **Statut** | À faire |
+| **Statut** | VALIDATED |
 
 ## 1. Rappel du contexte projet
 

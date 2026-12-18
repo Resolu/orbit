@@ -185,7 +185,7 @@ Cette séquence est identique pour les plugins in-process et subprocess — pour
 | Latence | Microsecondes | Millisecondes |
 | Adéquation v1 (plugins locaux) | Suffisante | Surdimensionnée |
 
-Recommandation : bus mémoire, sémantique **au-moins-une-fois pour les abonnés sains, best-effort en cas de crash**, avec un registre d'événements borné en taille pour le diagnostic. L'évolution vers un broker ou une persistance sélective est OQ-06 ; l'interface `IEventBus` est conçue pour ne pas l'exclure.
+Recommandation : bus mémoire, sémantique **au-moins-une-fois pour les abonnés sains, best-effort en cas de crash**, avec un registre d'événements borné en taille pour le diagnostic. L'évolution vers un broker ou une persistance sélective est tranchée (DEC-V24 : bus mémoire + journal borné, broker externe reporté) ; l'interface `IEventBus` est conçue pour ne pas l'exclure.
 
 ### 5.3 Conception du bus
 
@@ -208,6 +208,27 @@ Recommandation : bus mémoire, sémantique **au-moins-une-fois pour les abonnés
 - Cible : chaque plugin (in-process et subprocess) a une politique de santé : heartbeat attendu, délais, seuils.
 - Méthodes de détection (16) : exceptions remontées aux proxys, échecs de heartbeat, échecs de health check déclarés par le plugin, lag de boucle, (subprocess) sortie de processus, consommation mémoire/CPU.
 - Actions automatiques configurables par plugin : alerter → redémarrer (Stop + Start) → désactiver après N échecs consécutifs. Jamais de redémarrage pendant une transition en cours (06§8).
+
+## 7bis. NotificationCenter (détail)
+
+Composant `+ NotificationCenter` du §1 (UI-EVOL-01, UI-DEC-P07) : réception des notifications et demandes d'action émises via le SDK (`ctx.ui.notify`, identité vérifiée), persistance dans `data/core/orbit.db` ([15 §6](15-configuration-and-storage.md)), diffusion vers l'UI (événements `core.notification.created`, `core.notification.request.resolved`). Il ne répond jamais lui-même aux demandes : la réponse est relayée au plugin émetteur via l'EventBus (CUI-1308).
+
+**Routes d'administration HTTP** (réservées à l'UI/CLI, sous l'espace `/api/core/` de [10 §4](10-api-gateway.md)) :
+
+| Route | Usage |
+|---|---|
+| `GET /api/core/notifications` | Liste paginée, filtres : état (non lues/toutes), source, catégorie, niveau, priorité, période, état de demande (CUI-1305) |
+| `GET /api/core/notifications/{id}` | Détail d'une notification ou demande, y compris la décision (`answered_at`, `answered_by`, CUI-1311) |
+| `POST /api/core/notifications/read` | Marquage lu / non lu par lot |
+| `POST /api/core/notifications/{id}/respond` | Réponse à une demande d'action ; une seule réponse valide, rejet idempotent des réponses ultérieures (CUI-1309) ; relais au plugin émetteur |
+
+**Permission d'abonnement aux événements** : l'abonnement aux événements `core.notification.*` est soumis à la politique par défaut de [12 §3](12-permissions-and-authorization.md) (refus par défaut, configurable) ; la diffusion vers les clients UI passe par le canal `/api/core/events` ([10 §10bis](10-api-gateway.md), DEC-T05), filtré par permissions côté Core.
+
+**Politiques d'affichage et d'expiration (sommaire)** — la spécification détaillée côté UI est dans [`../ui/13-notifications.md`](../ui/13-notifications.md) :
+
+- **Affichage** : piloté par la priorité `low` / `normal` / `critical` (CUI-1306 — centre + toast, modale pour les demandes critiques) ; anti-spam par agrégation (source, type) ; réglages utilisateur par plugin (CUI-1314) ; le contenu est rendu en texte pur, jamais exécutable (CUI-1302).
+- **Expiration** : les demandes d'action portent un `expires_at` fixé par le plugin émetteur, appliqué par le Core (seuls le Core et le plugin émetteur quittent `Pending` sans réponse humaine — CUI-1310) ; à expiration, la demande passe `expired` et le plugin émetteur est notifié (CUI-1312).
+- **Rétention** : configurable — défaut proposé 30 jours pour les informatives, décisions humaines conservées jusqu'à purge explicite (CUI-1315).
 
 ## 8. Dépendances entre composants (règles)
 

@@ -106,21 +106,21 @@ Plugins / github-connector / Permissions
 
 | ID | Titre | Niveau |
 |---|---|---|
-| CUI-301 | Structure de navigation de référence | PROPOSED |
+| CUI-301 | Structure de navigation de référence | VALIDATED |
 | CUI-302 | Ordre des sections Core fixe, plugins triés alphabétiquement | MUST |
 | CUI-303 | Sections Core collapsibles, état mémorisé | MUST |
 | CUI-304 | Badges : demandes en attente seulement | MUST |
 | CUI-305 | Distinction Core/plugins par l'en-tête de section « PLUGINS » | MUST |
 | CUI-306 | Nav secondaire si ≥ 3 sous-vues, sinon Tabs | MUST |
-| CUI-307 | Index de recherche dans les quatre groupes SEARCH-002 | PROPOSED |
+| CUI-307 | Index de recherche dans les cinq groupes SEARCH-002 | VALIDATED |
 | CUI-308 | Index reconstruit à chaque changement d'écosystème | MUST |
 | CUI-309 | La recherche respecte les permissions, revérifiées côté Core | MUST |
-| CUI-310 | Enregistrement d'éléments de recherche par plugin | PROPOSED |
+| CUI-310 | Enregistrement d'éléments de recherche par plugin | VALIDATED |
 | CUI-311 | Résultat indisponible : disabled + action de remplacement | MUST |
-| CUI-312 | Convention de routes natives + namespace plugins | PROPOSED |
+| CUI-312 | Convention de routes natives + namespace plugins | VALIDATED |
 | CUI-313 | Racines natives réservées ; collision plugin rejetée | MUST |
 | CUI-314 | Deep-linking et restauration de contexte | MUST |
 | CUI-315 | Route inconnue : page « Not found » native | MUST |
 | CUI-316 | Fil d'Ariane incluant le plugin pour les pages de plugins | MUST |
 | CUI-317 | Entrée non autorisée masquée ; URL directe → « Not authorized » | MUST |
-| CUI-318 | Permission d'affichage déclarée au manifeste | PROPOSED |
+| CUI-318 | Permission d'affichage déclarée au manifeste | VALIDATED |

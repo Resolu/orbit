@@ -1,0 +1,79 @@
+/* Global base is part of the host design-system implementation: only tokens. */
+
+:root {
+  font-family: var(--orbit-font-sans);
+  font-size: var(--orbit-type-body-md-size);
+  line-height: var(--orbit-type-body-md-line-height);
+  color: var(--orbit-color-text-primary);
+  background-color: var(--orbit-color-background-primary);
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* LAYOUT-017: the shell never scrolls; only inner zones do. */
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+/* A11Y-004/005: never remove the 2 px focus ring. */
+:focus-visible {
+  outline: var(--orbit-border-width-thick) solid var(--orbit-color-border-focus);
+  outline-offset: var(--orbit-space-half);
+}
+
+@keyframes orbit-shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* SEARCH-004: direct-navigation target flash (1.5 s, accent tint token). */
+.orbit-search-highlight {
+  background-color: var(--orbit-color-accent-tint) !important;
+  transition: background-color var(--orbit-animation-duration-slow)
+    var(--orbit-animation-easing-standard);
+}
+
+.orbit-search-selected {
+  box-shadow: inset var(--orbit-border-width-thick) 0 0 var(--orbit-color-action-primary-bg);
+}
+
+/* ANIM-002 / CUI-1810: every animation is disabled or becomes a static state. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Mirrored runtime state from useReducedMotion (A11Y-014). */
+[data-reduced-motion='true'],
+[data-reduced-motion='true'] *,
+[data-reduced-motion='true'] *::before,
+[data-reduced-motion='true'] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}

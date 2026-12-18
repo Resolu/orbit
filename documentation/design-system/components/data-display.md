@@ -102,7 +102,7 @@ Badge, Status Indicator, Tooltip, Avatar, Progress Bar, Progress Ring, Skeleton 
 **8-9 États/Interactions** — Statique ; action principale unique (Button), liens secondaires éventuels en Tertiary. L'état vide est annoncé : `aria-live="polite"` sur le conteneur.
 **10-11** — Compact : icône 24 px, description une ligne. Incorrect : zone vide silencieuse sans explication ; correct : titre + description + action. Incorrect : icône emoji (ICON-007).
 
-- **COMP-EMPTY-001 (MUST)** — Structure : icône Lucide 32 px `color.text.muted` + titre `type.title.md` + description ≤ 2 lignes `type.body.sm` + au plus une action Button (ICON-002, ICON-007).
+- **COMP-EMPTY-001 (MUST)** — Structure : icône Lucide 32 px `color.text.muted` + titre `type.title.md` + description ≤ 2 lignes `type.body.sm` + au plus une action Button (ICON-002, ICON-007). L'action est Secondaire par défaut ; primaire uniquement si elle est la raison d'être de la vue (EMPTY-003).
 - **COMP-EMPTY-002 (MUST)** — Trois variantes sémantiques : première utilisation (action de création), aucun résultat (action de réinitialisation des filtres), vide sans action — jamais d'empty state sans explication.
 - **COMP-EMPTY-003 (MUST)** — Annoncé via `aria-live="polite"` ; la zone vide conserve le même padding vertical que le contenu chargé (pas de saut).
 
@@ -127,7 +127,7 @@ Badge, Status Indicator, Tooltip, Avatar, Progress Bar, Progress Ring, Skeleton 
 **3 Variantes** — Global (multi-sources, avec origine) ; par objet (sans origine).
 **4-5 Dimensions/Espacements** — Items : 44 px (2 lignes), padding horizontal `space.4` ; avatar/icône 20 px, gap `space.3` ; séparées par `color.border.subtle`.
 **6-7 Couleurs/Typographie** — Hover `color.surface.hover` ; texte d'événement : `type.body.sm` `color.text.primary` avec entités en `color.text.link` (objet cliquable) ; horodatage : `type.caption` `color.text.muted`.
-**8-9 États/Interactions** — Loading : 6 items skeletons ; vide : Empty State (COMP-EMPTY-002) ; échec partiel : événements disponibles + bandeau (UX-010). Le nouvel item entre seul en `slide-in` (ANIM-011) ; pause de l'auto-scroll quand l'utilisateur remonte (voir STREAM-003). Clic sur une entité : navigation (UX-001).
+**8-9 États/Interactions** — Loading : 5 items skeletons (EMPTY-002) ; vide : Empty State (COMP-EMPTY-002) ; échec partiel : événements disponibles + bandeau (UX-010). Le nouvel item entre seul en `slide-in` (ANIM-011) ; pause de l'auto-scroll quand l'utilisateur remonte (voir STREAM-003). Clic sur une entité : navigation (UX-001).
 **10-11** — Compact : 36 px par item. Incorrect : feed qui pousse le contenu sous l'utilisateur pendant sa lecture ; correct : ancrage bas + bouton « N nouveaux ».
 
 - **FEED-001 (MUST)** — Item : source (avatar/icône 20 px) + événement `type.body.sm` (entités cliquables `color.text.link`) + horodatage relatif `type.caption`.
@@ -142,14 +142,14 @@ Badge, Status Indicator, Tooltip, Avatar, Progress Bar, Progress Ring, Skeleton 
 **4-5 Dimensions/Espacements** — Fond `color.background.inset` + bordure `color.border.subtle` (niveau 0i, COLOR-009), radius `radius.lg`, padding `space.3`. Toolbar au-dessus : hauteur 36 px (recherche, niveau, auto-scroll, copier). Lignes : `layout.row.height.compact` (28 px).
 **6 Couleurs** — Texte : `color.text.primary` ; timestamps et métadonnées : `color.text.muted` ; niveaux : error `color.feedback.error.fg`, warn `color.feedback.warning.fg`, info `color.text.secondary`, debug `color.text.muted` (triade COLOR-003 pour error/warn).
 **7 Typographie** — `type.mono.md` (`font.mono` obligatoire, TYPO-001), `tabular-nums` pour les timestamps, sélection activée (TYPO-010).
-**8-9 États/Interactions** — Loading : skeletons de lignes ; vide : Empty State ; erreur de flux : bandeau inline (UX-010). Recherche : Search Input (SEARCH-001), matches surlignés fond `rgba(59,158,255,0.12)` + navigation entre matches (`Enter` suivant). Auto-scroll : activé par défaut en fin de flux, suspendu dès que l'utilisateur remonte (FEED-002). Filtrage par niveau : Button Group Segmented ou Select. Copie : sélection + bouton `copy` (TYPO-003). Virtualisation obligatoire au-delà de 500 lignes (TABLE-008).
+**8-9 États/Interactions** — Loading : skeletons de lignes ; vide : Empty State ; erreur de flux : bandeau inline (UX-010). Recherche : Search Input (SEARCH-001), matches surlignés fond `rgba(59,158,255,0.12)` + navigation entre matches (`Enter` suivant). Auto-scroll : activé par défaut en fin de flux, suspendu dès que l'utilisateur remonte (FEED-002). Filtrage par niveau : Button Group Segmented ou Select. Copie : sélection + bouton `copy` (TYPO-003). Virtualisation de rendu au-delà de 500 lignes — seuil dérogatoire au seuil général DATA-001 (> 200 lignes), justifié par le débit des flux en continu (rétention bornée, LOG-005).
 **10-11** — Compact : `type.mono.sm`, toolbar 28 px. Incorrect : logs en `font.sans` ; correct : mono (TYPO-001). Incorrect : niveau marqué par couleur seule ; correct : préfixe texte ERROR/WARN (COLOR-006).
 
 - **LOG-001 (MUST)** — Conteneur niveau 0i : fond `color.background.inset`, bordure `color.border.subtle`, texte `type.mono.md`, sélectionnable (TYPO-001, TYPO-010, COLOR-009).
 - **LOG-002 (MUST)** — Niveaux error/warn/info/debug : couleur + préfixe texte explicite ; timestamps en tête de ligne, `tabular-nums`.
 - **LOG-003 (MUST)** — Auto-scroll en fin de flux par défaut, suspendu au remontée utilisateur, bouton de retour au bas (« N nouvelles lignes ») ; jamais de défilement forcé pendant la lecture.
 - **LOG-004 (MUST)** — Recherche intégrée (debounce 300 ms, matches surlignés tint accent, navigation `Enter`), filtre par niveau, copie de sélection (SEARCH-001, TYPO-003).
-- **LOG-005 (MUST)** — Virtualisation de rendu au-delà de 500 lignes ; rétention bornée (les lignes les plus anciennes sont paginées, pas accumulées).
+- **LOG-005 (MUST)** — Virtualisation de rendu au-delà de 500 lignes — seuil dérogatoire au seuil général DATA-001 (> 200 lignes), justifié par le débit des flux en continu ; rétention bornée (les lignes les plus anciennes sont paginées, pas accumulées).
 
 ## 11. Code Block
 

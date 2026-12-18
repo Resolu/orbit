@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://orbit.local/plugins/github-connector/capabilities/pr-feed.v2.schema.json",
+  "title": "pr-feed contract v2",
+  "description": "Pull-request feed exchanged between plugins through the CapabilityRegistry (ARCH-003).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items", "total"],
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["number", "title", "author", "state"],
+        "properties": {
+          "number": { "type": "integer", "minimum": 1 },
+          "title": { "type": "string" },
+          "author": { "type": "string" },
+          "state": { "type": "string" },
+          "labels": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "total": { "type": "integer", "minimum": 0 },
+    "generated_at": { "type": "string" }
+  }
+}

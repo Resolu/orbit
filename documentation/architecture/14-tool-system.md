@@ -2,9 +2,9 @@
 
 ## 1. Rôle
 
-Le système d'outils fournit un **catalogue de fonctions réutilisables** invocables par les plugins (et, via MCP, par les clients extérieurs). Il répond au mandat §12 : outils natifs fournis par le Core, outils fournis par les plugins, activation par plugin, vérification à chaque usage.
+Le système d'outils fournit un **catalogue de fonctions réutilisables** invocables par les plugins (et, via MCP, par les clients extérieurs). Il répond au mandat §12 (VALIDATED — DEC-V16) : outils natifs fournis par le Core, outils fournis par les plugins, activation par plugin, vérification à chaque usage.
 
-Décision structurante (VALIDATED — DEC-P12) : **un outil natif est un outil comme les autres**, fourni par le fournisseur virtuel `core` et enregistré dans le même ToolRegistry. Aucun chemin de code privilégié : les plugins d'Outor — et le Core lui-même pour l'UI — passent par le même contrat. Conséquence : extraire plus tard un outil natif en plugin ne change rien au mécanisme.
+Décision structurante (VALIDATED — DEC-P12) : **un outil natif est un outil comme les autres**, fourni par le fournisseur virtuel `core` et enregistré dans le même ToolRegistry. Aucun chemin de code privilégié : les plugins d'Orbit — et le Core lui-même pour l'UI — passent par le même contrat. Conséquence : extraire plus tard un outil natif en plugin ne change rien au mécanisme.
 
 **Lecture par contrats (VALIDATED — DEC-P13)** : chaque outil réalise un contrat technique standardisé ; le fournisseur virtuel `core` n'est pas une exception mais le **cas général** du Core fournisseur par défaut des contrats techniques ([11§1.1](11-capability-system.md)). Un plugin peut fournir un outil réalisant le même contrat qu'un outil natif ; la sélection et la substitution relèvent du choix utilisateur par consommation (OQ-13, DEC-V30).
 

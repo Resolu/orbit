@@ -1,0 +1,387 @@
+{
+  "$id": "https://orbit.dev/schemas/manifest/v1/orbit-plugin-manifest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Orbit plugin manifest",
+  "description": "JSON Schema of the orbit.plugin.yaml manifest, apiVersion 1 (arch. 05, DEC-P03). Unknown fields are rejected (additionalProperties: false); evolutions pass through a new apiVersion (arch. 05 \u00a78).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "id",
+    "name",
+    "version",
+    "description",
+    "orbit",
+    "sdk",
+    "entry"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": 1,
+      "description": "Version of the manifest format, locked to the schema version. Higher versions are explicitly rejected by the Core (arch. 05 \u00a78, arch. 18 \u00a73)."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}$",
+      "description": "Unique, immutable plugin identifier, kebab-case, at most 63 characters (MANIFEST-002)."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "Human-readable display name."
+    },
+    "version": {
+      "$ref": "#/$defs/semver",
+      "description": "SemVer 2.0.0 version of the plugin (DEC-P10)."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "description": "One-line description shown to the user."
+    },
+    "author": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "homepage": {
+      "type": "string",
+      "pattern": "^https?://\\S+$",
+      "maxLength": 500
+    },
+    "license": {
+      "type": "string",
+      "maxLength": 100
+    },
+    "orbit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min"],
+      "properties": {
+        "min": {
+          "$ref": "#/$defs/semver",
+          "description": "Minimum Orbit Core version (inclusive)."
+        },
+        "max": {
+          "$ref": "#/$defs/semver",
+          "description": "Maximum Orbit Core version, EXCLUSIVE (MANIFEST-003). Absent means compatible as long as apiVersion is recognised."
+        }
+      }
+    },
+    "sdk": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min"],
+      "properties": {
+        "min": {
+          "$ref": "#/$defs/semver",
+          "description": "Minimum Orbit SDK version required (arch. 18 \u00a72.1)."
+        }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["module", "factory"],
+      "properties": {
+        "module": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.]*$",
+          "maxLength": 200,
+          "description": "Python module importable at the root of the plugin directory."
+        },
+        "factory": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "maxLength": 200,
+          "description": "Symbol of the module returning the plugin instance."
+        }
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": ["in-process", "subprocess"],
+          "default": "in-process",
+          "description": "Execution mode (arch. 09)."
+        },
+        "cpu_heavy": {
+          "type": "boolean",
+          "default": false,
+          "description": "When true, plugin handlers run through an executor by default (CPU cooperation rule, arch. 09 \u00a72.1)."
+        },
+        "python": {
+          "$ref": "#/$defs/versionSpec",
+          "description": "Interpreter required in subprocess mode."
+        },
+        "dependencies": {
+          "$ref": "#/$defs/relativePath",
+          "description": "Requirements file installed in the dedicated venv (subprocess mode)."
+        }
+      }
+    },
+    "dependencies": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "python": {
+          "$ref": "#/$defs/versionSpec",
+          "description": "Python version spec; in in-process mode it must match the Core interpreter."
+        },
+        "packages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name"],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                "maxLength": 100
+              },
+              "version": {
+                "$ref": "#/$defs/versionSpec"
+              },
+              "optional": {
+                "type": "boolean",
+                "default": false
+              }
+            }
+          }
+        },
+        "system": {
+          "type": "array",
+          "description": "External binaries, informational only, not verified automatically in v1 (arch. 19).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name"],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 500
+              }
+            }
+          }
+        }
+      }
+    },
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "recommended": {
+          "type": "array",
+          "description": "Facultative, non-restrictive suggestions shown at installation (DEC-V11); never pre-authorise anything.",
+          "items": {
+            "$ref": "#/$defs/capabilityRef"
+          }
+        }
+      }
+    },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "name"],
+        "properties": {
+          "kind": {
+            "enum": ["api", "tool", "mcp", "generic"],
+            "description": "Standard capability kind (arch. 04 \u00a75, arch. 11 \u00a72)."
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+            "maxLength": 100
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "maxLength": 10,
+            "description": "Major version of the capability contract."
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "MANIFEST-004 (SHOULD): every capability carries a description."
+          },
+          "inputSchema": {
+            "$ref": "#/$defs/relativePath",
+            "description": "Path to a JSON Schema file inside the plugin directory."
+          },
+          "contract": {
+            "$ref": "#/$defs/relativePath",
+            "description": "Path to the payload contract schema (generic capabilities, arch. 11 \u00a72)."
+          }
+        }
+      }
+    },
+    "ui": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "$ref": "#/$defs/semver",
+          "description": "SemVer of the orbit.ui contract expected by the plugin (PLUGIN-API-003)."
+        },
+        "entry": {
+          "type": "string",
+          "pattern": "^orbit://\\S+$",
+          "maxLength": 300,
+          "description": "Root route of the plugin views (orbit:// scheme)."
+        },
+        "navigation": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "label", "route"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9.-]*$",
+                "maxLength": 100
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "icon": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                "maxLength": 50,
+                "description": "Lucide icon identifier (ICON-001, ICON-008)."
+              },
+              "section": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50,
+                "description": "'default' (PLUGINS section) or a secondary section name (PLUGIN-NAV-002)."
+              },
+              "route": {
+                "type": "string",
+                "pattern": "^/\\S*$",
+                "maxLength": 200
+              },
+              "permission": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9._@-]*$",
+                "maxLength": 200,
+                "description": "Permission required to display the view (CUI-318, UI-EVOL-03)."
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "shortcuts": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 50
+                },
+                "uniqueItems": true
+              }
+            }
+          }
+        },
+        "notifications": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "targets"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "targets": {
+                "type": "array",
+                "minItems": 1,
+                "description": "Internal routes declared by the plugin (CUI-1317, UI-EVOL-03).",
+                "items": {
+                  "type": "string",
+                  "pattern": "^/\\S*$",
+                  "maxLength": 200
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "config": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "$ref": "#/$defs/relativePath",
+          "description": "Path to the JSON Schema validating the plugin configuration (arch. 15 \u00a72)."
+        },
+        "defaults": {
+          "type": "object",
+          "description": "Default configuration values."
+        }
+      }
+    },
+    "recommends": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tools": {
+          "type": "array",
+          "description": "Recommended native tools, informational (arch. 14 \u00a74).",
+          "items": {
+            "$ref": "#/$defs/capabilityRef"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "semver": {
+      "type": "string",
+      "description": "Strict SemVer 2.0.0 version string (DEC-P10).",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-((?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\\+([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?$"
+    },
+    "versionSpec": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "Version specification (e.g. '>=3.12', '>=2.5'); interpreted at installation, not here."
+    },
+    "capabilityRef": {
+      "type": "string",
+      "description": "Canonical capability reference '<kind>:<provider>:<name>[@<major>]' (arch. 11 \u00a72).",
+      "pattern": "^(api|tool|mcp|generic|event)(:[A-Za-z0-9][A-Za-z0-9._*\\-]*)+(@[0-9]+)?$",
+      "maxLength": 200
+    },
+    "relativePath": {
+      "type": "string",
+      "description": "Relative path inside the plugin directory (no absolute path, no '..' segment).",
+      "pattern": "^[A-Za-z0-9._][A-Za-z0-9._\\-/]*$",
+      "maxLength": 500,
+      "not": {
+        "pattern": "(^|/)\\.\\.($|/)"
+      }
+    }
+  }
+}

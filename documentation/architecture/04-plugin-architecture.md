@@ -90,7 +90,7 @@ Contraintes de la classe de plugin :
 | Assets | `assets/` | `ctx.resources` | Vie avec le dossier |
 | Configuration | `data/plugins/<id>/config.toml` | `ctx.config` | Survit à la désinstallation |
 | Données persistantes | `data/plugins/<id>/storage.db` | `ctx.storage` | Survit à la désinstallation |
-| Secrets | `data/plugins/<id>/secrets.enc` | `ctx.secrets` (OQ-07) | Survit à la désinstallation |
+| Secrets | `data/plugins/<id>/secrets.enc` | `ctx.secrets` (DEC-V25) | Survit à la désinstallation |
 | Données temporaires | `data/plugins/<id>/tmp/` | `ctx.storage.tmp` | Purgeables à tout moment |
 | Logs | `logs/plugins/<id>/` | Écrits via `ctx.logger` | Rotation |
 

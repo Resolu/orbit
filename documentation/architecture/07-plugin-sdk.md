@@ -147,7 +147,7 @@ class PermissionAccess:
     # Un plugin ne peut JAMAIS s'octroyer une permission (DEC-V11, ARCH-004).
 ```
 
-### 3.10 UI (contrat design system)
+### 3.10 UI (contrat design system — VALIDATED — DEC-V19)
 
 Le sous-contexte `ctx.ui` est aligné sur `documentation/design-system/plugins/component-api.md` : `tokens`, `components`, `icons`, `notify`, `dialogs`, `navigation`, `search`, `status`, `theme`. Le SDK expose le même contrat ; l'implémentation concrète est celle de l'UI Host (DEC-T10 : descriptif déclaratif rendu par le Host). Extensions validées (UI-EVOL-02, commanditaire 2026-11-28) :
 

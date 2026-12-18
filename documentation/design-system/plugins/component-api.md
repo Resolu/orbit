@@ -44,8 +44,8 @@ orbit.ui
 - **PLUGIN-API-006 (MUST)** — Toute confirmation passe par `dialogs.confirm` (UX-005) ; les plugins n'implémentent pas leur propre modale native.
 
 ### navigation
-- `navigation.register({ id, label, icon, route, section })`, `navigation.navigate(routeId, params?)`, `navigation.onNavigate(fn)`.
-- Le breadcrumb, la restauration de contexte (UX-004) et les raccourcis sont gérés par l'hôte.
+- `navigation.register_view({ id, label, icon, route, section?, permission?, title?, description?, shortcuts? })` (contrat `ui/15` §2, UI-EVOL-03), `navigation.navigate(routeId, params?)`, `navigation.onNavigate(fn)`.
+- Le breadcrumb, la restauration de contexte (UX-004) et la validation des raccourcis proposés (`shortcuts`, contre KEYB-001) sont gérés par l'hôte.
 
 ### status
 - `status.render(state, options)` avec les neuf états canoniques de `tokens/README.md` §2.10. Aucun état custom (COLOR-STATE-003).

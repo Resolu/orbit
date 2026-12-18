@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://orbit.dev/schemas/ipc/orbit.ipc/1/families.schema.json",
+  "title": "orbit.ipc/1 message families",
+  "description": "The six closed families of orbit.ipc/1. A new method in an existing family is a MINOR revision; a new family or a breaking shape change requires a new protocol id.",
+  "type": "object",
+  "properties": {
+    "lifecycle": {
+      "type": "array",
+      "items": { "enum": ["initialize", "start", "pause", "resume", "stop", "destroy"] }
+    },
+    "registry": {
+      "type": "array",
+      "items": { "enum": ["registerRoute", "registerTool", "registerMcp", "registerView", "unregister"] }
+    },
+    "invoke": { "type": "array", "items": { "enum": ["call"] } },
+    "sdk": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "storage.get", "storage.set", "storage.delete", "storage.query",
+          "storage.tx_begin", "storage.tx_commit", "storage.tx_rollback",
+          "storage.blob_put", "storage.blob_get", "storage.blob_path",
+          "storage.tmp_write", "storage.tmp_read", "storage.tmp_path",
+          "storage.tmp_clear", "storage.stop",
+          "config.values", "config.get", "config.changed",
+          "events.publish", "events.subscribe", "events.unsubscribe", "events.deliver",
+          "resource.read_bytes", "resource.read_text", "resource.exists", "resource.stamp",
+          "lifecycle.state"
+        ]
+      }
+    },
+    "health": { "type": "array", "items": { "enum": ["heartbeat", "report"] } },
+    "log": { "type": "array", "items": { "enum": ["emit"] } }
+  },
+  "required": ["lifecycle", "registry", "invoke", "sdk", "health", "log"],
+  "additionalProperties": false,
+  "$defs": {
+    "methodName": {
+      "type": "string",
+      "pattern": "^(lifecycle/(initialize|start|pause|resume|stop|destroy)|registry/(registerRoute|registerTool|registerMcp|registerView|unregister)|invoke/call|sdk/(storage\\.[a-z_]+|config\\.[a-z]+|events\\.[a-z]+|resource\\.[a-z_]+|lifecycle\\.state)|health/(heartbeat|report)|log/emit)$"
+    }
+  }
+}

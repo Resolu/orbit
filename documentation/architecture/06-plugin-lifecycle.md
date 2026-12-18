@@ -11,6 +11,7 @@
 | `InstalledInvalid` | Dossier présent mais manifeste/structure invalides | oui | oui |
 | `Disabled` | Installé, activable, volontairement à l'arrêt (état durable) | oui | oui |
 | `Active` | En service : capacités exposées, API répond, événements publiés | oui | oui |
+| `Paused` | En pause : travail utile suspendu, capacités indisponibles (`CapabilityUnavailable`, 11§6), ressources conservées ; reprise par Resume | oui | oui |
 | `UninstalledData` | Dossier supprimé, données conservées (DEC-V17) | non | oui |
 
 ### 1.2 États transitoires et d'échec

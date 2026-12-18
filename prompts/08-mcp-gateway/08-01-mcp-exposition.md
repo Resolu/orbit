@@ -6,7 +6,7 @@
 | **Phase** | 08 — MCP Gateway |
 | **Ordre** | 39 / 51 |
 | **Prérequis** | 05-02 VALIDATED · 00-03 VALIDATED · décision OQ-05 disponible dans `prompts/reports/decisions-journal.md` |
-| **Statut** | À faire |
+| **Statut** | VALIDATED (2026-12-11) |
 
 ## 1. Rappel du contexte projet
 

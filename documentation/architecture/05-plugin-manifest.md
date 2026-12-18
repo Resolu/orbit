@@ -125,12 +125,13 @@ recommends:
 | `sdk.min` | oui | SemVer | Refus si SDK du Core plus ancien |
 | `entry.module`, `entry.factory` | oui | symboles Python | Chargement (06) |
 | `runtime.mode` | non (défaut `in-process`) | enum | RuntimeManager (09) |
+| `runtime.cpu_heavy` | non (défaut `false`) | booléen | Si vrai, les handlers du plugin sont exécutés via executor par défaut (règle de coopération CPU, 09 §2.1) |
 | `dependencies.python` | conditionnel | spec de version | Vérification au chargement / création du venv |
 | `dependencies.packages` | conditionnel | liste nom+spec, `optional` | Installation dans le venv ou vérification de l'env partagé (08§5) |
 | `dependencies.system` | non | informationnel | Affiché à l'installation ; **non vérifié automatiquement en v1** (19) |
 | `permissions.recommended` | non | liste de `CapabilityRef` | Suggestions à l'installation ; jamais contraignantes (DEC-V11) |
 | `capabilities[]` | non | voir §4 | Enregistrement dans les registres à l'activation |
-| `ui` | non | routes + navigation | Contrôle par l'UiBridge ; conforme PLUGIN-NAV-001, V-36 |
+| `ui` | non | routes + navigation | Contrôle par l'UiBridge ; conforme PLUGIN-NAV-001, V-36 (DEC-V19) |
 | `ui.navigation[].permission` | non | référence de permission | Vue masquée si non satisfaite (CUI-318, UI-DEC-P10 / UI-EVOL-03) ; ajout optionnel rétrocompatible (18 §2) |
 | `ui.notifications[].targets` | non | liste de routes internes validées | Seules cibles utilisables par les notifications du plugin (CUI-1317, UI-EVOL-03) ; le Core refuse une cible non déclarée |
 | `config.schema` | non | chemin de JSON Schema | Validation de la configuration du plugin (15) |
@@ -176,10 +177,12 @@ Le Core publie `schemas/manifest/orbit-plugin-manifest.schema.json` (versionné 
     "runtime": {
       "type": "object",
       "properties": {
-        "mode": { "enum": ["in-process", "subprocess"] }
+        "mode": { "enum": ["in-process", "subprocess"] },
+        "cpu_heavy": { "type": "boolean" }
       }
     }
-    // capabilities, ui, config, permissions : définis intégralement dans le schéma v1
+    // capabilities, ui, config, permissions : définis intégralement dans le
+    // schéma complet, rédigé à l'implémentation (prompt 02-01, qui en est le livrable)
   },
   "$defs": { "semver": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$" } },
   "additionalProperties": false

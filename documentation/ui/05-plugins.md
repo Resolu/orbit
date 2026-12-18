@@ -148,7 +148,7 @@ Formulaire **généré du schéma déclaré** (`config.schema`, arch. 15 §2) : 
 
 | ID | Titre | Niveau |
 |---|---|---|
-| CUI-501 | Mapping états plugin → 9 états canoniques | PROPOSED |
+| CUI-501 | Mapping états plugin → 9 états canoniques | VALIDATED |
 | CUI-502 | Transition unique visible, actions concurrentes désactivées | MUST |
 | CUI-503 | Actions indisponibles désactivées + tooltip, jamais masquées | MUST |
 | CUI-504 | Désactivation retire les pages de la navigation en direct | MUST |

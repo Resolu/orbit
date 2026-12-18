@@ -6,7 +6,7 @@
 | **Phase** | 10 — Monitoring et supervision avancée |
 | **Ordre** | 45 / 51 |
 | **Prérequis** | 02-04 VALIDATED · 00-03 VALIDATED |
-| **Statut** | À faire |
+| **Statut** | VALIDATED (2026-12-11) |
 
 ## 1. Rappel du contexte projet
 

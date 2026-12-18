@@ -1,0 +1,12 @@
+# Rust build output (Tauri/cargo)
+target/
+
+# Generated Tauri schemas and mobile projects
+src-tauri/gen/
+
+# Frontend assets copied from dist/desktop/web (13-01); never duplicated in git.
+dist/*
+!dist/.gitignore
+
+# Bundle output
+src-tauri/target/

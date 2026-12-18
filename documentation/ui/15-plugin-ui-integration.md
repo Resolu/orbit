@@ -1,6 +1,6 @@
 # 15 — Intégration des pages des plugins
 
-Le mécanisme qui permet à un plugin d'ajouter ses pages à l'interface **sans aucune modification du Core UI** (ARCH-005). Contrats sources : manifeste `ui` (arch. 05 §2), `ctx.ui` / UiBridge (arch. 07 §3.10), design system `plugins/*` (PLUGIN-NAV-*, PLUGIN-API-*, PLUGIN-ISO-*).
+Le mécanisme qui permet à un plugin d'ajouter ses pages à l'interface **sans aucune modification du Core UI** (ARCH-005). Contrats sources : manifeste `ui` (arch. 05 §2), `ctx.ui` / UiBridge (arch. 07 §3.10), design system `plugins/*` (PLUGIN-NAV-*, PLUGIN-API-*, PLUGIN-ISO-*). Le rendu des vues suit le mécanisme **DEC-T10** (descriptif déclaratif JSON rendu par le Host) ; sa spécification détaillée est un livrable dédié (`view-descriptor-spec.md`, prompt 03-06) — ce document couvre l'enregistrement et le retrait des vues, pas le format de rendu.
 
 ## 1. Vue d'ensemble
 
@@ -89,6 +89,7 @@ Le système de design partagé est le catalogue du design system, fourni aux plu
 - Fondations et tokens : lecture seule, résolus au rendu, thémables (PLUGIN-API-004, PLUGIN-ISO-002).
 - Core Components : obligation d'usage (COMP-USE-001, PLUGIN-002) ; Plugin Components autorisés pour le domaine (PLUGIN-003) sur les fondations.
 - Isolation bidirectionnelle : scoping CSS, pas de mutation du DOM hors racine, superpositions via l'API (PLUGIN-ISO-001..008).
+- Rendu des vues : mécanisme **DEC-T10** — descriptif déclaratif JSON rendu par le Host avec les composants du design system, isolation CSS (PLUGIN-ISO-*) ; spécification détaillée du descriptif : `view-descriptor-spec.md` (prompt 03-06).
 - Confirmations, toasts, notifications, navigation : **toujours les services du Core** (`dialogs.confirm`, `notify`, `navigation`) — un plugin n'implémente jamais ses propres modales, toasts ou historique (PLUGIN-API-006, PLUGIN-NAV-001, CUI-1302).
 - Détail de mise en œuvre : [16-design-system.md](16-design-system.md) §3.
 

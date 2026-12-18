@@ -22,6 +22,13 @@ Le Log Viewer pose son contenu sur `background.inset` (COLOR-009), texte `type.m
 - **DATA-008 (MUST)** — Toute liste (Data List, Activity Feed, résultats de recherche) applique DATA-001 au-delà de 200 items : même seuil, même marge, même exigence de fluidité. Les listes groupées virtualisent par groupe (les en-têtes de groupe restent collants avec `z.sticky`).
 - **DATA-009 (MUST)** — Un export volumineux (> 1 000 lignes ou > 2 s estimées) est traité comme une opération très longue (ASYNC-006) : déclenchement immédiat, indicateur de progression dans le panneau d'activités, toast à la fin avec action « Reveal file ». Le bouton d'export ne devient jamais bloquant (pas d'état loading longue durée sur le bouton) ; il est désactivé pendant l'export en cours avec tooltip « Export in progress ».
 
+## 4. Compositions documentées (pas de nouveaux composants)
+
+Les deux éléments d'interface ci-dessus ne sont pas des composants du catalogue : ce sont des **compositions documentées de composants existants** (COMP-USE-001/002), implémentées uniquement avec les composants et tokens listés.
+
+- **Chips de filtres actifs** (DATA-003, DATA-006) : Badge (BADGE-001..003) en variante cliquable/filtre (BADGE-004), libellé `type.caption` ; retrait du filtre par Icon Button de fermeture (BTN-008, `aria-label` obligatoire) ; couleur selon COLOR-STATE-001 quand la chip porte un niveau (LOG).
+- **Bouton flottant « Resume follow »** (DATA-005) : Button compact (BTN-001..003) portant un Badge de compteur (BADGE-003, pill `radius.full`), flottant en bas à droite de la zone, au-dessus du contenu (superposition conforme LAYOUT-Z-001) ; disparaît au retour en fin de flux (reprise du suivi).
+
 ## Registre des règles
 
 | ID | Titre | Niveau |

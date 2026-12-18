@@ -6,7 +6,7 @@
 | **Phase** | 05 — Système de permissions |
 | **Ordre** | 29 / 51 |
 | **Prérequis** | 03-01 VALIDATED · 00-03 VALIDATED |
-| **Statut** | À faire |
+| **Statut** | VALIDATED |
 
 ## 1. Rappel du contexte projet
 

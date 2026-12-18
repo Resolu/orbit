@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://orbit.local/plugins/hello-world/config.schema.json",
+  "title": "Hello World Plugin Configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "greeting": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Greeting message logged and emitted on startup."
+    },
+    "tick_interval_seconds": {
+      "type": "number",
+      "minimum": 0.05,
+      "description": "Interval in seconds between background heartbeat ticks."
+    }
+  },
+  "required": ["greeting"]
+}

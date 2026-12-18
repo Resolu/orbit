@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://orbit.local/plugins/github-connector/capabilities/github.sync.schema.json",
+  "title": "github.sync input",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {}
+}

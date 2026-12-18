@@ -47,7 +47,7 @@ flowchart TB
 | Audit append-only | Accès **et refus** journalisés (PERM-007) |
 | Outils `dangerous` (ex. shell) | Interdits par défaut ; autorisation explicite, audit systématique, restrictions d'environnement (TOOL-002) |
 | Pas de fuite d'erreurs | Pas de stack trace ni chemin système dans les réponses (API-ERR-002) |
-| Secrets | Jamais dans les manifestes ni la configuration ; `ctx.secrets` chiffré (OQ-07) ; jamais loggés (masquage dans le LoggingSystem) |
+| Secrets | Jamais dans les manifestes ni la configuration ; `ctx.secrets` chiffré (DEC-V25) ; jamais loggés (masquage dans le LoggingSystem) |
 
 ## 5. Risques liés aux processus externes (subprocess et MCP externe)
 
