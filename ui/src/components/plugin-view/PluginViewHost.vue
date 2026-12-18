@@ -61,6 +61,7 @@ import { useRouterStore } from '@/stores/router'
 import { useToastStore } from '@/stores/toasts'
 
 import PluginViewErrorBoundary from './PluginViewErrorBoundary.vue'
+import PluginWebViewHost from './PluginWebViewHost.vue'
 import ViewNodeRenderer from './ViewNodeRenderer.vue'
 import { adoptHostStyles } from './shadow-styles'
 import {
@@ -94,8 +95,17 @@ const descriptor = shallowRef<ViewDescriptor | null>(null)
 const catalog = ref<ViewI18nCatalog>({})
 const payloads = ref<Record<string, unknown>>({})
 
+/** 15-04: `renderer: web` mounts the sandboxed web host instead of the descriptor renderer. */
+const isWebView = computed(() => props.view.renderer === 'web')
+/** CUI-1505 replacement state of a web view (the declarative one uses `phase`). */
+const webUnavailable = ref(false)
+/** Remount key of the web host: a retry starts a new session and iframe. */
+const webKey = ref(0)
+
 const api: ViewDescriptorApi = props.api ?? new HttpViewDescriptorApi()
-const events: ViewEventsSource | null = props.events ?? createEventsSafely()
+// A web view has no descriptor subscriptions: no events connection is opened.
+const events: ViewEventsSource | null =
+  props.events ?? (isWebView.value ? null : createEventsSafely())
 
 function createEventsSafely(): ViewEventsSource | null {
   try {
@@ -312,6 +322,9 @@ provideViewRenderContext(renderContext)
 let detachEvents: (() => void) | null = null
 
 onMounted(() => {
+  // 15-04: a web view owns its session and iframe; the descriptor pipeline
+  // stays untouched for the declarative mode.
+  if (isWebView.value) return
   void load()
   if (events !== null) {
     detachEvents = events.subscribe((event) => {
@@ -359,6 +372,10 @@ function onCoreEvent(event: UiEventEnvelope): void {
 watch(
   () => navigation.pluginState(props.view.pluginId),
   (state) => {
+    if (isWebView.value) {
+      if (state !== 'active') webUnavailable.value = true
+      return
+    }
     if (state !== 'active' && phase.value !== 'loading') phase.value = 'gone'
   },
 )
@@ -366,6 +383,10 @@ watch(
 watch(
   () => navigation.views.some((candidate) => candidate.viewId === props.view.viewId),
   (stillRegistered) => {
+    if (isWebView.value) {
+      if (!stillRegistered) webUnavailable.value = true
+      return
+    }
     if (!stillRegistered && phase.value !== 'loading') phase.value = 'gone'
   },
 )
@@ -383,6 +404,12 @@ function goLogs(): void {
 }
 
 function retry(): void {
+  if (isWebView.value) {
+    phase.value = 'loading'
+    webUnavailable.value = false
+    webKey.value += 1
+    return
+  }
   void load()
 }
 </script>
@@ -394,41 +421,58 @@ function retry(): void {
     data-page="plugin-view"
     :data-plugin="view.pluginId"
   >
-    <DsLoadingState v-if="phase === 'loading'" :label="translate('pluginView.loading')" />
-
-    <!-- CUI-1505: the plugin just went away while the user is on the page. -->
-    <template v-else-if="phase === 'gone'">
-      <slot name="unavailable" :plugin-label="pluginLabel" :plugin-id="view.pluginId" />
+    <!-- 15-04: web views mount the sandboxed iframe host; the declarative
+         pipeline below is untouched when `renderer` is absent/declarative. -->
+    <template v-if="isWebView">
+      <PluginViewErrorBoundary
+        v-if="phase === 'error'"
+        :plugin-label="pluginLabel"
+        @retry="retry"
+        @open-logs="goLogs"
+      />
+      <template v-else-if="webUnavailable">
+        <slot name="unavailable" :plugin-label="pluginLabel" :plugin-id="view.pluginId" />
+      </template>
+      <PluginWebViewHost v-else :key="webKey" :view="view" />
     </template>
-
-    <PluginViewErrorBoundary
-      v-else-if="phase === 'error'"
-      :plugin-label="pluginLabel"
-      @retry="retry"
-      @open-logs="goLogs"
-    />
 
     <template v-else>
-      <div ref="rootEl" class="plugin-view-host__shadow">
-        <Teleport v-if="shadowRootEl !== null" :to="shadowRootEl">
-          <div v-if="descriptor !== null" class="pv-stack">
-            <ViewNodeRenderer :node="descriptor.root" />
-          </div>
-        </Teleport>
-      </div>
-    </template>
+      <DsLoadingState v-if="phase === 'loading'" :label="translate('pluginView.loading')" />
 
-    <!-- PLUGIN-API-006: the only confirmation modal of a plugin view. -->
-    <DsConfirmationDialog
-      :open="pendingConfirm !== null"
-      :title="pendingConfirm?.input.title ?? ''"
-      :description="pendingConfirm?.input.description ?? ''"
-      :confirm-label="pendingConfirm?.input.confirmLabel ?? ''"
-      :cancel-label="pendingConfirm?.input.cancelLabel ?? ''"
-      :danger="pendingConfirm?.input.danger ?? false"
-      @confirm="onConfirmDialogConfirm"
-      @cancel="onConfirmDialogCancel"
-    />
+      <!-- CUI-1505: the plugin just went away while the user is on the page. -->
+      <template v-else-if="phase === 'gone'">
+        <slot name="unavailable" :plugin-label="pluginLabel" :plugin-id="view.pluginId" />
+      </template>
+
+      <PluginViewErrorBoundary
+        v-else-if="phase === 'error'"
+        :plugin-label="pluginLabel"
+        @retry="retry"
+        @open-logs="goLogs"
+      />
+
+      <template v-else>
+        <div ref="rootEl" class="plugin-view-host__shadow">
+          <Teleport v-if="shadowRootEl !== null" :to="shadowRootEl">
+            <div v-if="descriptor !== null" class="pv-stack">
+              <ViewNodeRenderer :node="descriptor.root" />
+            </div>
+          </Teleport>
+        </div>
+      </template>
+
+      <!-- PLUGIN-API-006: the only confirmation modal of a plugin view. -->
+      <DsConfirmationDialog
+        :open="pendingConfirm !== null"
+        :title="pendingConfirm?.input.title ?? ''"
+        :description="pendingConfirm?.input.description ?? ''"
+        :confirm-label="pendingConfirm?.input.confirmLabel ?? ''"
+        :cancel-label="pendingConfirm?.input.cancelLabel ?? ''"
+        :danger="pendingConfirm?.input.danger ?? false"
+        @confirm="onConfirmDialogConfirm"
+        @cancel="onConfirmDialogCancel"
+      />
+    </template>
   </section>
 </template>
 

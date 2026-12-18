@@ -6,7 +6,7 @@
 | **Phase** | 15 — Extensibilité de l'UI des plugins |
 | **Ordre** | 61 / 68 |
 | **Prérequis** | 15-03 VALIDATED · 04-07 VALIDATED |
-| **Statut** | À faire |
+| **Statut** | VALIDATED (2026-12-18, revue orchestrateur : 54 Vitest ciblés rejoués, typecheck/lint verts, bridge.js syntaxe OK, sandbox vérifié) |
 
 ## 1. Rappel du contexte projet
 

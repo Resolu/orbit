@@ -19,10 +19,14 @@
   var port = null;
   var sequence = 0;
   var pending = Object.create(null);
+  var queued = [];
+  var readyState = false;
   var themeListeners = [];
   var eventListeners = Object.create(null);
   var currentTheme = null;
   var closed = false;
+  // The runtime never replaces a global the page already defined (§6.8).
+  var existingOrbit = global.orbit !== undefined && global.orbit !== null;
 
   var readyResolve;
   var readyReject;
@@ -68,6 +72,11 @@
       clearTimeout(entry.timer);
       entry.reject(error);
     });
+    queued.forEach(function (entry) {
+      clearTimeout(entry.timer);
+      entry.reject(error);
+    });
+    queued = [];
     readyReject(error);
     if (port !== null) {
       try {
@@ -79,7 +88,7 @@
     }
   }
 
-  function request(method, params) {
+  function sendRequest(method, params, timeoutMs) {
     if (closed || port === null) {
       return Promise.reject({
         code: "BRIDGE_SESSION_CLOSED",
@@ -97,6 +106,7 @@
       });
     }
     var id = newId();
+    var delay = typeof timeoutMs === "number" && timeoutMs > 0 ? timeoutMs : REQUEST_TIMEOUT_MS;
     return new Promise(function (resolve, reject) {
       var timer = setTimeout(function () {
         delete pending[id];
@@ -106,7 +116,7 @@
           retryable: true,
           details: { method: method }
         });
-      }, REQUEST_TIMEOUT_MS);
+      }, delay);
       pending[id] = { resolve: resolve, reject: reject, timer: timer };
       if (
         !post({
@@ -125,6 +135,67 @@
           details: {}
         });
       }
+    });
+  }
+
+  function flushQueue() {
+    if (readyState) {
+      return;
+    }
+    readyState = true;
+    var entries = queued;
+    queued = [];
+    entries.forEach(function (entry) {
+      clearTimeout(entry.timer);
+      sendRequest(entry.method, entry.params, entry.timeoutMs).then(entry.resolve, entry.reject);
+    });
+  }
+
+  function request(method, params, timeoutMs) {
+    if (closed) {
+      return Promise.reject({
+        code: "BRIDGE_SESSION_CLOSED",
+        message: "The bridge session is closed.",
+        retryable: false,
+        details: {}
+      });
+    }
+    if (readyState && port !== null) {
+      return sendRequest(method, params, timeoutMs);
+    }
+    // Calls before `ready` are queued (<= 32, 5 s max) then rejected
+    // BRIDGE_NOT_READY (15-01 §6.8), never silently dropped.
+    return new Promise(function (resolve, reject) {
+      if (queued.length >= MAX_PENDING) {
+        reject({
+          code: "BRIDGE_RATE_LIMITED",
+          message: "Too many queued bridge requests.",
+          retryable: true,
+          details: {}
+        });
+        return;
+      }
+      var entry = {
+        method: method,
+        params: params,
+        timeoutMs: timeoutMs,
+        resolve: resolve,
+        reject: reject,
+        timer: null
+      };
+      entry.timer = setTimeout(function () {
+        var index = queued.indexOf(entry);
+        if (index >= 0) {
+          queued.splice(index, 1);
+        }
+        reject({
+          code: "BRIDGE_NOT_READY",
+          message: "The bridge runtime is not ready yet.",
+          retryable: true,
+          details: { method: method }
+        });
+      }, 5000);
+      queued.push(entry);
     });
   }
 
@@ -248,11 +319,29 @@
     if (typeof port.start === "function") {
       port.start();
     }
-    request("ui.ready", { bridge_version: BRIDGE_VERSION }).then(
+    if (existingOrbit) {
+      // A pre-existing `window.orbit` is a protocol violation: signal it and
+      // never overwrite the page global.
+      post({
+        orbit: PROTOCOL,
+        kind: "notice",
+        method: "protocol.violation",
+        params: { code: "BRIDGE_PROTOCOL_VIOLATION" }
+      });
+      readyReject({
+        code: "BRIDGE_PROTOCOL_VIOLATION",
+        message: "window.orbit already exists.",
+        retryable: false,
+        details: {}
+      });
+      return;
+    }
+    sendRequest("ui.ready", { bridge_version: BRIDGE_VERSION }, 10000).then(
       function (result) {
         if (result && result.theme) {
           applyTheme(result.theme);
         }
+        flushQueue();
         readyResolve(result || {});
       },
       function (error) {
@@ -261,50 +350,52 @@
     );
   }
 
-  global.orbit = {
-    version: BRIDGE_VERSION,
-    protocol: PROTOCOL,
-    ready: ready,
-    request: request,
-    theme: {
-      get: function () {
-        return currentTheme;
-      },
-      onChange: function (listener) {
-        if (typeof listener === "function") {
-          themeListeners.push(listener);
+  if (!existingOrbit) {
+    global.orbit = {
+      version: BRIDGE_VERSION,
+      protocol: PROTOCOL,
+      ready: ready,
+      request: request,
+      theme: {
+        get: function () {
+          return currentTheme;
+        },
+        onChange: function (listener) {
+          if (typeof listener === "function") {
+            themeListeners.push(listener);
+          }
+          return function () {
+            var index = themeListeners.indexOf(listener);
+            if (index >= 0) {
+              themeListeners.splice(index, 1);
+            }
+          };
         }
+      },
+      on: function (type, listener) {
+        if (typeof type !== "string" || typeof listener !== "function") {
+          return function () {};
+        }
+        (eventListeners[type] = eventListeners[type] || []).push(listener);
         return function () {
-          var index = themeListeners.indexOf(listener);
+          var listeners = eventListeners[type] || [];
+          var index = listeners.indexOf(listener);
           if (index >= 0) {
-            themeListeners.splice(index, 1);
+            listeners.splice(index, 1);
           }
         };
+      },
+      resize: function (height) {
+        var bounded = Math.max(120, Math.min(4000, Math.round(Number(height) || 0)));
+        post({
+          orbit: PROTOCOL,
+          kind: "notice",
+          method: "ui.resize",
+          params: { height: bounded }
+        });
       }
-    },
-    on: function (type, listener) {
-      if (typeof type !== "string" || typeof listener !== "function") {
-        return function () {};
-      }
-      (eventListeners[type] = eventListeners[type] || []).push(listener);
-      return function () {
-        var listeners = eventListeners[type] || [];
-        var index = listeners.indexOf(listener);
-        if (index >= 0) {
-          listeners.splice(index, 1);
-        }
-      };
-    },
-    resize: function (height) {
-      var bounded = Math.max(120, Math.min(4000, Math.round(Number(height) || 0)));
-      post({
-        orbit: PROTOCOL,
-        kind: "notice",
-        method: "ui.resize",
-        params: { height: bounded }
-      });
-    }
-  };
+    };
+  }
 
   global.addEventListener("message", onWindowMessage);
   global.addEventListener("pagehide", function () {

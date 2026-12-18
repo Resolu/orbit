@@ -588,6 +588,42 @@ export const en = {
   'pluginView.action.unavailable': 'The service {capability} is not available in this host.',
   'pluginView.action.unreachable': 'The target view is not registered.',
 
+  // 15-04 — sandboxed web view host and parent-side bridge.
+  'pluginWeb.loading': 'Opening the plugin view…',
+  'pluginWeb.badge': 'Plugin content',
+  'pluginWeb.error.retry': 'Retry',
+  'pluginWeb.error.auth.title': 'Authentication required',
+  'pluginWeb.error.auth.description':
+    'The Core refused the web session: add or renew the loopback token in Settings > Connection, then retry.',
+  'pluginWeb.error.auth.action': 'Open Settings > Connection',
+  'pluginWeb.error.permission.title': 'View not permitted',
+  'pluginWeb.error.permission.description':
+    'You are not allowed to open this plugin view. The permission is re-evaluated by the Core at every navigation.',
+  'pluginWeb.error.notFound.title': 'View unavailable',
+  'pluginWeb.error.notFound.description':
+    'This view is no longer registered, or the plugin is not installed. It cannot be opened.',
+  'pluginWeb.error.inactive.title': 'Plugin inactive',
+  'pluginWeb.error.inactive.description':
+    'The plugin providing this view is stopped, paused or disabled. Reactivate it from its detail page, then retry.',
+  'pluginWeb.error.network.title': 'Core unreachable',
+  'pluginWeb.error.network.description':
+    'The web session could not be opened. Check the connection to the Core and retry.',
+  'pluginWeb.error.handshake.title': 'This view could not connect to Orbit',
+  'pluginWeb.error.handshake.description':
+    'The web runtime did not answer within 10 seconds. Retry opens a new session.',
+  'pluginWeb.error.noEntry.title': 'View unavailable',
+  'pluginWeb.error.noEntry.description':
+    'This web view declares no entry page. Check the plugin manifest.',
+  'pluginWeb.error.bridge.title': 'The bridge session was closed',
+  'pluginWeb.error.bridge.description':
+    'The plugin view violated the bridge protocol or exceeded its limits. Retry opens a new session.',
+  'pluginWeb.error.renew.title': 'The session expired',
+  'pluginWeb.error.renew.description':
+    'The web session could not be renewed. Retry opens a new session.',
+  'pluginWeb.error.unknown.title': 'View unavailable',
+  'pluginWeb.error.unknown.description':
+    'The web view could not be opened. Retry, or check the plugin details if the problem persists.',
+
   // 05-04 — permissions page (/permissions, ui 08).
   'permissions.description': 'Grants, pending access requests and the authorization audit.',
   'permissions.action.grant': 'Grant permission',
