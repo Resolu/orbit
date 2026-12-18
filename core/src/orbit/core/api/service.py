@@ -935,6 +935,8 @@ class CoreAdminApi(Service):
                     title=view.title,
                     description=view.description,
                     ui_version=view.ui_version,
+                    renderer=view.renderer,
+                    web_entry=view.web_entry,
                 )
                 for view in self._registered_views(plugin_id)
             ],
@@ -988,6 +990,8 @@ class CoreAdminApi(Service):
                     title=view.title,
                     description=view.description,
                     ui_version=view.ui_version,
+                    renderer=view.renderer,
+                    web_entry=view.web_entry,
                 )
                 for view in registered
             ],

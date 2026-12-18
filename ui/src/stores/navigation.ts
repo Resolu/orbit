@@ -41,6 +41,8 @@ function toPluginView(event: NavigationEventPayload): PluginView {
     description: event.description,
     shortcuts: [...event.shortcuts],
     uiVersion: event.ui_version,
+    renderer: event.renderer,
+    ...(event.web_entry !== null ? { webEntry: event.web_entry } : {}),
   }
 }
 
@@ -170,6 +172,8 @@ export const useNavigationStore = defineStore('navigation', () => {
       title: string | null
       description: string | null
       ui_version: string
+      renderer?: 'declarative' | 'web'
+      web_entry?: string | null
     }[],
     pluginStatesSnapshot: Record<string, PluginState> = {},
   ): void {
@@ -187,6 +191,8 @@ export const useNavigationStore = defineStore('navigation', () => {
         description: view.description,
         shortcuts: [],
         uiVersion: view.ui_version,
+        renderer: view.renderer ?? 'declarative',
+        ...(view.web_entry ? { webEntry: view.web_entry } : {}),
       })),
     )
     // Applied after setViews: the view projection rebuilds the states map

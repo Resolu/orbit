@@ -6,7 +6,7 @@
 | **Phase** | 15 — Extensibilité de l'UI des plugins |
 | **Ordre** | 59 / 68 |
 | **Prérequis** | 15-01 VALIDATED · 03-02 VALIDATED · 02-01 VALIDATED |
-| **Statut** | À faire |
+| **Statut** | VALIDATED (2026-12-18, revue orchestrateur : 35 tests Python + 4 tests UI rejoués, lint vert, suite complète agent 1 697 passed, UI 420 passed) |
 
 ## 1. Rappel du contexte projet
 

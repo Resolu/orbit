@@ -340,6 +340,10 @@ class UiNavigationChangedData(BaseModel):
     description: str | None = None
     shortcuts: tuple[str, ...] = ()
     ui_version: str
+    #: Rendering mode of the view (15-02); a payload without it stays
+    #: declarative. ``web_entry`` is metadata only, never a ticket or content.
+    renderer: Literal["declarative", "web"] = "declarative"
+    web_entry: str | None = None
 
 
 class CapabilityRegisteredData(BaseModel):

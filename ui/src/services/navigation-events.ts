@@ -58,7 +58,6 @@ export function createCoreNavigationSource(
   }
 }
 
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -82,6 +81,10 @@ export function parseNavigationEvent(raw: unknown): NavigationEventPayload | nul
   const section = raw['section']
   const shortcuts = raw['shortcuts']
   const uiVersion = raw['ui_version']
+  // Additive 15-02 fields: an older Core payload without them stays
+  // declarative (WEB-001), never an implicit web view.
+  const renderer = raw['renderer'] ?? 'declarative'
+  const webEntry = raw['web_entry'] ?? null
   if (operation !== 'added' && operation !== 'removed') return null
   if (typeof pluginId !== 'string' || pluginId.length === 0) return null
   if (typeof viewId !== 'string' || viewId.length === 0) return null
@@ -96,6 +99,9 @@ export function parseNavigationEvent(raw: unknown): NavigationEventPayload | nul
   if (!optionalString(raw['permission'])) return null
   if (!optionalString(raw['title'])) return null
   if (!optionalString(raw['description'])) return null
+  if (renderer !== 'declarative' && renderer !== 'web') return null
+  if (!optionalString(webEntry)) return null
+  if (renderer === 'web' && (typeof webEntry !== 'string' || webEntry.length === 0)) return null
   return {
     operation,
     plugin_id: pluginId,
@@ -109,5 +115,7 @@ export function parseNavigationEvent(raw: unknown): NavigationEventPayload | nul
     description: raw['description'] as string | null,
     shortcuts: shortcuts as string[],
     ui_version: uiVersion,
+    renderer,
+    web_entry: webEntry as string | null,
   }
 }

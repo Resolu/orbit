@@ -8,6 +8,14 @@
 import type { IconName } from '@/icons/registry'
 import type { TranslationKey } from '@/i18n'
 
+/**
+ * Rendering mode of a plugin view (15-01 §3.1, WEB-001). `declarative` lets
+ * the Host render an `orbit.view/N` descriptor; `web` mounts the plugin's
+ * own assets in a sandboxed iframe (15-04). A view without a renderer is
+ * declarative.
+ */
+export type ViewRenderer = 'declarative' | 'web'
+
 /** Payload published by `UiBridge` on every navigation mutation (03-02). */
 export interface NavigationEventPayload {
   operation: 'added' | 'removed'
@@ -22,6 +30,10 @@ export interface NavigationEventPayload {
   description: string | null
   shortcuts: readonly string[]
   ui_version: string
+  /** Rendering mode (15-02); absent in pre-15 payloads means declarative. */
+  renderer: ViewRenderer
+  /** Entry page relative to the asset root for a web view, else null. */
+  web_entry: string | null
 }
 
 /** Navigation-only projection of one registered plugin view (CUI-1502). */
@@ -39,6 +51,10 @@ export interface PluginView {
   description: string | null
   shortcuts: readonly string[]
   uiVersion: string
+  /** Rendering mode (15-02); a missing value is declarative. */
+  renderer?: ViewRenderer
+  /** Entry page relative to the asset root for a web view. */
+  webEntry?: string
 }
 
 /** Installed-plugin object shown in the palette "Objects" group. */

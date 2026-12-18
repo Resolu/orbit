@@ -17,7 +17,6 @@ from typing import Any
 
 from orbit.core.events.bus import EventBus, EventBusError
 from orbit.core.manifest.model import NavigationItem, PluginManifest
-from orbit.core.manifest.validation import KNOWN_STANDARD_ICONS
 from orbit.core.ui.version import ORBIT_UI_MAJOR, ORBIT_UI_VERSION
 from orbit.sdk.ui import CANONICAL_SHORTCUTS, NavigationView
 
@@ -47,6 +46,12 @@ class RegisteredView:
     description: str | None
     shortcuts: tuple[str, ...]
     ui_version: str
+    #: Rendering mode of the view (15-02): ``declarative`` or ``web``. The Host
+    #: only needs it to choose its component (15-04), never the asset content.
+    renderer: str = "declarative"
+    #: Entry page relative to the asset root for a web view, else ``None``.
+    #: Never a ticket, a token or an asset body.
+    web_entry: str | None = None
 
     def as_payload(self, operation: str) -> dict[str, Any]:
         """Stable event payload consumed by the UI Host (04-03/04-07)."""
@@ -63,6 +68,8 @@ class RegisteredView:
             "description": self.description,
             "shortcuts": list(self.shortcuts),
             "ui_version": self.ui_version,
+            "renderer": self.renderer,
+            "web_entry": self.web_entry,
         }
 
 
@@ -133,6 +140,7 @@ class UiBridge(IUiBridge):
                     f"View {view.id!r} route {view.route!r} differs from its manifest "
                     f"declaration {declaration.route!r} (MANIFEST-001)"
                 )
+            renderer, web_entry = self._check_renderer(plugin_id, view, declaration)
             icon = self._resolve_icon(plugin_id, view, declaration)
             shortcuts = self._validate_shortcuts(view.shortcuts)
             registered = RegisteredView(
@@ -151,6 +159,8 @@ class UiBridge(IUiBridge):
                 ),
                 shortcuts=shortcuts or self._validate_shortcuts(declaration.shortcuts),
                 ui_version=view.ui_version,
+                renderer=renderer,
+                web_entry=web_entry,
             )
             try:
                 self._publish(registered, "added")
@@ -240,6 +250,36 @@ class UiBridge(IUiBridge):
             )
         return candidates[0]
 
+    @staticmethod
+    def _check_renderer(
+        plugin_id: str, view: NavigationView, declaration: NavigationItem
+    ) -> tuple[str, str | None]:
+        """Enforce manifest ↔ registration coherence of the rendering mode.
+
+        Returns the confirmed ``(renderer, web_entry)``. Only metadata is
+        compared (WEB-003, MANIFEST-001): never asset content, a ticket or a
+        token.
+        """
+        if declaration.renderer != view.renderer:
+            raise UiBridgeError(
+                f"View {view.id!r} of plugin {plugin_id!r} registers renderer "
+                f"{view.renderer!r} but its manifest declares {declaration.renderer!r} "
+                "(MANIFEST-001/WEB-003)"
+            )
+        if view.renderer != "web":
+            return view.renderer, None
+        if view.web is None or declaration.web is None:
+            raise UiBridgeError(
+                f"View {view.id!r} of plugin {plugin_id!r} is web but misses its web "
+                "declaration on one side (MANIFEST-001/WEB-003)"
+            )
+        if view.web.entry != declaration.web.entry:
+            raise UiBridgeError(
+                f"View {view.id!r} registers entry {view.web.entry!r} but its manifest "
+                f"declares {declaration.web.entry!r} (MANIFEST-001/WEB-003)"
+            )
+        return view.renderer, view.web.entry
+
     def _resolve_icon(
         self, plugin_id: str, view: NavigationView, declaration: NavigationItem
     ) -> str:
@@ -252,6 +292,10 @@ class UiBridge(IUiBridge):
                 view.id,
             )
             return "puzzle"
+        # Imported lazily: ``orbit.core.ui`` is imported by the manifest
+        # validation, which must not re-enter the bridge while initialising.
+        from orbit.core.manifest.validation import KNOWN_STANDARD_ICONS
+
         reason: str | None = None
         if declared_icon != candidate:
             reason = "the SDK icon differs from the manifest declaration"

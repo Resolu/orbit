@@ -99,6 +99,7 @@ from orbit.sdk.ui import (
     NavigationView,
     UiAccess,
     UiRegistrationError,
+    WebView,
 )
 from orbit.sdk.version import SDK_VERSION
 
@@ -177,5 +178,6 @@ __all__ = [
     "UiRegistrationError",
     "Unsubscribe",
     "ValidationFailed",
+    "WebView",
     "__version__",
 ]

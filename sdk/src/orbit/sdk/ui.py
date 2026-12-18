@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from orbit.sdk.errors import (
@@ -26,11 +27,15 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ACTION_STYLES",
+    "BRIDGE_CAPABILITIES",
+    "BRIDGE_MAJOR",
+    "BRIDGE_VERSION",
     "UI_VERSION",
     "NavigationView",
     "NotificationAccess",
     "UiAccess",
     "UiRegistrationError",
+    "WebView",
 ]
 
 logger = logging.getLogger("orbit.sdk.ui")
@@ -44,8 +49,135 @@ NOTIFICATION_PRIORITIES: frozenset[str] = frozenset({"low", "normal", "critical"
 #: Action styles accepted by an interactive request (ui 13 §1, 09-02).
 ACTION_STYLES: frozenset[str] = frozenset({"primary", "danger", "neutral"})
 
-UI_VERSION = "1.0.0"
+UI_VERSION = "1.1.0"
+
+#: Major version of the ``orbit.ui.bridge`` protocol (15-01 §6.10). The
+#: manifest declares the major it requires (``web.bridge_version``); a view
+#: requiring another major is refused, never degraded silently.
+BRIDGE_MAJOR = 1
+BRIDGE_VERSION = str(BRIDGE_MAJOR)
+
+#: Closed set of bridge capabilities a web view may declare (15-01 §6.5).
+#: This is the **single source** of the set: the Core manifest validation,
+#: the UiBridge and the future bridge runtime all consume it from here
+#: (ARCH-002: the Core imports the SDK, never the opposite). ``theme`` is
+#: accepted because the validated contract example declares it, but the
+#: theme is a base service always available read-only (BRIDGE-009): declaring
+#: it grants nothing extra. Every other entry maps to one service of §6.5.
+BRIDGE_CAPABILITIES: frozenset[str] = frozenset(
+    {
+        "theme",
+        "navigate",
+        "notify",
+        "dialogs",
+        "events",
+        "actions",
+        "api",
+        "config.read",
+        "config.write",
+        "clipboard",
+    }
+)
+
+_ASSET_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_BRIDGE_VERSION_RE = re.compile(r"^[0-9]+$")
 _VIEW_ID_RE = re.compile(r"^[a-z][a-z0-9.-]*$")
+
+#: Maximum lengths of the web declaration fields (15-01 §3.2).
+WEB_ASSETS_MAX_LENGTH = 128
+WEB_ENTRY_MAX_LENGTH = 512
+WEB_TITLE_MAX_LENGTH = 120
+
+
+def _validate_relative_path(value: str, field_name: str, *, max_length: int) -> None:
+    """Reject anything but a relative ``/``-separated path of safe segments.
+
+    Shared by the SDK and the Core manifest validation: no absolute path, no
+    ``.``/``..`` segment, no backslash, no NUL and no empty segment (15-01
+    §3.2, §5.5).
+    """
+    if not isinstance(value, str) or not value or len(value) > max_length:
+        raise ValueError(
+            f"{field_name} must be a non-empty string of at most {max_length} characters"
+        )
+    if "\x00" in value or "\\" in value:
+        raise ValueError(f"{field_name} must not contain NUL or a backslash")
+    if value.startswith("/"):
+        raise ValueError(f"{field_name} must be relative, not absolute")
+    for segment in value.split("/"):
+        if not segment or _ASSET_SEGMENT_RE.fullmatch(segment) is None:
+            raise ValueError(
+                f"{field_name} segment {segment!r} is invalid: expected [A-Za-z0-9._-]+"
+            )
+        if segment in {".", ".."}:
+            raise ValueError(f"{field_name} must not contain '.' or '..' segments")
+
+
+def validate_bridge_capabilities(capabilities: Iterable[str]) -> tuple[str, ...]:
+    """Validate a ``web.bridge`` declaration and return it as a tuple.
+
+    Every capability must belong to the closed set :data:`BRIDGE_CAPABILITIES`
+    and appear at most once; ``config.write`` requires ``config.read``
+    (15-01 §3.2 rule 3, §6.5).
+
+    Raises:
+        ValueError: With a readable cause for the first offending entry.
+    """
+    values = tuple(capabilities)
+    for capability in values:
+        if capability not in BRIDGE_CAPABILITIES:
+            raise ValueError(
+                f"Unknown bridge capability {capability!r}; expected one of "
+                f"{sorted(BRIDGE_CAPABILITIES)}"
+            )
+    duplicates = sorted({value for value in values if values.count(value) > 1})
+    if duplicates:
+        raise ValueError(f"Duplicate bridge capability declaration: {duplicates}")
+    if "config.write" in values and "config.read" not in values:
+        raise ValueError("Bridge capability 'config.write' requires 'config.read'")
+    return values
+
+
+def validate_bridge_version(value: str) -> str:
+    """Validate the major version of the bridge required by a web view."""
+    if not isinstance(value, str) or _BRIDGE_VERSION_RE.fullmatch(value) is None:
+        raise ValueError("bridge_version must be a numeric major version string such as '1'")
+    if int(value) != BRIDGE_MAJOR:
+        raise ValueError(
+            f"bridge_version {value!r} is incompatible: this Orbit provides "
+            f"orbit.ui.bridge/{BRIDGE_MAJOR} (PLUGIN-API-003)"
+        )
+    return value
+
+
+@dataclass(frozen=True, slots=True)
+class WebView:
+    """Web-mode parameters of one navigation view (15-01 §3.2, 15-02).
+
+    ``entry`` is relative to ``assets``; the asset root is relative to the
+    plugin directory.  This is metadata only: no asset content, no ticket and
+    no token ever crosses this object.
+    """
+
+    entry: str
+    assets: str = "web"
+    bridge: tuple[str, ...] = ()
+    bridge_version: str = BRIDGE_VERSION
+    title: str | None = None
+
+    def __post_init__(self) -> None:
+        _validate_relative_path(self.assets, "web.assets", max_length=WEB_ASSETS_MAX_LENGTH)
+        _validate_relative_path(self.entry, "web.entry", max_length=WEB_ENTRY_MAX_LENGTH)
+        if PurePosixPath(self.entry).suffix != ".html":
+            raise ValueError("web.entry must be a .html file")
+        object.__setattr__(self, "bridge", validate_bridge_capabilities(self.bridge))
+        validate_bridge_version(self.bridge_version)
+        if self.title is not None:
+            if not isinstance(self.title, str) or not self.title.strip():
+                raise ValueError("web.title must not be blank")
+            if len(self.title) > WEB_TITLE_MAX_LENGTH:
+                raise ValueError(f"web.title must be at most {WEB_TITLE_MAX_LENGTH} characters")
+
 
 # KEYB-001 is intentionally closed.  These values are the normalized forms
 # of the shortcuts reserved by the Core in v1 (keyboard-and-search.md).
@@ -87,6 +219,8 @@ class NavigationView:
     description: str | None = None
     shortcuts: tuple[str, ...] = ()
     ui_version: str = UI_VERSION
+    renderer: str = "declarative"
+    web: WebView | None = None
 
     def __post_init__(self) -> None:
         if not self.id or _VIEW_ID_RE.fullmatch(self.id) is None:
@@ -101,6 +235,14 @@ class NavigationView:
             value = getattr(self, field_name)
             if value is not None and "<" in value and ">" in value:
                 raise ValueError(f"View {field_name} must be text, not HTML")
+        if self.renderer not in {"declarative", "web"}:
+            raise ValueError(
+                f"Unknown renderer {self.renderer!r}: declarative or web expected (WEB-004)"
+            )
+        if self.renderer == "web" and self.web is None:
+            raise ValueError("A web view must declare its web parameters (WEB-005)")
+        if self.renderer != "web" and self.web is not None:
+            raise ValueError("A declarative view must not declare web parameters (WEB-005)")
 
 
 class NotificationAccess:
@@ -349,6 +491,8 @@ class UiAccess:
         title: str | None = None,
         description: str | None = None,
         shortcuts: tuple[str, ...] | list[str] = (),
+        renderer: str = "declarative",
+        web: WebView | None = None,
     ) -> str:
         """Register one navigation entry during ``on_initialize`` only.
 
@@ -356,6 +500,12 @@ class UiAccess:
         Core-side provider performs the manifest, namespace, icon, shortcut
         and version checks; the SDK adds the verified plugin identity and
         records the reversible registration for LC-006.
+
+        ``renderer``/``web`` select the rendering mode of the view (15-02):
+        ``declarative`` (default) publishes an ``orbit.view/N`` descriptor,
+        ``web`` mounts the plugin-owned assets in a sandboxed iframe and
+        requires a :class:`WebView`.  The SDK never renders anything
+        (WEB-006): it only validates and forwards the metadata.
         """
         self._state.require_alive()
         if not self._state.initializing:
@@ -367,18 +517,23 @@ class UiAccess:
         provider = self._provider
         if provider is None:
             raise CapabilityUnavailable("The UI service is not wired in this deployment")
-        view = NavigationView(
-            id=id,
-            label=label,
-            icon=icon,
-            route=route,
-            section=section or "default",
-            permission=permission,
-            title=title,
-            description=description,
-            shortcuts=tuple(shortcuts),
-            ui_version=UI_VERSION,
-        )
+        try:
+            view = NavigationView(
+                id=id,
+                label=label,
+                icon=icon,
+                route=route,
+                section=section or "default",
+                permission=permission,
+                title=title,
+                description=description,
+                shortcuts=tuple(shortcuts),
+                ui_version=UI_VERSION,
+                renderer=renderer,
+                web=web,
+            )
+        except ValueError as error:
+            raise ValidationFailed(str(error)) from error
         plugin_id = self._state.identity.plugin_id
         view_id = provider.register_view(plugin_id, view)
         if self._record_registration is not None:

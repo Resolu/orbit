@@ -160,6 +160,11 @@ class PluginViewRegistration(BaseModel):
     title: str | None = None
     description: str | None = None
     ui_version: str
+    #: Rendering mode of the view (15-02): the Host chooses its component from
+    #: it (15-04). ``web_entry`` is the entry page relative to the asset root,
+    #: never a ticket or an asset body.
+    renderer: str = "declarative"
+    web_entry: str | None = None
 
 
 class PluginDetailResponse(BaseModel):
