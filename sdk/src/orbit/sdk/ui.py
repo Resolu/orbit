@@ -56,9 +56,9 @@ ACTION_STYLES: frozenset[str] = frozenset({"primary", "danger", "neutral"})
 
 UI_VERSION = "1.1.0"
 
-#: Descriptor formats this SDK can publish (15-07). ``orbit.view/2`` joins
-#: this set with prompt 15-08, never before.
-VIEW_DESCRIPTOR_FORMATS: frozenset[str] = frozenset({"orbit.view/1"})
+#: Descriptor formats this SDK can publish (15-07, extended by 15-08).
+#: The Core still validates the document against the schema of its format.
+VIEW_DESCRIPTOR_FORMATS: frozenset[str] = frozenset({"orbit.view/1", "orbit.view/2"})
 
 #: Upper bound of one serialized descriptor crossing the SDK boundary
 #: (15-07 §5.1): the Core re-checks it, the SDK refuses it first.

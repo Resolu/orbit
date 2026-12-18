@@ -109,7 +109,7 @@ class TestPublish:
     ) -> None:
         registry, _ = registry_and_bus
         descriptor = dict(BASE_DESCRIPTOR)
-        descriptor["format"] = "orbit.view/2"
+        descriptor["format"] = "orbit.view/99"
         with pytest.raises(ViewDescriptorError):
             registry.publish("hello-world", descriptor)
 

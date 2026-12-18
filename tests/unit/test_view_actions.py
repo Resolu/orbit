@@ -310,7 +310,7 @@ class TestSdkPublishView:
 
     async def test_format_is_required_and_supported(self) -> None:
         descriptor = _view_descriptor()
-        descriptor["format"] = "orbit.view/2"
+        descriptor["format"] = "orbit.view/99"
         ui = UiAccess(_state(), _FakeUiProvider())
         with pytest.raises(ValidationFailed, match="format"):
             ui.publish_view("main", descriptor)
