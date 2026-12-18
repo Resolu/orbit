@@ -24,7 +24,7 @@ ORBIT_CORE_VERSION: str = "0.1.0"
 #: DEC-P10/SDK-005); kept in sync with ``sdk/pyproject.toml``. This default
 #: feeds MANIFEST-003, so a stale value would reject legitimate ``sdk.min``
 #: requirements.
-ORBIT_SDK_VERSION: str = "1.10.0"
+ORBIT_SDK_VERSION: str = "1.11.0"
 
 __all__ = [
     "ORBIT_CORE_VERSION",

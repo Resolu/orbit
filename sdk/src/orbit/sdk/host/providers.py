@@ -392,6 +392,9 @@ class IpcUiProvider(_IpcProvider, UiProvider):
     ) -> None:
         super().__init__(connection, state, timeout_ms)
         self._views: dict[str, str] = {}
+        #: Local action handlers keyed by the registration id sent to the
+        #: Core; the Core invokes them back over ``invoke/call`` (15-06).
+        self._actions: dict[str, Any] = {}
 
     def register_view(self, plugin_id: str, view: Any) -> str:
         """Relay ``ctx.ui.register_view`` to the Core and return its id."""
@@ -415,6 +418,55 @@ class IpcUiProvider(_IpcProvider, UiProvider):
         """Withdraw one navigation registration from the Core."""
         registration_id = self._views.pop(view_id, view_id)
         self._call("registry/unregister", registration_id=registration_id, kind="view")
+
+    def register_action(
+        self, plugin_id: str, name: str, handler: Any, *, source: str = "in-process"
+    ) -> str:
+        """Relay one action registration and keep the handler in this process.
+
+        The handler never crosses ``orbit.ipc/1``: the Core stores a remote
+        stub and invokes it back with ``invoke/call``; this process runs the
+        real handler (15-06).
+        """
+        _ = (plugin_id, source)
+        registration_id = f"action:{name}"
+        self._actions[registration_id] = handler
+        try:
+            result = self._call(
+                "registry/registerAction",
+                registration_id=registration_id,
+                kind="action",
+                descriptor={"name": name},
+            )
+        except Exception:
+            self._actions.pop(registration_id, None)
+            raise
+        return str(result["id"])
+
+    def unregister_action(self, plugin_id: str, name: str) -> None:
+        """Withdraw one action registration from the Core (idempotent)."""
+        _ = plugin_id
+        registration_id = f"action:{name}"
+        self._actions.pop(registration_id, None)
+        self._call("registry/unregister", registration_id=registration_id, kind="action")
+
+    def action_invoker(self, registration_id: str) -> Any | None:
+        """The local invoker of one registered action (Core ``invoke/call``)."""
+        handler = self._actions.get(registration_id)
+        if handler is None:
+            return None
+
+        async def _invoke(arguments: Mapping[str, Any]) -> Any:
+            call_args = arguments.get("args") if isinstance(arguments, Mapping) else None
+            if not isinstance(call_args, Mapping):
+                msg = "The action invocation carries no args object"
+                raise CapabilityUnavailable(msg)
+            value = handler(dict(call_args))
+            if inspect.isawaitable(value):
+                return await value
+            return value
+
+        return _invoke
 
 
 class IpcCapabilitiesProvider(_IpcProvider, CapabilitiesProvider):

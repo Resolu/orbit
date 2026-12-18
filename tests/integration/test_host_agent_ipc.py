@@ -32,7 +32,12 @@ _TIMEOUT_MS = 5_000
 
 @contextmanager
 def _running_agent(
-    tmp_path: Path, *, token: str = "valid-token", core_token: str | None = None
+    tmp_path: Path,
+    *,
+    token: str = "valid-token",
+    core_token: str | None = None,
+    fixture: Path = _FIXTURE,
+    plugin_id: str = "ipc-hello",
 ) -> Iterator[tuple[subprocess.Popen[bytes], FakeCoreHost, dict[str, Any]]]:
     session = f"session-{uuid.uuid4().hex}"
     effective_token = core_token if core_token is not None else token
@@ -42,7 +47,7 @@ def _running_agent(
             "-m",
             "orbit.sdk.host",
             "--manifest",
-            str(_FIXTURE / "orbit.plugin.yaml"),
+            str(fixture / "orbit.plugin.yaml"),
             "--data-dir",
             str(tmp_path / "data"),
             "--token",
@@ -76,10 +81,10 @@ def _running_agent(
                 "session": session,
                 "token": effective_token,
                 "identity": {
-                    "plugin_id": "ipc-hello",
+                    "plugin_id": plugin_id,
                     "plugin_version": "0.1.0",
                     "instance_id": "instance-1",
-                    "manifest": str(_FIXTURE / "orbit.plugin.yaml"),
+                    "manifest": str(fixture / "orbit.plugin.yaml"),
                     "data_dir": str(tmp_path / "data"),
                     "sdk_min": "1.0.0",
                 },
@@ -152,6 +157,46 @@ def test_full_subprocess_dialogue(tmp_path: Path) -> None:
             )
         assert caught_sdk.value.canonical == "PluginUnloadedError"
         assert process.poll() is None  # still alive until stdin closes
+
+
+def test_view_action_handler_runs_in_the_plugin_process(tmp_path: Path) -> None:
+    """15-06: registration crosses IPC, the handler stays here.
+
+    The Core-side registry would hold the remote stub; the test plays that
+    role by invoking ``invoke/call`` on the registration id, exactly like
+    the dispatcher's subprocess stub. The answered pid proves the handler
+    ran in the Host Agent process, never in the Core.
+    """
+    fixture = Path(__file__).parents[1] / "fixtures" / "ipc_action"
+    with _running_agent(tmp_path, fixture=fixture, plugin_id="ipc-action") as (
+        _process,
+        core,
+        info,
+    ):
+        core.connection.request("lifecycle/initialize", info["identity"], timeout_ms=_TIMEOUT_MS)
+        core.wait_for(lambda: any(r["kind"] == "action" for r in core.registrations))
+        registration = next(r for r in core.registrations if r["kind"] == "action")
+        registration_id = registration["registration_id"]
+        core.connection.request("lifecycle/start", {}, timeout_ms=_TIMEOUT_MS)
+
+        result = core.connection.request(
+            "invoke/call",
+            {
+                "capability": registration_id,
+                "arguments": {
+                    "args": {"value": 42},
+                    "invocation_id": "9c3f1b2a-4d6e-4a2f-9b41-8f0c2f1e7a55",
+                },
+                "timeout_ms": _TIMEOUT_MS,
+            },
+            timeout_ms=_TIMEOUT_MS,
+        )
+        answer = result["result"]
+        assert answer["echo"] == 42
+        assert answer["pid"] == _process.pid
+
+        core.connection.request("lifecycle/stop", {}, timeout_ms=_TIMEOUT_MS)
+        assert all(r["kind"] != "action" for r in core.registrations)  # LC-006
 
 
 def test_timeout_reports_structured_error_and_incident(tmp_path: Path) -> None:

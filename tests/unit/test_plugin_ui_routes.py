@@ -22,6 +22,8 @@ from orbit.core.http.app import create_core_http_app
 from orbit.core.plugins.registry.states import PluginState
 from orbit.core.plugins.registry.summary import PluginSummary
 from orbit.core.ui.bridge import RegisteredView
+from orbit.core.ui.descriptors import ViewDescriptorRegistry
+from orbit.core.ui.view_actions import ViewActionDispatcher, ViewActionRegistry
 from orbit.core.ui.web_assets import WebSessionRegistry
 
 pytestmark = pytest.mark.unit
@@ -190,6 +192,205 @@ def _client(app: FastAPI) -> httpx.AsyncClient:
 
 def _headers() -> dict[str, str]:
     return {"Authorization": f"Bearer {TOKEN}"}
+
+
+INVOKE_DESCRIPTOR: dict[str, Any] = {
+    "format": "orbit.view/1",
+    "view_id": f"{PLUGIN_ID}.{VIEW_ID}",
+    "revision": 1,
+    "locale": "en",
+    "state": {},
+    "root": {
+        "id": "board-panel",
+        "type": "Panel",
+        "variant": "standard",
+        "children": [
+            {
+                "id": "run-button",
+                "type": "Button",
+                "variant": "primary",
+                "label": {"key": "view.board.run"},
+                "action": "run",
+                "a11y": {"name_key": "view.board.run"},
+            }
+        ],
+    },
+    "actions": {
+        "run": {
+            "kind": "invoke",
+            "invocation_id": "9c3f1b2a-4d6e-4a2f-9b41-8f0c2f1e7a55",
+            "handler": "run",
+        }
+    },
+}
+
+
+class _Decision:
+    def __init__(self, allowed: bool) -> None:
+        self.allowed = allowed
+
+
+class _PermissionManager:
+    def __init__(self, allowed: bool = True) -> None:
+        self.allowed = allowed
+        self.calls: list[tuple[str, str]] = []
+
+    def evaluate(self, consumer: str, capability: str) -> _Decision:
+        self.calls.append((consumer, capability))
+        return _Decision(self.allowed)
+
+
+class _Audit:
+    def __init__(self) -> None:
+        self.entries: list[dict[str, Any]] = []
+
+    def append(self, **kwargs: Any) -> None:
+        self.entries.append(kwargs)
+
+
+class _InvokeStack:
+    def __init__(
+        self,
+        app: FastAPI,
+        *,
+        actions: ViewActionRegistry,
+        permissions: _PermissionManager,
+        audit: _Audit,
+    ) -> None:
+        self.app = app
+        self.actions = actions
+        self.permissions = permissions
+        self.audit = audit
+
+
+async def _invoke_stack(
+    admin: CoreAdminApi,
+    *,
+    handler: Any = None,
+    permission_allowed: bool = True,
+    wired: bool = True,
+) -> _InvokeStack:
+    bus = EventBus()
+    await bus.start()
+    bridge = FakeUiBridge((_view(renderer="declarative", web_entry=None),))
+    descriptors = ViewDescriptorRegistry(bus, ui_bridge=bridge)  # type: ignore[arg-type]
+    await descriptors.start()
+    descriptors.publish(PLUGIN_ID, dict(INVOKE_DESCRIPTOR))
+    actions = ViewActionRegistry(bus, ui_bridge=bridge)
+    await actions.start()
+    actions.register(
+        PLUGIN_ID,
+        "run",
+        handler if handler is not None else (lambda args: {"seen": args}),
+    )
+    permissions = _PermissionManager(permission_allowed)
+    audit = _Audit()
+    application = create_core_http_app(Snapshot(), admin_api=admin)
+    application.state.view_descriptor_registry = descriptors
+    application.state.view_action_registry = actions
+    if wired:
+        application.state.view_action_dispatcher = ViewActionDispatcher(
+            registry=actions,
+            descriptors=descriptors,
+            ui_bridge=bridge,
+            permission_manager=permissions,
+            audit_log=audit,
+            timeout=1.0,
+        )
+    # Keep the bus alive with the app for the duration of the test.
+    application.state._test_bus = bus
+    return _InvokeStack(application, actions=actions, permissions=permissions, audit=audit)
+
+
+async def _post_invoke(
+    client: httpx.AsyncClient,
+    *,
+    action: str = "run",
+    invocation_id: str = "9c3f1b2a-4d6e-4a2f-9b41-8f0c2f1e7a55",
+    args: dict[str, Any] | None = None,
+) -> httpx.Response:
+    return await client.post(
+        f"/api/plugins/{PLUGIN_ID}/ui/invoke",
+        headers={**_headers(), "Content-Type": "application/json"},
+        json={
+            "view_id": f"{PLUGIN_ID}.{VIEW_ID}",
+            "action": action,
+            "invocation_id": invocation_id,
+            "args": args or {},
+        },
+    )
+
+
+class TestInvokeRoute:
+    async def test_valid_action_runs_the_handler_and_returns_the_payload(
+        self, admin: CoreAdminApi
+    ) -> None:
+        stack = await _invoke_stack(admin, handler=lambda args: {"echo": args.get("value")})
+        try:
+            async with _client(stack.app) as client:
+                response = await _post_invoke(client, args={"value": 3})
+            assert response.status_code == 200, response.text
+            body = response.json()
+            assert body["status"] == "completed"
+            assert body["payload"] == {"echo": 3}
+            assert stack.audit.entries[0]["result"] == "completed"
+        finally:
+            await stack.app.state._test_bus.stop()
+
+    async def test_unknown_action_and_invalid_uuid_are_typed(self, admin: CoreAdminApi) -> None:
+        stack = await _invoke_stack(admin)
+        try:
+            async with _client(stack.app) as client:
+                unknown = await _post_invoke(client, action="missing")
+                invalid = await _post_invoke(client, invocation_id="not-a-uuid")
+            assert unknown.status_code == 404
+            assert unknown.json()["error"]["code"] == "NOT_FOUND"
+            assert invalid.status_code == 422
+            assert invalid.json()["error"]["code"] == "VALIDATION_FAILED"
+        finally:
+            await stack.app.state._test_bus.stop()
+
+    async def test_permission_denied_is_403_and_audited(self, admin: CoreAdminApi) -> None:
+        stack = await _invoke_stack(admin, permission_allowed=False)
+        try:
+            async with _client(stack.app) as client:
+                response = await _post_invoke(client)
+            assert response.status_code == 403
+            assert response.json()["error"]["code"] == "PERMISSION_DENIED"
+            assert stack.permissions.calls == [("user", "plugin:web-demo:report")]
+            assert stack.audit.entries[0]["result"] == "denied"
+        finally:
+            await stack.app.state._test_bus.stop()
+
+    async def test_plugin_exception_is_masked_with_request_id(self, admin: CoreAdminApi) -> None:
+        def boom(args: dict[str, Any]) -> str:
+            raise RuntimeError("secret /tmp/plugin.py")
+
+        stack = await _invoke_stack(admin, handler=boom)
+        try:
+            async with _client(stack.app) as client:
+                response = await _post_invoke(client)
+            assert response.status_code == 200, response.text
+            body = response.json()
+            assert body["status"] == "failed"
+            assert body["error"]["code"] == "PLUGIN_ERROR"
+            assert body["error"]["request_id"].startswith("req_")
+            serialized = response.text
+            assert "secret" not in serialized
+            assert "/tmp/plugin.py" not in serialized
+            assert "RuntimeError" not in serialized
+        finally:
+            await stack.app.state._test_bus.stop()
+
+    async def test_unwired_registry_keeps_the_closed_failure(self, admin: CoreAdminApi) -> None:
+        stack = await _invoke_stack(admin, wired=False)
+        try:
+            async with _client(stack.app) as client:
+                response = await _post_invoke(client)
+            assert response.status_code == 503
+            assert response.json()["error"]["code"] == "CAPABILITY_UNAVAILABLE"
+        finally:
+            await stack.app.state._test_bus.stop()
 
 
 async def _open_session(client: httpx.AsyncClient, view_id: str = VIEW_ID) -> dict[str, Any]:

@@ -1,0 +1,465 @@
+"""Unit coverage of the view-action registry and framed dispatch (15-06).
+
+The registry, the SDK proxy and the dispatcher are exercised for real:
+duplicate/thread-safety, Initialize-only registration, lifecycle cleanup,
+permission re-evaluation, timeout, masked plugin errors and idempotence.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import threading
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from orbit.core.errors import (
+    NotFoundError,
+    PermissionDeniedError,
+    ValidationError,
+)
+from orbit.core.events.bus import EventBus
+from orbit.core.ui.view_actions import (
+    ViewActionDispatcher,
+    ViewActionError,
+    ViewActionRegistry,
+)
+from orbit.sdk._state import ContextState, Identity
+from orbit.sdk.errors import CapabilityUnavailable, UiRegistrationError, ValidationFailed
+from orbit.sdk.ui import UiAccess
+
+pytestmark = pytest.mark.unit
+
+PLUGIN_ID = "demo"
+VIEW_ID = "demo.main"
+INVOCATION_ID = "9c3f1b2a-4d6e-4a2f-9b41-8f0c2f1e7a55"
+
+
+# ------------------------------------------------------------------ doubles ---
+
+
+class _FakeUiBridge:
+    def __init__(self, permission: str | None = None) -> None:
+        self.permission = permission
+
+    def views(self, plugin_id: str | None = None) -> tuple[Any, ...]:
+        _ = plugin_id
+        return (SimpleNamespace(view_id=VIEW_ID, permission=self.permission),)
+
+
+class _FakeDecision:
+    def __init__(self, allowed: bool) -> None:
+        self.allowed = allowed
+
+
+class _FakePermissionManager:
+    def __init__(self, allowed: bool = True) -> None:
+        self.allowed = allowed
+        self.calls: list[tuple[str, str]] = []
+
+    def evaluate(self, consumer: str, capability: str) -> _FakeDecision:
+        self.calls.append((consumer, capability))
+        return _FakeDecision(self.allowed)
+
+
+class _FakeAudit:
+    def __init__(self) -> None:
+        self.entries: list[dict[str, Any]] = []
+
+    def append(self, **kwargs: Any) -> None:
+        self.entries.append(kwargs)
+
+
+class _FakeDescriptors:
+    def __init__(self, descriptor: dict[str, Any]) -> None:
+        self.descriptor = descriptor
+
+    def get(self, plugin_id: str, view_id: str) -> dict[str, Any]:
+        _ = (plugin_id, view_id)
+        return json.loads(json.dumps(self.descriptor))
+
+
+def _descriptor(handler: str = "run") -> dict[str, Any]:
+    return {
+        "format": "orbit.view/1",
+        "view_id": VIEW_ID,
+        "revision": 1,
+        "locale": "en",
+        "root": {"id": "panel", "type": "Panel", "variant": "standard", "children": []},
+        "actions": {
+            "go": {
+                "kind": "invoke",
+                "invocation_id": INVOCATION_ID,
+                "handler": handler,
+            }
+        },
+    }
+
+
+def _dispatcher(
+    *,
+    handler: Any,
+    descriptors: _FakeDescriptors | None = None,
+    permission: str | None = None,
+    allowed: bool = True,
+    audit: _FakeAudit | None = None,
+    timeout: float = 1.0,
+) -> tuple[ViewActionDispatcher, ViewActionRegistry, _FakePermissionManager, _FakeAudit]:
+    registry = ViewActionRegistry(EventBus(), ui_bridge=_FakeUiBridge(permission))
+    registry.register(PLUGIN_ID, "run", handler)
+    permissions = _FakePermissionManager(allowed)
+    journal = audit or _FakeAudit()
+    dispatcher = ViewActionDispatcher(
+        registry=registry,
+        descriptors=descriptors or _FakeDescriptors(_descriptor()),
+        ui_bridge=_FakeUiBridge(permission),
+        permission_manager=permissions,
+        audit_log=journal,
+        timeout=timeout,
+    )
+    return dispatcher, registry, permissions, journal
+
+
+async def _invoke(dispatcher: ViewActionDispatcher, **overrides: Any) -> dict[str, Any]:
+    values: dict[str, Any] = {
+        "plugin_id": PLUGIN_ID,
+        "view_id": VIEW_ID,
+        "action": "go",
+        "invocation_id": INVOCATION_ID,
+        "args": {},
+        "request_id": "req_test",
+    }
+    values.update(overrides)
+    return await dispatcher.dispatch(**values)
+
+
+# ----------------------------------------------------------------- registry ---
+
+
+class TestRegistry:
+    async def test_register_resolve_drop_and_duplicate(self) -> None:
+        bus = EventBus()
+        await bus.start()
+        registry = ViewActionRegistry(bus)
+        await registry.start()
+        try:
+            assert registry.register(PLUGIN_ID, "run", lambda _args: 1) == "demo.run"
+            assert registry.resolve(PLUGIN_ID, "run") is not None
+            assert registry.names(PLUGIN_ID) == ("run",)
+            with pytest.raises(ViewActionError, match="already registered"):
+                registry.register(PLUGIN_ID, "run", lambda _args: 2)
+            registry.drop_plugin(PLUGIN_ID)
+            assert registry.resolve(PLUGIN_ID, "run") is None
+            assert registry.unregister(PLUGIN_ID, "run") is False  # idempotent
+        finally:
+            await registry.stop()
+            await bus.stop()
+
+    async def test_invalid_name_source_and_non_callable_are_refused(self) -> None:
+        registry = ViewActionRegistry(EventBus())
+        with pytest.raises(ViewActionError, match="Invalid action name"):
+            registry.register(PLUGIN_ID, "not a name", lambda _args: 1)
+        with pytest.raises(ViewActionError, match="Unknown action source"):
+            registry.register(PLUGIN_ID, "run", lambda _args: 1, source="elsewhere")
+        with pytest.raises(ViewActionError, match="callable"):
+            registry.register(PLUGIN_ID, "run", 42)  # type: ignore[arg-type]
+
+    async def test_lifecycle_removes_handlers_outside_serving_states(self) -> None:
+        bus = EventBus()
+        await bus.start()
+        registry = ViewActionRegistry(bus)
+        await registry.start()
+        try:
+            registry.register(PLUGIN_ID, "run", lambda _args: 1)
+            bus.publish(
+                "plugin.demo.state.changed",
+                {"plugin_id": PLUGIN_ID, "old_state": "active", "new_state": "stopped"},
+                producer=bus.create_producer("test"),
+            )
+            await asyncio.sleep(0.05)
+            assert registry.resolve(PLUGIN_ID, "run") is None
+        finally:
+            await registry.stop()
+            await bus.stop()
+
+    async def test_concurrent_registrations_keep_one_handler(self) -> None:
+        registry = ViewActionRegistry(EventBus())
+        outcomes: list[str] = []
+
+        def _attempt() -> None:
+            try:
+                registry.register(PLUGIN_ID, "run", lambda _args: 1)
+                outcomes.append("ok")
+            except ViewActionError:
+                outcomes.append("refused")
+
+        threads = [threading.Thread(target=_attempt) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        assert outcomes.count("ok") == 1
+        assert outcomes.count("refused") == 7
+
+
+# ----------------------------------------------------------------- SDK proxy ---
+
+
+class _FakeUiProvider:
+    def __init__(self) -> None:
+        self.actions: dict[str, Any] = {}
+        self.unregistered: list[str] = []
+
+    def register_action(
+        self, plugin_id: str, name: str, handler: Any, *, source: str = "in-process"
+    ) -> str:
+        _ = (plugin_id, source)
+        if name in self.actions:
+            raise UiRegistrationError(f"already registered {name}")
+        self.actions[name] = handler
+        return f"{PLUGIN_ID}.{name}"
+
+    def unregister_action(self, plugin_id: str, name: str) -> None:
+        _ = plugin_id
+        self.actions.pop(name, None)
+        self.unregistered.append(name)
+
+
+def _state() -> ContextState:
+    return ContextState(
+        Identity(plugin_id=PLUGIN_ID, plugin_version="1.0.0", instance_id="i", sdk_version="1")
+    )
+
+
+class TestSdkUiAccess:
+    async def test_register_during_initialize_records_a_reversible_undo(self) -> None:
+        state = _state()
+        provider = _FakeUiProvider()
+        recorded: list[tuple[str, Any]] = []
+        ui = UiAccess(state, provider, lambda key, undo: recorded.append((key, undo)))
+        assert ui.register_action("run", lambda args: args) == "demo.run"
+        assert len(recorded) == 1 and recorded[0][0] == "ui.action.run"
+        recorded[0][1]()
+        assert provider.unregistered == ["run"]
+
+    async def test_late_registration_is_refused(self) -> None:
+        state = _state()
+        state.end_initialize()
+        ui = UiAccess(state, _FakeUiProvider())
+        with pytest.raises(UiRegistrationError, match="Initialize"):
+            ui.register_action("run", lambda args: args)
+
+    async def test_invalid_name_and_handler_are_canonical_validation_errors(self) -> None:
+        ui = UiAccess(_state(), _FakeUiProvider())
+        with pytest.raises(ValidationFailed, match="Invalid action name"):
+            ui.register_action("bad name", lambda args: args)
+        with pytest.raises(ValidationFailed, match="callable"):
+            ui.register_action("run", 42)  # type: ignore[arg-type]
+
+    async def test_unwired_provider_is_capability_unavailable(self) -> None:
+        ui = UiAccess(_state(), None)
+        with pytest.raises(CapabilityUnavailable):
+            ui.register_action("run", lambda args: args)
+
+
+# ------------------------------------------------------------ IPC bridge ---
+
+
+class _FakeConnection:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    def request(self, method: str, params: dict[str, Any], timeout_ms: int) -> dict[str, Any]:
+        _ = timeout_ms
+        self.calls.append((method, params))
+        return {"result": {"echo": params["arguments"]["args"].get("value")}}
+
+
+class TestIpcBridgeRegistration:
+    async def test_action_registration_stores_a_remote_stub(self) -> None:
+        """15-06: the Core registry gets a stub; the handler stays remote."""
+        from orbit.core.runtime.ipc_bridge import HostAgentBridge
+        from orbit.core.sdkhost.providers import SdkUiProvider
+        from orbit.sdk._host import SdkProviders
+
+        registry = ViewActionRegistry(EventBus())
+        connection = _FakeConnection()
+        bridge = HostAgentBridge(
+            connection,  # type: ignore[arg-type]
+            plugin_id=PLUGIN_ID,
+            providers=SdkProviders(ui=SdkUiProvider(_FakeUiBridge(), view_actions=registry)),
+            event_bus=EventBus(),
+            registration_observer=lambda params: None,
+        )
+        confirmed = bridge._register(
+            "registry/registerAction",
+            {
+                "registration_id": "action:run",
+                "kind": "action",
+                "descriptor": {"name": "run"},
+            },
+        )
+        assert confirmed == {"id": "demo.run"}
+        registered = registry.resolve(PLUGIN_ID, "run")
+        assert registered is not None and registered.source == "subprocess"
+        assert registered.handler({"value": 5}) == {"echo": 5}
+        assert connection.calls[0][0] == "invoke/call"
+        assert connection.calls[0][1]["capability"] == "action:run"
+        assert connection.calls[0][1]["arguments"]["args"] == {"value": 5}
+
+        bridge._unregister({"registration_id": "action:run", "kind": "action"})
+        assert registry.resolve(PLUGIN_ID, "run") is None
+
+
+# ---------------------------------------------------------------- dispatcher ---
+
+
+class TestDispatcher:
+    async def test_async_handler_payload_is_returned_and_audited(self) -> None:
+        async def handler(args: dict[str, Any]) -> dict[str, Any]:
+            return {"echo": args.get("value")}
+
+        audit = _FakeAudit()
+        dispatcher, _, _, _ = _dispatcher(handler=handler, audit=audit)
+        answer = await _invoke(dispatcher, args={"value": 7})
+        assert answer == {
+            "invocation_id": INVOCATION_ID,
+            "status": "completed",
+            "payload": {"echo": 7},
+        }
+        assert audit.entries and audit.entries[0]["action"] == "action.invoke"
+        assert audit.entries[0]["result"] == "completed"
+        assert "args" not in audit.entries[0]["details"]
+
+    async def test_sync_handler_runs_off_the_event_loop(self) -> None:
+        main_thread = threading.get_ident()
+        seen: list[int] = []
+
+        def handler(args: dict[str, Any]) -> str:
+            seen.append(threading.get_ident())
+            return "done"
+
+        dispatcher, _, _, _ = _dispatcher(handler=handler)
+        answer = await _invoke(dispatcher)
+        assert answer["status"] == "completed"
+        assert seen and seen[0] != main_thread
+
+    async def test_unknown_action_and_unknown_handler_are_not_found(self) -> None:
+        dispatcher, _, _, _ = _dispatcher(handler=lambda args: "ok")
+        with pytest.raises(NotFoundError):
+            await _invoke(dispatcher, action="missing")
+        orphan, _, _, _ = _dispatcher(
+            handler=lambda args: "ok", descriptors=_FakeDescriptors(_descriptor("ghost"))
+        )
+        with pytest.raises(NotFoundError, match="No handler"):
+            await _invoke(orphan)
+
+    async def test_invalid_uuid_and_oversized_args_are_validation_errors(self) -> None:
+        dispatcher, _, _, _ = _dispatcher(handler=lambda args: "ok")
+        with pytest.raises(ValidationError, match="UUID v4"):
+            await _invoke(dispatcher, invocation_id="not-a-uuid")
+        with pytest.raises(ValidationError, match=r"16 keys|exceed"):
+            await _invoke(
+                dispatcher,
+                invocation_id="1f4b9d1e-3a72-4c88-9e10-2b6d5f7a9c03",
+                args={"blob": "x" * (16 * 1024 + 1)},
+            )
+
+    async def test_view_permission_is_re_evaluated_on_every_call(self) -> None:
+        dispatcher, _, permissions, _ = _dispatcher(
+            handler=lambda args: "ok", permission="plugin:demo:report"
+        )
+        await _invoke(dispatcher)
+        await _invoke(dispatcher, invocation_id="1f4b9d1e-3a72-4c88-9e10-2b6d5f7a9c03")
+        assert permissions.calls == [
+            ("user", "plugin:demo:report"),
+            ("user", "plugin:demo:report"),
+        ]
+
+    async def test_permission_denied_is_audited_and_never_executes(self) -> None:
+        runs: list[int] = []
+
+        def handler(args: dict[str, Any]) -> str:
+            runs.append(1)
+            return "ok"
+
+        audit = _FakeAudit()
+        dispatcher, _, _, _ = _dispatcher(
+            handler=handler, permission="plugin:demo:report", allowed=False, audit=audit
+        )
+        with pytest.raises(PermissionDeniedError):
+            await _invoke(dispatcher)
+        assert runs == []
+        assert audit.entries[0]["result"] == "denied"
+
+    async def test_plugin_exception_is_masked_with_request_id(self) -> None:
+        def handler(args: dict[str, Any]) -> str:
+            raise RuntimeError("boom /secret/path.py")
+
+        dispatcher, _, _, _ = _dispatcher(handler=handler)
+        answer = await _invoke(dispatcher)
+        assert answer["status"] == "failed"
+        assert answer["error"]["code"] == "PLUGIN_ERROR"
+        assert answer["error"]["request_id"] == "req_test"
+        serialized = json.dumps(answer)
+        assert "boom" not in serialized
+        assert "/secret/path.py" not in serialized
+        assert "RuntimeError" not in serialized
+
+    async def test_timeout_is_typed_and_bounded(self) -> None:
+        async def handler(args: dict[str, Any]) -> str:
+            await asyncio.sleep(0.3)
+            return "late"
+
+        dispatcher, _, _, _ = _dispatcher(handler=handler, timeout=0.02)
+        answer = await _invoke(dispatcher)
+        assert answer["status"] == "failed"
+        assert answer["error"]["code"] == "TIMEOUT"
+
+    async def test_invalid_payload_is_a_masked_plugin_error(self) -> None:
+        dispatcher, _, _, _ = _dispatcher(handler=lambda args: {"bad": object()})
+        answer = await _invoke(dispatcher)
+        assert answer["status"] == "failed"
+        assert answer["error"]["code"] == "PLUGIN_ERROR"
+
+    async def test_same_invocation_id_never_runs_twice_and_is_memoized(self) -> None:
+        gate = asyncio.Event()
+        started = asyncio.Event()
+        runs: list[int] = []
+
+        async def handler(args: dict[str, Any]) -> dict[str, Any]:
+            runs.append(1)
+            started.set()
+            await gate.wait()
+            return {"run": len(runs)}
+
+        dispatcher, _, _, _ = _dispatcher(handler=handler, timeout=5.0)
+        first = asyncio.create_task(_invoke(dispatcher))
+        await started.wait()
+        with pytest.raises(ViewActionError, match="already running"):
+            await _invoke(dispatcher)
+        gate.set()
+        answer = await first
+        assert answer["status"] == "completed"
+        replay = await _invoke(dispatcher)
+        assert replay == answer
+        assert len(runs) == 1
+
+    async def test_one_concurrent_action_per_view(self) -> None:
+        gate = asyncio.Event()
+        started = asyncio.Event()
+
+        async def handler(args: dict[str, Any]) -> str:
+            started.set()
+            await gate.wait()
+            return "ok"
+
+        dispatcher, _, _, _ = _dispatcher(handler=handler, timeout=5.0)
+        first = asyncio.create_task(_invoke(dispatcher))
+        await started.wait()
+        with pytest.raises(ViewActionError, match="already running"):
+            await _invoke(dispatcher, invocation_id="1f4b9d1e-3a72-4c88-9e10-2b6d5f7a9c03")
+        gate.set()
+        await first

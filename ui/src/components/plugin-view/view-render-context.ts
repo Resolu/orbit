@@ -38,6 +38,8 @@ export interface ViewRenderContext {
   resolveText(text: ViewTextSource): ResolvedText
   /** Resolve an action id declared in `actions` (closed set, validated upstream). */
   runAction(actionId: string): void
+  /** Whether an action is currently in flight (button loading, no double click). */
+  isActionRunning(actionId: string): boolean
   /** Localized fallback of the Host for a confined render error. */
   readonly confinedErrorText: string
 }
@@ -54,6 +56,7 @@ export function createViewRenderContext(options: {
   payloads: () => Readonly<Record<string, unknown>>
   catalog: () => ViewI18nCatalog
   runAction: (actionId: string) => void
+  isActionRunning?: (actionId: string) => boolean
   confinedErrorText: string
 }): ViewRenderContext {
   function root(source: 'state' | 'payload'): Readonly<Record<string, unknown>> {
@@ -103,6 +106,7 @@ export function createViewRenderContext(options: {
     resolveBool,
     resolveText,
     runAction: options.runAction,
+    isActionRunning: options.isActionRunning ?? (() => false),
     confinedErrorText: options.confinedErrorText,
   }
 }

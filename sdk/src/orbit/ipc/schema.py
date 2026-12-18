@@ -157,6 +157,15 @@ METHOD_SPECS: dict[str, MethodSpec] = {
         ),
         _s(("id", _STRING)),
     ),
+    "registry/registerAction": MethodSpec(
+        "registry",
+        _p(
+            ("registration_id", _STRING),
+            ("kind", FieldSpec("string", choices=("action",))),
+            ("descriptor", _OBJECT),
+        ),
+        _s(("id", _STRING)),
+    ),
     "registry/unregister": MethodSpec(
         "registry",
         _p(("registration_id", _STRING), ("kind", _STRING)),

@@ -62,7 +62,7 @@ class TestIdentitySdk001:
         assert context.instance_id == "instance-1"
         # 1.6.0 adds ctx.secrets and MCP consumption (prompt 08-02) on top
         # of the MCP exposure surface (prompt 08-01, SDK-1.5).
-        assert context.sdk_version == SDK_VERSION == "1.10.0"
+        assert context.sdk_version == SDK_VERSION == "1.11.0"
         with pytest.raises(AttributeError):
             context.plugin_id = "other-plugin"  # type: ignore[misc]
         with pytest.raises(AttributeError):

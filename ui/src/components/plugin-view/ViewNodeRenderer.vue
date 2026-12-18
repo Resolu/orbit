@@ -209,12 +209,18 @@ const keyValue = computed(() => {
 
 const button = computed(() => {
   if (props.node.type !== 'Button') return null
+  const action = props.node.action
+  const running = action !== undefined && action !== null && context.isActionRunning(action)
   return {
     visible: nodeVisible(props.node),
     label: displayText(props.node.label),
     variant: props.node.variant === 'ghost' ? 'tertiary' : props.node.variant,
-    disabled: props.node.disabled === undefined ? false : context.resolveBool(props.node.disabled),
-    loading: props.node.loading === undefined ? false : context.resolveBool(props.node.loading),
+    disabled:
+      running ||
+      (props.node.disabled === undefined ? false : context.resolveBool(props.node.disabled)),
+    loading:
+      running ||
+      (props.node.loading === undefined ? false : context.resolveBool(props.node.loading)),
     icon: props.node.icon === undefined ? null : iconNameFromName(props.node.icon),
     name:
       props.node.a11y?.name_key === undefined

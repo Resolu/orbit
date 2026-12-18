@@ -13,11 +13,10 @@ serve the plugin views contract, not the administration surface (arch.
 10 §4). Every route authenticates the loopback token (API-AUTH-001) and
 answers in the common error format (arch. 10 §9).
 
-The ``invoke`` endpoint is deliberately a **closed failure** in this
-step: dispatching ``invoke`` actions to plugin handlers requires the
-handler registry of the SDK/permissions phases (05/07). The shape of the
-request and the typed error are already the final contract, so the UI
-Host wires the real dispatch without a second migration.
+The ``invoke`` endpoint dispatches ``invoke`` actions to the handlers a
+plugin registered through ``ctx.ui.register_action`` (15-06). It stays a
+typed closed failure (``CAPABILITY_UNAVAILABLE``) when the dispatcher is not
+wired in the deployment.
 """
 
 from __future__ import annotations
@@ -28,9 +27,11 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from orbit.core.api.auth import LOCAL_PRINCIPAL
 from orbit.core.errors import ErrorCode, NotFoundError, OrbitError
 from orbit.core.http.errors import error_response
 from orbit.core.ui.descriptors import ViewDescriptorRegistry
+from orbit.core.ui.view_actions import ViewActionDispatcher
 from orbit.core.ui.web_assets import (
     WebSessionQuotaError,
     WebSessionRegistry,
@@ -51,10 +52,16 @@ class ViewInvokeRequest(BaseModel):
 
 
 class ViewInvokeResponse(BaseModel):
-    """Response shape of the invoke contract (kept for the final dispatch)."""
+    """Response shape of the invoke contract (15-06 §5.3).
+
+    ``status`` is ``completed`` with an optional ``payload``, or ``failed``
+    with a masked canonical ``error`` (never a stack, path or secret).
+    """
 
     invocation_id: str
     status: str
+    payload: Any | None = None
+    error: dict[str, Any] | None = None
 
 
 def _registry(request: Request) -> ViewDescriptorRegistry:
@@ -90,8 +97,20 @@ def _web_sessions(request: Request) -> WebSessionRegistry:
     return sessions
 
 
-WebSessionsDep = Annotated[WebSessionRegistry, Depends(_web_sessions)]
+def _view_action_dispatcher(request: Request) -> ViewActionDispatcher:
+    """Resolve the invoke dispatcher at request time (GLOB-004)."""
+    dispatcher = cast(
+        "ViewActionDispatcher | None",
+        getattr(request.app.state, "view_action_dispatcher", None),
+    )
+    if dispatcher is None:
+        msg = "The view action registry is not wired yet."
+        raise OrbitError(msg, code=ErrorCode.CAPABILITY_UNAVAILABLE)
+    return dispatcher
 
+
+WebSessionsDep = Annotated[WebSessionRegistry, Depends(_web_sessions)]
+DispatcherDep = Annotated[ViewActionDispatcher, Depends(_view_action_dispatcher)]
 
 RegistryDep = Annotated[ViewDescriptorRegistry, Depends(_registry)]
 Authorized = Depends(_authorized)
@@ -137,28 +156,29 @@ async def put_view_descriptor(
 
 @plugin_ui_router.post("/{plugin_id}/ui/invoke", dependencies=[Authorized])
 async def invoke_view_action(
-    plugin_id: str, body: ViewInvokeRequest, registry: RegistryDep
+    plugin_id: str,
+    body: ViewInvokeRequest,
+    request: Request,
+    dispatcher: DispatcherDep,
 ) -> ViewInvokeResponse:
-    """Invoke one action of a plugin view.
+    """Invoke one ``invoke`` action of a published plugin view (15-06).
 
-    This step validates the contract and answers a closed
-    ``CAPABILITY_UNAVAILABLE`` failure: the handler registry that lets the
-    Core dispatch ``invoke`` actions to plugin code arrives with the
-    permissions/API-gateway phases (05/07). ``ui_service`` actions never
-    reach this route — the UI Host executes them locally (03-06 §5.1).
+    The dispatcher re-evaluates the view permission without cache (CUI-317),
+    resolves the handler registered by the plugin, runs it framed (timeout,
+    concurrency, idempotence) and audits the invocation. ``ui_service`` and
+    ``navigate`` actions never reach this route: the UI Host executes them
+    locally (03-06 §5.1).
     """
-    # Contract validation first: the view must exist and be published.
-    registry.get(plugin_id, body.view_id)
-    msg = (
-        "Plugin view handler invocation is not available yet; it arrives with "
-        "the permission and API-gateway phases (arch. 12 §5, arch. 10)."
-    )
-    raise OrbitError(
-        msg,
-        code=ErrorCode.CAPABILITY_UNAVAILABLE,
+    answer = await dispatcher.dispatch(
         plugin_id=plugin_id,
-        details={"invocation_id": body.invocation_id, "action": body.action},
+        view_id=body.view_id,
+        action=body.action,
+        invocation_id=body.invocation_id,
+        args=body.args,
+        principal=LOCAL_PRINCIPAL,
+        request_id=getattr(request.state, "request_id", ""),
     )
+    return ViewInvokeResponse(**answer)
 
 
 @plugin_ui_router.get(

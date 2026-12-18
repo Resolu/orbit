@@ -187,8 +187,12 @@ async def test_bus_stops_before_the_http_server(make_app) -> None:
     # Since 15-03 the WebSessionRegistry is registered after the view
     # descriptor registry (it consumes the UI bridge, the plugin states and
     # the event bus): it stops first, before every component it reads.
+    # Since 15-06 the ViewActionRegistry is registered right after the view
+    # descriptor registry (same lifecycle subscription): it stops after the
+    # web sessions and before the descriptor registry.
     assert stop_order == [
         "web-sessions",
+        "view-actions",
         "view-descriptors",
         "core-admin-api",
         "plugin-manager",

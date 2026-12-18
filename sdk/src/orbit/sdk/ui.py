@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from orbit.sdk._state import ContextState
 
 __all__ = [
+    "ACTION_NAME_RE",
     "ACTION_STYLES",
     "BRIDGE_CAPABILITIES",
     "BRIDGE_MAJOR",
@@ -82,6 +83,11 @@ BRIDGE_CAPABILITIES: frozenset[str] = frozenset(
 _ASSET_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _BRIDGE_VERSION_RE = re.compile(r"^[0-9]+$")
 _VIEW_ID_RE = re.compile(r"^[a-z][a-z0-9.-]*$")
+
+#: Identifier pattern of a view action name: the same closed pattern the
+#: ``orbit.view/1`` descriptor uses for action keys (03-06 §2.3). The Core
+#: revalidates it; the SDK refuses it first with a canonical error.
+ACTION_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]{0,63}$")
 
 #: Maximum lengths of the web declaration fields (15-01 §3.2).
 WEB_ASSETS_MAX_LENGTH = 128
@@ -547,6 +553,64 @@ class UiAccess:
                 provider.unregister_view(plugin_id, view_id)
                 raise
         return view_id
+
+    def register_action(
+        self,
+        name: str,
+        handler: Callable[[Mapping[str, Any]], Any],
+    ) -> str:
+        """Register one view-action handler during ``on_initialize`` only.
+
+        ``name`` is the handler identifier referenced by an ``invoke`` action
+        of the descriptor (``actions.<id>.handler``) and follows the same
+        closed identifier pattern as the descriptor keys. ``handler`` is a
+        callable receiving the resolved ``args`` mapping and returning a
+        JSON-ready value; it may be synchronous or asynchronous (the Core runs
+        a synchronous handler outside its event loop).
+
+        Returns:
+            The Core-confirmed action identifier ``<plugin-id>.<name>``.
+
+        Raises:
+            UiRegistrationError: Called outside Initialize or on a duplicate.
+            ValidationFailed: Invalid name or non-callable handler.
+            CapabilityUnavailable: The view-action service is not wired.
+            PluginUnloadedError: The context is invalidated (SDK-002).
+        """
+        self._state.require_alive()
+        if not self._state.initializing:
+            raise UiRegistrationError(
+                "ctx.ui.register_action is only available during Initialize "
+                "(on_initialize) (CUI-1501); late registration was rejected"
+            )
+        if ACTION_NAME_RE.fullmatch(name or "") is None:
+            raise ValidationFailed(
+                f"Invalid action name {name!r}: expected [A-Za-z_][A-Za-z0-9_-]{{0,63}}"
+            )
+        if not callable(handler):
+            raise ValidationFailed("A view action handler must be callable")
+        provider = self._provider
+        if provider is None:
+            raise CapabilityUnavailable("The UI service is not wired in this deployment")
+        plugin_id = self._state.identity.plugin_id
+        try:
+            action_id = provider.register_action(plugin_id, name, handler)
+        except (UiRegistrationError, ValidationFailed, CapabilityUnavailable):
+            raise
+        except Exception as error:  # Core failure crossing the SDK boundary
+            raise UiRegistrationError(str(error)) from error
+        if self._record_registration is not None:
+            try:
+                self._record_registration(
+                    f"ui.action.{name}",
+                    lambda: provider.unregister_action(plugin_id, name),
+                )
+            except Exception:
+                # Keep the registry and the activation ledger atomic if the
+                # Core refuses to record the undo callback.
+                provider.unregister_action(plugin_id, name)
+                raise
+        return action_id
 
     def navigate(self, route_id: str, params: Mapping[str, Any] | None = None) -> None:
         """Reserved navigation command; rendering belongs to the UI Host."""

@@ -44,6 +44,7 @@ import {
 import {
   HttpViewDescriptorApi,
   type ViewDescriptorApi,
+  type ViewInvokeError,
   type ViewInvokeRequest,
 } from '@/services/view-descriptors'
 import {
@@ -152,6 +153,36 @@ function toastError(message: string): void {
   toasts.show({ level: 'error', message })
 }
 
+// In-flight actions: one click starts one invocation, the button shows its
+// loading state and a second click is ignored (15-06 §5.4).
+const runningActions = ref<Set<string>>(new Set())
+
+function markActionRunning(actionId: string, running: boolean): void {
+  const next = new Set(runningActions.value)
+  if (running) next.add(actionId)
+  else next.delete(actionId)
+  runningActions.value = next
+}
+
+function isActionRunning(actionId: string): boolean {
+  return runningActions.value.has(actionId)
+}
+
+/** Localized failure text of a failed invocation (never a raw Core detail). */
+function invokeFailureMessage(
+  error: ViewInvokeError | undefined,
+  errorKey: string | undefined,
+): string {
+  if (errorKey !== undefined) {
+    try {
+      return resolveKey(catalog.value, errorKey)
+    } catch {
+      // fall through to the masked Core message
+    }
+  }
+  return error?.message ?? translate('pluginView.action.failed')
+}
+
 function navigateToViewRef(routeRef: string | undefined): void {
   if (routeRef === undefined) return
   const target = navigation.views.find((candidate) => candidate.viewId === routeRef)
@@ -180,6 +211,7 @@ async function runAction(actionId: string): Promise<void> {
   if (current === null || phase.value !== 'ready') return
   const action = current.actions?.[actionId]
   if (action === undefined) return
+  if (isActionRunning(actionId)) return
   if (action.confirm !== undefined) {
     let confirmed: boolean
     try {
@@ -208,11 +240,23 @@ async function runAction(actionId: string): Promise<void> {
         invocation_id: action.invocation_id,
         args: resolveArgs(action.args),
       }
-      const response = await api.invoke(props.view.pluginId, request)
-      if (response.payload !== undefined) {
-        payloads.value = { ...payloads.value, [response.invocation_id]: response.payload }
+      markActionRunning(actionId, true)
+      try {
+        const response = await api.invoke(props.view.pluginId, request)
+        if (response.status === 'failed') {
+          // Typed failure inside a 200 answer: the Core already masked the
+          // plugin error; the plugin's error_key wins when declared.
+          toastError(invokeFailureMessage(response.error, action.on?.failure?.error_key))
+          await refreshNodes(action.on?.failure?.refresh)
+          return
+        }
+        if (response.payload !== undefined) {
+          payloads.value = { ...payloads.value, [response.invocation_id]: response.payload }
+        }
+        await refreshNodes(action.on?.success?.refresh)
+      } finally {
+        markActionRunning(actionId, false)
       }
-      await refreshNodes(action.on?.success?.refresh)
     }
   } catch (error) {
     // Closed failure (spec §5.3): localized message, nothing invoked, no
@@ -275,10 +319,10 @@ async function refreshNodes(nodeIds: string[] | undefined): Promise<void> {
   // `nodeIds` bound the invalidation (spec §4.4); the reconciliation itself
   // is the descriptor GET, the patch is left to the reactive diff.
   void nodeIds
-  await load({ keepPhase: true })
+  await load({ keepPhase: true, keepPayloads: true })
 }
 
-async function load(options: { keepPhase?: boolean } = {}): Promise<void> {
+async function load(options: { keepPhase?: boolean; keepPayloads?: boolean } = {}): Promise<void> {
   if (options.keepPhase !== true) phase.value = 'loading'
   try {
     const payload = await api.getDescriptor(props.view.pluginId, props.view.viewId)
@@ -290,7 +334,13 @@ async function load(options: { keepPhase?: boolean } = {}): Promise<void> {
       return
     }
     descriptor.value = payload
-    payloads.value = { ...payload.payloads }
+    // A targeted refresh keeps the payload of the invocation that triggered
+    // it: the GET is the state source of truth, the payload surface is the
+    // local result memory of the view (03-06 §4.4).
+    payloads.value =
+      options.keepPayloads === true
+        ? { ...payload.payloads, ...payloads.value }
+        : { ...payload.payloads }
     try {
       catalog.value = await api.getI18nCatalog(props.view.pluginId, payload.locale)
     } catch {
@@ -313,6 +363,7 @@ const renderContext: ViewRenderContext = createViewRenderContext({
   runAction: (actionId) => {
     void runAction(actionId)
   },
+  isActionRunning,
   confinedErrorText: translate('pluginView.renderError'),
 })
 

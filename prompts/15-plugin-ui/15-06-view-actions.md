@@ -6,7 +6,7 @@
 | **Phase** | 15 — Extensibilité de l'UI des plugins |
 | **Ordre** | 63 / 68 |
 | **Prérequis** | 15-02 VALIDATED · 05-02 VALIDATED · 07-02 VALIDATED |
-| **Statut** | À faire |
+| **Statut** | VALIDATED (2026-12-18, revue orchestrateur : 44 tests backend et 3 Vitest rejoués, IPC subprocess action rejoué, typecheck/lint verts après retrait d'un import inutilisé) |
 
 ## 1. Rappel du contexte projet
 

@@ -142,9 +142,7 @@ class SdkLoggerProvider(LoggerProvider):
             return self._logging_system.plugin_logger(plugin_id)
         return plugin_logger(plugin_id)
 
-    def correlation_scope(
-        self, plugin_id: str, invocation_id: str
-    ) -> AbstractContextManager[Any]:
+    def correlation_scope(self, plugin_id: str, invocation_id: str) -> AbstractContextManager[Any]:
         return bind_context(plugin_id=plugin_id, invocation_id=invocation_id)
 
 
@@ -325,9 +323,7 @@ class SdkConfigProvider(ConfigProvider):
         self._watcher = None
 
 
-def _diff_mappings(
-    previous: Mapping[str, Any], candidate: Mapping[str, Any]
-) -> list[ConfigChange]:
+def _diff_mappings(previous: Mapping[str, Any], candidate: Mapping[str, Any]) -> list[ConfigChange]:
     """One :class:`ConfigChange` per changed value (dotted paths)."""
     changes: list[ConfigChange] = []
     for key in sorted(set(previous) | set(candidate)):
@@ -405,9 +401,7 @@ class SdkStorageProvider(StorageProvider):
     def get(self, plugin_id: str, collection: str, key: str) -> dict[str, Any] | None:
         return self._store(plugin_id).get(collection, key)
 
-    def set(
-        self, plugin_id: str, collection: str, key: str, document: Mapping[str, Any]
-    ) -> None:
+    def set(self, plugin_id: str, collection: str, key: str, document: Mapping[str, Any]) -> None:
         self._store(plugin_id).set(collection, key, document)
 
     def delete(self, plugin_id: str, collection: str, key: str) -> bool:
@@ -619,6 +613,7 @@ class SdkEventProvider(EventProvider):
                 "refused by default (arch. 12 §3)"
             )
         try:
+
             async def _dispatch(event: OrbitEvent) -> None:
                 # The wrapper is deliberately async so EventBus delivers it
                 # on its drain task instead of sending the SDK proxy through
@@ -767,18 +762,20 @@ class SdkUiProvider(UiProvider):
         bridge: IUiBridge,
         notification_center: Any = None,
         action_requests: Any = None,
+        view_actions: Any = None,
     ) -> None:
         self._bridge = bridge
         self._notification_center = notification_center
         self._action_requests = action_requests
+        #: Prompt 15-06: the Core ``ViewActionRegistry`` behind
+        #: ``ctx.ui.register_action``. ``None`` keeps the surface closed.
+        self._view_actions = view_actions
 
     def register_view(self, plugin_id: str, view: NavigationView) -> str:
         try:
             return self._bridge.register_view(plugin_id, view)
         except UiBridgeError as error:
-            logger.warning(
-                "UI registration refused for plugin %r: %s (CUI-1503)", plugin_id, error
-            )
+            logger.warning("UI registration refused for plugin %r: %s (CUI-1503)", plugin_id, error)
             raise UiRegistrationError(str(error)) from error
 
     def unregister_view(self, plugin_id: str, view_id: str) -> None:
@@ -786,6 +783,37 @@ class SdkUiProvider(UiProvider):
         # exception to plugin code.  The lifecycle compensation isolates any
         # unexpected failure through ActivationLedger.
         self._bridge.unregister_view(plugin_id, view_id)
+
+    def register_action(
+        self,
+        plugin_id: str,
+        name: str,
+        handler: Any,
+        *,
+        source: str = "in-process",
+    ) -> str:
+        """Register one view-action handler under the verified identity.
+
+        The ``plugin_id`` is the Core-verified identity (PERM-004), never a
+        plugin-supplied value. A registration error crosses the SDK boundary
+        as the canonical ``UiRegistrationError``.
+        """
+        from orbit.core.ui.view_actions import ViewActionError
+        from orbit.sdk.errors import UiRegistrationError
+
+        if self._view_actions is None:
+            raise CapabilityUnavailable("The view action service is not wired in this deployment")
+        try:
+            return str(self._view_actions.register(plugin_id, name, handler, source=source))
+        except ViewActionError as error:
+            logger.warning("View action registration refused for plugin %r: %s", plugin_id, error)
+            raise UiRegistrationError(str(error)) from error
+
+    def unregister_action(self, plugin_id: str, name: str) -> None:
+        """Withdraw one view-action handler (LC-006, idempotent)."""
+        if self._view_actions is None:
+            return
+        self._view_actions.unregister(plugin_id, name)
 
     def notify(self, plugin_id: str, payload: Mapping[str, Any]) -> dict[str, Any]:
         """Deliver one notification with the **verified** source (CUI-1301).
@@ -813,14 +841,10 @@ class SdkUiProvider(UiProvider):
                 plugin_id,
                 payload.get("source"),
             )
-            raise PermissionDenied(
-                "The notification source is injected by the Core (CUI-1301)"
-            )
+            raise PermissionDenied("The notification source is injected by the Core (CUI-1301)")
         center = self._notification_center
         if center is None:
-            raise CapabilityUnavailable(
-                "The notification service is not wired in this deployment"
-            )
+            raise CapabilityUnavailable("The notification service is not wired in this deployment")
         try:
             notification = center.emit(
                 source=f"plugin:{plugin_id}",
@@ -859,9 +883,7 @@ class SdkUiProvider(UiProvider):
             logger.warning("CUI-1301: request refused — no verified plugin identity")
             raise PermissionDenied("An action request requires a verified plugin identity")
         if "source" in payload and payload["source"] is not None:
-            logger.warning(
-                "CUI-1301: request source spoofing rejected for plugin %r", plugin_id
-            )
+            logger.warning("CUI-1301: request source spoofing rejected for plugin %r", plugin_id)
             raise PermissionDenied("The notification source is injected by the Core (CUI-1301)")
         manager = self._action_requests
         if manager is None:
