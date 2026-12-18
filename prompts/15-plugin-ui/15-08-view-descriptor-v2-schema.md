@@ -50,14 +50,14 @@ Sinon : **BLOCKED**.
 
 Pour chaque nœud : `additionalProperties: false`, `id` unique, `when` optionnel, `a11y` optionnel quand pertinent, variantes en enum.
 
-4. `Chart` : `variant` ∈ `line` | `bar` | `area` | `sparkline` ; `series` (1–8) `{ label: localizedText, values: valueSource, color?: identifier }` où `values` se lie à un tableau de nombres (binding) ; `x_labels?: valueSource` ; `unit?: localizedText` ; `height?: enum ("sm","md","lg")` ; `a11y.name_key` requis. Pas d'expression, pas d'axe calculé côté plugin.
-5. `Metric Card` : `label`, `value: valueSource`, `delta?: valueSource`, `trend?: enum ("up","down","flat")`, `status?: stateEnum`, `sparkline?: valueSource` (tableau de nombres), `a11y.name_key` requis.
-6. `Tabs` : `variant` ∈ `underline` | `pills` ; `tabs` (1–8) `{ id, label: localizedText, children: [node] (1–16) }` ; `selected?: valueSource` (index ou id).
-7. `Columns` : `variant` ∈ `two` | `three` | `sidebar` ; `children` (2–3 nœuds).
-8. `Markdown` : `text: textSource` borné (≤ 8192 caractères), rendu d'un sous-ensemble sûr (titres, paragraphes, listes, emphase, code inline, liens internes contrôlés) ; **aucun HTML brut**.
-9. `Form` : `variant` ∈ `one-column` | `two-column` ; `action: identifier` (soumise avec l'ensemble des champs nommés) ; `children` (1–16 nœuds de contrôle).
-10. Contrôles éditables : `Input` (`name`, `label`, `value: valueSource`, `placeholder?`, `help?`, `disabled?`, `mono?`), `Textarea` (`rows` 2–12), `Select` (`options` 1–50 `{ value: string, label: localizedText }` ou `options_from` binding vers `[{value,label}]`), `Toggle` (`value` booléen, `label`). Chaque contrôle a un `name` unique dans le formulaire.
-11. Mettre à jour `node` (`oneOf`) et vérifier que la profondeur et les tailles globales restent bornées (réutiliser les limites v1 ; ajouter un plafond de nœuds total, ex. 500, vérifié par le Core en plus du schéma).
+4. `Chart` (contrat §10.2 de la spec) : `variant` ∈ `line` | `bar` | `sparkline` ; `series` (1–6) `{ label: localizedText, unit?: string, points: valueSource[] | binding, state?: stateEnum }` (200 points max par série, 2 000 au total) ; `x_labels?: textSource[]` ; `threshold?: number` ; `a11y: { name_key, description_key?, table_fallback: boolean }` (alternative tabulaire obligatoire, A11Y-003 : jamais la couleur seule). Pas d'expression, pas d'axe calculé côté plugin.
+5. `Metric Card` (contrat §10.2) : `label`, `value: valueSource`, `unit?: string`, `delta?: { value: valueSource, direction: enum ("up","down","flat") }`, `sparkline?: valueSource[]` (tableau de nombres), `status?: stateEnum`, `a11y.name_key` requis.
+6. `Tabs` : `items` (2–8) `{ id, label: localizedText, children: [node] (1–16) }` ; un seul onglet actif ; rôles ARIA `tablist`/`tab`/`tabpanel`.
+7. `Columns` : `columns` entier 1–4 ; `children` (1–8 nœuds, cohérent avec le nombre de colonnes).
+8. `Markdown` : `text: textSource` borné (≤ 8192 caractères), sous-ensemble documenté (titres, paragraphes, listes, emphase, code inline, liens internes seulement validés type CUI-1317), rendu en texte structuré ; **aucun HTML brut**.
+9. `Form Layout` éditable (extension du nœud v1) : `editable: true` (défaut faux = lecture seule inchangée) ; `fields` (1–24) `{ key, label, control: enum ("text","textarea","select","checkbox","toggle","number"), value: valueSource, required?: boolean, help?: localizedText, error_key?: i18nKey, options? (1–50 { value: string, label: localizedText }), rows? (2–12) }` ; `submit: { action: identifier, confirm?: confirm }`. La soumission envoie les valeurs au handler de vue (15-06) ; aucune écriture directe à la configuration depuis le descriptif.
+10. Évaluer l'ajout d'un état canonique `partial` (ou `unknown`) à `stateEnum` pour lever l'ambiguïté relevée par `next_step.md` §4 ; le documenter dans la spec v2 (ajouté ou refusé avec raison).
+11. Mettre à jour `node` (`oneOf`) et vérifier que la profondeur et les tailles globales restent bornées (limites v1 ; plafond de nœuds total, ex. 500, profondeur 12, vérifiés par le Core en plus du schéma).
 
 ### 5.3 Validation sémantique
 

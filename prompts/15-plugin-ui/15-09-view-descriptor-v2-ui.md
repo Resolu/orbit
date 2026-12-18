@@ -53,10 +53,10 @@ Sinon : **BLOCKED**.
 
 ### 5.3 Rendu des nœuds
 
-7. `ViewNodeRenderer.vue` : ajouter `Chart`, `Metric Card`, `Tabs`, `Columns`, `Markdown`, `Form`, `Input`, `Textarea`, `Select`, `Toggle`. Chaque projection suit le patron v1 : `computed` par type, visibilité `when`, texte résolu par i18n, erreur confinée par nœud (jamais la clé brute, jamais un crash global).
-8. Formulaire : les valeurs initiales viennent des bindings ; un contrôle modifie une copie locale bornée ; `Form.action` est déclenchée avec les valeurs nommées via `context.runAction` ; l'état `loading` du formulaire et les erreurs sont gérés ; pas de soumission double.
+7. `ViewNodeRenderer.vue` : ajouter `Chart`, `Metric Card`, `Tabs`, `Columns`, `Markdown`, et l'extension `Form Layout` éditable. Chaque projection suit le patron v1 : `computed` par type, visibilité `when`, texte résolu par i18n, erreur confinée par nœud (jamais la clé brute, jamais un crash global).
+8. `Form Layout` éditable : les valeurs initiales viennent des bindings ; chaque champ (`text`, `textarea`, `select`, `checkbox`, `toggle`, `number`) modifie une copie locale bornée ; `submit.action` est déclenchée avec les valeurs nommées via `context.runAction` (confirmation si `submit.confirm`) ; les états `loading`, `required` et `error_key` sont gérés ; pas de soumission double. En l'absence d'`editable`, le rendu lecture seule de la v1 est inchangé.
 9. `Tabs` : les enfants de chaque tab sont rendus, mais seul le tab sélectionné est monté (ou masqué proprement) ; la sélection est locale ou liée à `selected` selon le contrat.
-10. `Chart` : les séries liées sont validées à l'exécution (tableau de nombres finis, bornes) ; une série invalide produit une erreur confinée, pas un chart faux.
+10. `Chart` : les séries liées sont validées à l'exécution (tableau de nombres finis, bornes 200/série et 2 000 au total) ; une série invalide produit une erreur confinée, pas un chart faux ; l'alternative tabulaire `table_fallback` est rendue.
 11. `Columns` : mise en page responsive (une colonne en dessous du breakpoint, sans scroll horizontal), espacements par tokens.
 12. `Markdown` : le texte est résolu par binding/i18n puis rendu par `DsMarkdown`, jamais interprété comme HTML.
 
@@ -89,9 +89,9 @@ Vitest réels, exécutés :
 - Chart : séries valides, série vide, valeur non numérique, NaN/Infini, libellé a11y, repli lecteur d'écran ;
 - Tabs : clavier (flèches, Home/End), `aria-selected`, contenu du tab caché, ids uniques ;
 - Markdown : `<script>`, `<img onerror>`, HTML brut → texte inerte, jamais exécuté ; lien interne valide ; lien `javascript:` refusé ;
-- Form : valeurs liées, soumission d'action avec args nommés, double soumission empêchée, erreur affichée ;
+- Form Layout éditable : valeurs liées, champs text/textarea/select/checkbox/toggle/number, `required`, soumission d'action avec args nommés, confirmation, double soumission empêchée, `error_key` affichée ;
 - Metric Card : valeur manquante, delta, tendance, état ;
-- Select : options littérales et `options_from` ; Toggle ; Input ; Textarea ;
+- champs : options de select, bornes de rows, valeur booléenne du toggle, champ désactivé ;
 - Columns : responsive (breakpoint simulé) ;
 - a11y : labels, focus, contrastes vérifiés par les helpers existants si présents.
 - `npm run typecheck`, `npm run lint`, `npm run test` verts ; `scripts/run-tests.sh` complet à la fin.
@@ -103,7 +103,7 @@ Vitest réels, exécutés :
 3. Markdown ne permet aucune exécution de HTML/JS de plugin et est testé avec des charges hostiles.
 4. Chart est accessible (nom, données, repli) et n'affiche pas de données invalides comme vraies.
 5. Tabs est clavier-accessible et conforme au composant documenté.
-6. Les formulaires déclenchent les actions avec les bons arguments et sans double soumission.
+6. Le `Form Layout` éditable déclenche l'action avec les bons arguments et sans double soumission ; le mode lecture seule reste inchangé.
 7. Aucune fuite de style hors du Shadow DOM.
 8. `documentation/` est intacte ; aucun commit.
 9. Tous les tests passent (résultats exacts dans le rapport).
