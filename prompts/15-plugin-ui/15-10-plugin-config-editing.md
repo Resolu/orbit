@@ -47,29 +47,31 @@ Sinon : **BLOCKED**.
    - lire la valeur fusionnée effective, appliquer le patch en profondeur (merge), valider contre le modèle/schéma pydantic du plugin (`extra="forbid"`), refuser les clés Core-réservées (`RESERVED_OVERRIDE_KEYS`) ;
    - en cas d'échec : aucune écriture (fichier inchangé), erreur typée avec violations ;
    - en cas de succès : sérialisation TOML déterministe, écriture dans un fichier temporaire même répertoire, `fsync` puis `os.replace`, permissions préservées (0600 si secrets) ;
-   - mettre à jour l'état en mémoire, publier les changements (`_publish_changed`/`_notify_subscribers`) pour déclencher le hot reload de CFG-002 ;
-   - audit : principal, plugin, clés modifiées (jamais les valeurs), succès/échec.
+   - vérifier la concurrence optimiste : `if_revision` doit correspondre à la révision courante (SHA-256 hex 64 du contenu effectif), sinon refus `VALIDATION_FAILED` avec `details.reason="conflict"` (mappé 409 côté HTTP) ;
+   - mettre à jour l'état en mémoire, publier les changements (`_publish_changed`/`_notify_subscribers`) pour déclencher le hot reload de CFG-002 et émettre `plugin.<id>.config.changed` ;
+   - audit : principal, plugin, clés modifiées (jamais les valeurs), succès/échec ;
+   - taille du fichier résultant ≤ 1 Mio.
 2. Ne jamais retourner ni journaliser un secret : utiliser les helpers de masquage existants ; une clé marquée secrète est écrite mais jamais relue en clair.
 
 ### 5.2 Routes d'administration
 
-3. `GET /api/core/plugins/{plugin_id}/config` (jeton loopback) → `{ schema, values, defaults, source }` avec `values` masqués pour les secrets, `schema` issu du manifeste (`config.schema.json`).
-4. `PUT /api/core/plugins/{plugin_id}/config` (jeton loopback, corps `{ patch }`) → configuration effective masquée, 422 typé sur validation, 409 si le plugin n'est pas dans un état où la configuration s'applique, 404 plugin inconnu.
-5. Permission : réutiliser le garde d'administration (principal loopback) ; si une permission dédiée existe ou est proposée en 15-01 (`config:write`), l'appliquer ; audit par requête. Un plugin ne peut pas éditer la config d'un autre plugin.
+3. `GET /api/core/plugins/{plugin_id}/config` (jeton loopback) → `{ config (masquée), revision (sha256 hex 64), schema, defaults, source }` ; `keys?` optionnel (≤ 32 chemins pointés) ; réponse ≤ 64 Kio.
+4. `PUT /api/core/plugins/{plugin_id}/config` (jeton loopback, corps `{ patch, if_revision }`) → `{ saved: true, revision, config (masquée) }`, 422 typé sur validation, 409 sur conflit de révision ou état du plugin incompatible, 404 plugin inconnu ; corps `patch` ≤ 32 Kio et ≤ 32 clés.
+5. Masquage récursif : schéma `writeOnly`/`format=password` et clés `password|secret|token|api_key|private_key` (insensible à la casse) rendues `"***"`, jamais leur valeur ni sa longueur. Permission : garde d'administration pour la route ; pour `ctx.config.save` depuis un plugin/vue web, grant explicite `config:write:<plugin-id>` au principal `plugin:<id>`, accordé uniquement par décision humaine (PERM-002), refus par défaut ; audit par requête. Un plugin ne peut pas éditer la config d'un autre plugin.
 6. Les routes sont dans `/api/core` (administration), jamais dans le namespace public des plugins.
 
 ### 5.3 SDK
 
-7. `ConfigProvider.save(patch)` (défaut fermé) et `PluginConfig.save(patch)` / `save_async(patch)` :
+7. `ConfigProvider.save(patch, if_revision)` / `revision(plugin_id)` (défauts fermés) et `PluginConfig.save(patch, *, if_revision)` / `save_async(...)` / `revision()` :
    - `require_alive` ;
    - refuse hors des états actifs ;
-   - retourne la config effective (masquée) ou lève une erreur canonique (`ValidationFailed`, `PermissionDenied`, `CapabilityUnavailable`) ;
+   - retourne `{revision, config}` (masquée) ou lève une erreur canonique (`ValidationFailed` avec `reason="conflict"` si révision périmée, `PermissionDenied`, `CapabilityUnavailable`) ;
    - le provider Core réutilise `save_plugin_config` avec l'identité vérifiée du plugin (PERM-004).
 8. Mode subprocess : relayer par IPC (`config/save`) ou, si le protocole IPC ne le permet pas, refuser explicitement avec `CapabilityUnavailable` et le documenter/test (ne pas prétendre le support).
 
 ### 5.4 UI
 
-9. Onglet Configuration du détail plugin (`PluginDetailPage.vue`) : si un schéma existe, afficher un formulaire généré (texte, textarea, select, toggle, nombre, selon les types JSON Schema), valeurs actuelles, aide/description, bouton Enregistrer (et Réinitialiser aux valeurs du fichier), indicateur de chargement, erreurs par champ, confirmation pour les changements sensibles (CONFIRM-001), état vide honnête si aucun schéma.
+9. Onglet Configuration du détail plugin (`PluginDetailPage.vue`) : si un schéma existe, afficher un formulaire généré (texte, textarea, select, toggle, nombre, selon les types JSON Schema), valeurs actuelles (masquées), aide/description, bouton Enregistrer (et Réinitialiser aux valeurs du fichier), indicateur de chargement, erreurs par champ, gestion du conflit de révision (409 : recharger et proposer de réappliquer), confirmation pour les changements sensibles (CONFIRM-001), état vide honnête si aucun schéma.
 10. Après enregistrement : afficher le résultat et refléter le hot reload ; ne jamais afficher un secret (champ masqué, valeur vide si déjà défini, « laisser vide pour conserver »).
 11. Dialogues/toasts/confirmations via les services natifs (PLUGIN-API-006 n'étant pas applicable ici, utiliser les composants DS de l'UI Host).
 12. i18n (`ui/src/i18n/en.ts`).
@@ -94,7 +96,7 @@ Sinon : **BLOCKED**.
 ## 8. Tests attendus
 
 Tests réels, exécutés :
-- **Core** : patch valide écrit et rechargé ; clé inconnue refusée ; type invalide refusé ; clé réservée refusée ; fichier absent créé ; écriture concurrente (deux saves) → l'une après l'autre, fichier valide ; échec d'écriture simulé → fichier d'origine intact ; secret masqué dans la réponse et les logs.
+- **Core** : patch valide écrit et rechargé ; clé inconnue refusée ; type invalide refusé ; clé réservée refusée ; fichier absent créé ; `if_revision` périmée → conflit 409 ; deux saves concurrents avec la même révision → un seul gagne, fichier valide ; échec d'écriture simulé → fichier d'origine intact ; secret masqué dans la réponse et les logs (`***`, jamais la valeur ni sa longueur) ; événement `plugin.<id>.config.changed` émis.
 - **Hot reload** : un plugin abonné reçoit `on_change` après un save (intégration réelle) ; une config invalide ne déclenche pas `on_change` et conserve l'ancienne.
 - **Route** : sans jeton → 401 ; plugin inconnu → 404 ; patch valide → 200 et valeurs masquées ; invalide → 422 ; audit ; un plugin ne peut pas toucher un autre plugin (par construction de la route admin et côté SDK).
 - **SDK** : save en Active, refus après Stop, provider non câblé, subprocess (supporté ou refus explicite testé).
