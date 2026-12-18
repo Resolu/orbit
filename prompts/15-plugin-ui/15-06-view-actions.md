@@ -64,7 +64,7 @@ Sinon : **BLOCKED**.
 7. Valider la requête (pydantic existant) : `view_id` publié, `action` existant dans le descriptif, `invocation_id` UUID v4, `args` bornés (taille, profondeur, types JSON).
 8. Séquence par requête :
    - authentification loopback (existante) ;
-   - la vue appartient au plugin et est servie ; la permission de la vue (navigation, CUI-317) est vérifiée pour le principal ;
+   - la vue appartient au plugin et est servie ; la permission de l'action est celle de la vue (navigation, CUI-317), vérifiée sans cache pour le principal — aucun second système de permissions (BRIDGE-008) ;
    - résolution du handler depuis le descriptif (`actions[action].handler`) puis du registre ;
    - handler inconnu → `NOT_FOUND`/`VALIDATION_FAILED` typé ; registre absent → `CAPABILITY_UNAVAILABLE` (comportement actuel conservé si non câblé) ;
    - exécution encadrée : timeout (constante, ex. 30 s), concurrence maximale par vue (ex. 1) ou par plugin (ex. 4), `asyncio.to_thread` pour un handler sync in-process, annulation coopérative documentée ;
