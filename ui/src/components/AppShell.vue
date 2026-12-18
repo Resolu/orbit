@@ -2,6 +2,7 @@
 import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 
 import DsToastHost from '@/components/ds/feedback/DsToastHost.vue'
+import CoreAuthBanner from '@/components/CoreAuthBanner.vue'
 import DesktopCoreControl from '@/components/DesktopCoreControl.vue'
 import EnlargePrompt from '@/components/EnlargePrompt.vue'
 import FadeScrollArea from '@/components/FadeScrollArea.vue'
@@ -393,6 +394,9 @@ onUnmounted(() => {
     </GlobalHeader>
 
     <TransverseBanner :kind="store.banner" :count="store.activatingPlugins" />
+
+    <!-- No token (or a rejected one): explain the 401 instead of an empty UI. -->
+    <CoreAuthBanner />
 
     <!-- 13-02: desktop-only host capabilities (start/stop the Core, diagnostics). -->
     <DesktopCoreControl

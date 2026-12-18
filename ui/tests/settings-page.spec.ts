@@ -145,11 +145,11 @@ describe('SettingsPage (04-11)', () => {
     document.body.innerHTML = ''
   })
 
-  it('renders the nine categories and loads the effective configuration', async () => {
+  it('renders the ten categories and loads the effective configuration', async () => {
     const wrapper = await mountPage('general')
 
     const categories = wrapper.findAll('[data-category]')
-    expect(categories).toHaveLength(9)
+    expect(categories).toHaveLength(10)
     expect(categories.map((node) => node.attributes('data-category'))).toContain('about')
 
     expect(api.getConfiguration).toHaveBeenCalledTimes(1)

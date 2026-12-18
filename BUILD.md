@@ -64,6 +64,16 @@ It builds the wheels, installs them in a dedicated virtualenv
 (`<orbit-home>/web` by default), then runs `orbit start` with the default
 configuration.
 
+Once the UI is open in a browser, paste the loopback token in **Settings >
+Connection**: the Core refuses every administration request without it
+(API-AUTH-001). The token is the content of
+`<orbit-home>/state/loopback-token` (mode 0600, readable by your user only),
+for example `cat "$ORBIT_HOME/state/loopback-token"` (default
+`~/.orbit/state/loopback-token`). It is kept in the browser’s `localStorage`
+and sent by the HTTP and WebSocket clients; it is never embedded in the page
+served by the Core. The `Vite` dev server does not need this step: its proxy
+injects the token from the same file (`VITE_CORE_TOKEN_FILE`).
+
 ### Serving the UI from the Core
 
 The Core serves the web build at `/` and `/ui/` (DEC-T04); the API keeps

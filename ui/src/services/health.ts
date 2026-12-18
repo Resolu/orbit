@@ -1,5 +1,6 @@
 /** Health endpoint client: strict parsing, never throws on bad data (CUI-202). */
-import { coreApiBase, coreToken } from '@/services/api-base'
+import { coreApiBase } from '@/services/api-base'
+import { effectiveToken, markAuthRejected } from '@/services/auth-token'
 import {
   CORE_HEALTH_STATUSES,
   INITIAL_HEALTH,
@@ -68,9 +69,10 @@ function parsePluginHealth(raw: unknown): PluginHealthAggregate | null {
 export async function fetchHealth(impl: typeof fetch = globalThis.fetch): Promise<HealthSnapshot> {
   let response: Response
   const headers: Record<string, string> = { Accept: 'application/json' }
-  // Desktop shell: the health route is authenticated like every admin route
-  // (API-AUTH-001); the browser relies on the dev proxy instead (OQ-05).
-  const token = coreToken()
+  // The health route is authenticated like every admin route (API-AUTH-001):
+  // the pasted UI token wins over the desktop injection, and the dev proxy
+  // remains a fallback when neither exists (OQ-05).
+  const token = effectiveToken()
   if (token !== null && token !== '') headers.Authorization = `Bearer ${token}`
   try {
     response = await impl(healthEndpoint(), { headers })
@@ -78,6 +80,8 @@ export async function fetchHealth(impl: typeof fetch = globalThis.fetch): Promis
     return { ...INITIAL_HEALTH, status: 'offline', reason: 'network' }
   }
   if (!response.ok) {
+    // Surface the authentication problem instead of a generic empty state.
+    if (response.status === 401) markAuthRejected()
     return { ...INITIAL_HEALTH, reason: 'invalid' }
   }
   try {

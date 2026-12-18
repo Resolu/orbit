@@ -6,6 +6,7 @@ export const SETTINGS_CATEGORIES: readonly SettingCategory[] = [
   { slug: 'general', labelKey: 'settings.category.general', icon: 'settings' },
   { slug: 'plugins', labelKey: 'settings.category.plugins', icon: 'plugins' },
   { slug: 'system', labelKey: 'settings.category.system', icon: 'server' },
+  { slug: 'connection', labelKey: 'settings.category.connection', icon: 'lock' },
   { slug: 'notifications', labelKey: 'settings.category.notifications', icon: 'notifications' },
   { slug: 'logs', labelKey: 'settings.category.logs', icon: 'logs' },
   { slug: 'monitoring', labelKey: 'settings.category.monitoring', icon: 'monitoring' },
@@ -32,6 +33,6 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
     labelKey: 'settings.group.ui',
     categories: ['interface', 'notifications', 'monitoring'],
   },
-  { id: 'system', labelKey: 'settings.group.system', categories: ['system'] },
+  { id: 'system', labelKey: 'settings.group.system', categories: ['system', 'connection'] },
   { id: 'about', labelKey: 'settings.group.about', categories: ['about'] },
 ]

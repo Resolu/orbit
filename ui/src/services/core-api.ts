@@ -11,6 +11,7 @@
  */
 
 import { coreApiBase, coreToken } from '@/services/api-base'
+import { markAuthRejected, uiTokenProvider } from '@/services/auth-token'
 import {
   CANONICAL_ERROR_CODES,
   type ActionAccepted,
@@ -734,9 +735,9 @@ export class CoreAdminApiClient {
     const headers = new Headers()
     headers.set('Content-Type', 'application/zip')
     headers.set('Accept', 'application/json')
-    // Desktop shell: fall back to the injected loopback token when the
-    // caller has no token source of its own (13-02, OQ-05).
-    const token = (await this.tokenProvider()) || coreToken()
+    // Token priority: explicit provider > token pasted in the UI >
+    // desktop-shell injection (13-02, OQ-05).
+    const token = (await this.tokenProvider()) || uiTokenProvider() || coreToken()
     if (token !== null && token !== '') {
       headers.set('Authorization', `Bearer ${token}`)
     }
@@ -785,6 +786,9 @@ export class CoreAdminApiClient {
   }
 
   private async errorFrom(response: Response): Promise<CoreApiError> {
+    // A 401 means the token is missing or wrong: the shell shows the
+    // authentication banner instead of leaving an empty page (API-AUTH-001).
+    if (response.status === 401) markAuthRejected()
     let raw: unknown = null
     try {
       raw = await response.json()
@@ -815,9 +819,9 @@ export class CoreAdminApiClient {
     if (init?.body !== undefined && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json')
     }
-    // Desktop shell: fall back to the injected loopback token when the
-    // caller has no token source of its own (13-02, OQ-05).
-    const token = (await this.tokenProvider()) || coreToken()
+    // Token priority: explicit provider > token pasted in the UI >
+    // desktop-shell injection (13-02, OQ-05).
+    const token = (await this.tokenProvider()) || uiTokenProvider() || coreToken()
     if (token !== null && token !== '') {
       headers.set('Authorization', `Bearer ${token}`)
     }

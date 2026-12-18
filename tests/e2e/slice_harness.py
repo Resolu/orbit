@@ -267,10 +267,13 @@ class CoreProcess:
 class ViteServer:
     """The UI Host dev server, proxied to the Core (dev token injection)."""
 
-    def __init__(self, core: CoreProcess, port: int) -> None:
+    def __init__(self, core: CoreProcess, port: int, token_file: str | None = None) -> None:
         self.core = core
         self.port = port
         self.url = f"http://127.0.0.1:{port}"
+        #: Overrides ``VITE_CORE_TOKEN_FILE``: point it to a missing file to
+        #: prove that the token pasted in the UI (not the dev proxy) is used.
+        self.token_file = token_file
         self._process: subprocess.Popen[bytes] | None = None
         self._log: Any = None
 
@@ -278,6 +281,8 @@ class ViteServer:
         env = dict(os.environ)
         env["ORBIT_HOME"] = str(self.core.home)
         env["VITE_CORE_API_TARGET"] = self.core.base_url
+        if self.token_file is not None:
+            env["VITE_CORE_TOKEN_FILE"] = self.token_file
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         self._log = (self.core.home / "vite-e2e.log").open("wb")
         self._process = subprocess.Popen(
@@ -325,9 +330,9 @@ def make_slice_home(tmp_path: Path) -> tuple[Path, Path]:
 class SliceEnvironment:
     """Core + Vite + the loopback token; the shared fixture of the slice."""
 
-    def __init__(self, home: Path, plugins_dir: Path) -> None:
+    def __init__(self, home: Path, plugins_dir: Path, token_file: str | None = None) -> None:
         self.core = CoreProcess(home, plugins_dir, free_port())
-        self.vite = ViteServer(self.core, free_port())
+        self.vite = ViteServer(self.core, free_port(), token_file=token_file)
 
     def up(self, *, with_descriptor: bool = True) -> None:
         self.core.start()

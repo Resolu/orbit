@@ -16,6 +16,7 @@
  */
 
 import { coreToken } from '@/services/api-base'
+import { uiTokenProvider } from '@/services/auth-token'
 import type { UiEventEnvelope } from '@/types/core-api'
 
 /** Minimal surface of WebSocket used here (injection seam for tests). */
@@ -124,8 +125,10 @@ export class CoreEventsClient {
   }
 
   private buildUrl(): string {
-    // Explicit provider wins; the desktop shell injects the loopback token (13-02).
-    const token = this.options.tokenProvider() || coreToken() || ''
+    // Priority: explicit provider > token pasted in the UI > desktop injection
+    // (13-02). The browser cannot set a header on the handshake, so the token
+    // travels as `?token=` (accepted by the Core, auth.py).
+    const token = this.options.tokenProvider() || uiTokenProvider() || coreToken() || ''
     const separator = this.options.url.includes('?') ? '&' : '?'
     return `${this.options.url}${separator}token=${encodeURIComponent(token)}`
   }

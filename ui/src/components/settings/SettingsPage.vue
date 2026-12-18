@@ -24,6 +24,7 @@ import { useRouterStore } from '@/stores/router'
 import { useSettingsStore } from '@/stores/settings'
 
 import AboutSettings from './AboutSettings.vue'
+import ConnectionSettings from './ConnectionSettings.vue'
 import GeneralSettings from './GeneralSettings.vue'
 import InterfaceSettings from './InterfaceSettings.vue'
 import LogsSettings from './LogsSettings.vue'
@@ -53,6 +54,9 @@ let removeGuard: (() => void) | null = null
 
 const isCoreCategory = computed(() => CORE_CATEGORIES.has(activeSlug.value))
 const isUiCategory = computed(() => UI_CATEGORIES.has(activeSlug.value))
+// The connection settings are local to the browser: they must stay usable
+// when the Core refuses every request (401 without a token).
+const isConnectionCategory = computed(() => activeSlug.value === 'connection')
 const showFooter = computed(() => isCoreCategory.value || isUiCategory.value)
 
 const hasCurrentChanges = computed(() =>
@@ -215,7 +219,9 @@ function openSystem(): void {
       </nav>
 
       <div class="settings__content">
-        <div v-if="settings.loading" class="settings__loading" aria-busy="true">
+        <ConnectionSettings v-if="isConnectionCategory" />
+
+        <div v-else-if="settings.loading" class="settings__loading" aria-busy="true">
           <DsSkeleton variant="title" width="40%" />
           <DsSkeleton variant="rect" height="120px" />
           <DsSkeleton variant="rect" height="120px" />

@@ -83,8 +83,8 @@ class TestSettingsPageE2E:
 
         playwright_expect(main).to_contain_text("Settings", timeout=20000)
         playwright_expect(main).to_contain_text("Global Orbit Core configuration")
-        # Nine categories grouped under Core / UI / System / About (ui 14 §2).
-        playwright_expect(main.locator("[data-category]")).to_have_count(9)
+        # Ten categories grouped under Core / UI / System / About (ui 14 §2).
+        playwright_expect(main.locator("[data-category]")).to_have_count(10)
         playwright_expect(main.locator('[data-category="about"]')).to_contain_text("About")
 
         # General section: schema values, defaults, doc pointer, system-wide badge.
