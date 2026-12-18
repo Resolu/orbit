@@ -60,7 +60,11 @@ Sinon : **BLOCKED**.
    - la désactivation du plugin retire la navigation et remplace la vue par l'écran de remplacement ; les assets retournent 404 ;
    - **isolation** : depuis l'iframe, `window.parent.document` est inaccessible (SecurityError), `localStorage` du Host est inaccessible, aucun jeton n'est présent dans l'URL/DOM de l'iframe ;
    - un message forgé envoyé par l'iframe au Host est refusé (test injecté par `page.evaluate` dans l'iframe) ;
-   - la navigation interne via le pont fonctionne et une route non autorisée est refusée.
+   - la navigation interne via le pont fonctionne et une route non autorisée est refusée ;
+   - **matrice des 14 menaces T1..T14** de la spécification §4.9 : un test par ligne applicable, avec un tableau de couverture dans le rapport (menace → test → verdict) ;
+   - **accessibilité (WCAG 2.2 AA)** : axe dans l'iframe et sur le Host, parcours clavier (tabs, formulaire), retour du focus au démontage, `prefers-reduced-motion` respecté, contrastes des composants v2 ;
+   - **test statique** : aucun `eval`, import dynamique ou `innerHTML` de contenu plugin dans le code du Host (grep/AST test) ;
+   - **non-régression** : une vue déclarative v1 se rend toujours sans iframe.
 7. Les tests E2E existants restent verts (y compris `test_web_ui_auth.py`).
 
 ### 5.3 Documentation développeur
