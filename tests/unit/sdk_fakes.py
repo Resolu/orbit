@@ -10,8 +10,11 @@ SDK) is exercised by the contract test suite
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 import threading
+from collections.abc import Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -96,6 +99,25 @@ class FakeConfigProvider(ConfigProvider):
         change = ConfigChange(path=path, old=old, new=new)
         for callback in list(self.callbacks):
             callback(change)
+
+    def revision(self, plugin_id: str) -> str:
+        canonical = json.dumps(self.values, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    def save(
+        self, plugin_id: str, patch: Mapping[str, Any], if_revision: str | None
+    ) -> dict[str, Any]:
+        from orbit.sdk.errors import ValidationFailed
+
+        if self.slow is not None:
+            import time
+
+            time.sleep(self.slow)
+        if if_revision is not None and if_revision != self.revision(plugin_id):
+            raise ValidationFailed("conflict: stale revision")
+        self.values = {**self.values, **patch}
+        self.fire("saved", None, dict(patch))
+        return {"revision": self.revision(plugin_id), "config": dict(self.values)}
 
     def stop(self, plugin_id: str) -> None:
         self.stop_calls += 1

@@ -118,3 +118,73 @@ async def _drain() -> None:
     import asyncio
 
     await asyncio.sleep(0.01)
+
+
+@pytest.mark.unit
+class TestConfigWrites:
+    """15-10: ctx.config.save/revision, active-state gate and default deny."""
+
+    def test_save_and_revision_round_trip(self, config_context) -> None:
+        context, _provider = config_context
+        context._end_initialize()
+        revision = context.config.revision()
+        result = context.config.save({"poll_interval_seconds": 60}, if_revision=revision)
+        assert result["config"]["poll_interval_seconds"] == 60
+        assert result["revision"] != revision
+
+    async def test_async_save(self, config_context) -> None:
+        context, _provider = config_context
+        context._end_initialize()
+        result = await context.config.save_async(
+            {"poll_interval_seconds": 45}, if_revision=context.config.revision()
+        )
+        assert result["config"]["poll_interval_seconds"] == 45
+
+    def test_stale_revision_is_refused(self, config_context) -> None:
+        from orbit.sdk.errors import ValidationFailed
+
+        context, _provider = config_context
+        context._end_initialize()
+        with pytest.raises(ValidationFailed, match="conflict"):
+            context.config.save({"poll_interval_seconds": 1}, if_revision="0" * 64)
+
+    def test_refused_before_initialize_ends(self, config_context) -> None:
+        from orbit.sdk.errors import CapabilityUnavailable
+
+        context, _provider = config_context
+        context._state.initializing = True
+        with pytest.raises(CapabilityUnavailable):
+            context.config.save({"k": 1})
+
+    def test_refused_after_stop(self, config_context) -> None:
+        from orbit.sdk.errors import CapabilityUnavailable
+
+        context, _provider = config_context
+        context._state.stopped = True
+        with pytest.raises(CapabilityUnavailable):
+            context.config.save({"k": 1})
+
+    def test_provider_not_wired_is_explicit(self) -> None:
+        from orbit.sdk._host import SdkProviders
+        from orbit.sdk.context import PluginContext
+        from orbit.sdk.errors import CapabilityUnavailable
+
+        context = PluginContext(
+            plugin_id="fake-plugin",
+            plugin_version="1.0.0",
+            instance_id="inst-2",
+            providers=SdkProviders(config=None),
+            operation_timeout=0.2,
+        )
+        with pytest.raises(CapabilityUnavailable):
+            context.config.save({"k": 1})
+
+    def test_default_provider_refuses_writes(self) -> None:
+        from orbit.sdk._host import ConfigProvider
+        from orbit.sdk.errors import CapabilityUnavailable
+
+        provider = ConfigProvider()
+        with pytest.raises(CapabilityUnavailable):
+            provider.save("fake-plugin", {"k": 1}, None)
+        with pytest.raises(CapabilityUnavailable):
+            provider.revision("fake-plugin")

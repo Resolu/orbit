@@ -157,7 +157,7 @@ async def test_event_outside_pattern_not_delivered(running_bus, producer) -> Non
         consumer="core.test",
     )
     running_bus.publish("core.config.changed", {"changed_keys": ["x"]}, producer=producer)
-    running_bus.publish("plugin.a.config.changed", {"seq": 1}, producer=producer)
+    running_bus.publish("plugin.a.started", {"plugin_id": "a"}, producer=producer)
     await asyncio.sleep(0.05)
     assert received == []
 

@@ -297,8 +297,92 @@
                   "maxLength": 50
                 },
                 "uniqueItems": true
+              },
+              "renderer": {
+                "enum": ["declarative", "web"],
+                "default": "declarative",
+                "description": "Rendering mode of the view (15-01 §3.2, WEB-001): declarative publishes an orbit.view/N descriptor, web mounts the plugin's own assets in a sandboxed iframe. Unknown values are rejected (WEB-004)."
+              },
+              "web": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["entry"],
+                "description": "Web-mode parameters; allowed exactly when renderer is 'web' (WEB-005).",
+                "properties": {
+                  "assets": {
+                    "type": "string",
+                    "default": "web",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$",
+                    "not": {
+                      "pattern": "(^|/)\\.\\.?($|/)"
+                    },
+                    "description": "Asset root, relative to the plugin directory. No absolute path, no '..'/'.', no backslash (15-01 §3.2)."
+                  },
+                  "entry": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "pattern": "^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*\\.html$",
+                    "description": "Entry page, relative to assets, .html suffix, at most 1 MiB (checked at installation)."
+                  },
+                  "bridge": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "default": [],
+                    "description": "Bridge capabilities requested by the view; refused by default when absent (15-01 §6.5).",
+                    "items": {
+                      "enum": [
+                        "theme",
+                        "navigate",
+                        "notify",
+                        "dialogs",
+                        "events",
+                        "actions",
+                        "api",
+                        "config.read",
+                        "config.write",
+                        "clipboard"
+                      ]
+                    }
+                  },
+                  "bridge_version": {
+                    "type": "string",
+                    "default": "1",
+                    "pattern": "^[0-9]+$",
+                    "maxLength": 10,
+                    "description": "Required major version of the orbit.ui.bridge protocol (15-01 §6.10)."
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "description": "Accessible name of the iframe; defaults to the view label."
+                  }
+                }
               }
-            }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "required": ["renderer"],
+                  "properties": {
+                    "renderer": {
+                      "const": "web"
+                    }
+                  }
+                },
+                "then": {
+                  "required": ["web"]
+                },
+                "else": {
+                  "not": {
+                    "required": ["web"]
+                  }
+                }
+              }
+            ]
           }
         },
         "notifications": {

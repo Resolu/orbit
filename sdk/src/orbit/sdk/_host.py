@@ -62,9 +62,7 @@ class LoggerProvider:
         raise NotImplementedError
 
     @abstractmethod
-    def correlation_scope(
-        self, plugin_id: str, invocation_id: str
-    ) -> AbstractContextManager[Any]:
+    def correlation_scope(self, plugin_id: str, invocation_id: str) -> AbstractContextManager[Any]:
         """Bind the Core-controlled correlation fields for the dynamic extent.
 
         The plugin cannot forge these fields: they are set by the proxy from
@@ -93,6 +91,25 @@ class ConfigProvider:
         """Release the watcher/subscriptions of the plugin (idempotent)."""
         raise NotImplementedError
 
+    def save(
+        self, plugin_id: str, patch: Mapping[str, Any], if_revision: str | None
+    ) -> Mapping[str, Any]:
+        """Validate and persist a configuration patch, ``{revision, config}``.
+
+        Closed by default: a deployment without a writable configuration
+        refuses explicitly (``CapabilityUnavailable``) instead of pretending
+        the write happened (15-10).
+        """
+        raise CapabilityUnavailable(
+            "The plugin configuration service is read-only in this deployment"
+        )
+
+    def revision(self, plugin_id: str) -> str:
+        """Current configuration revision (SHA-256 hex); closed by default."""
+        raise CapabilityUnavailable(
+            "The plugin configuration service is read-only in this deployment"
+        )
+
 
 class StorageProvider:
     """Host-side document/KV store of a plugin (arch. 07 §3.3, arch. 15 §3)."""
@@ -102,9 +119,7 @@ class StorageProvider:
         raise NotImplementedError
 
     @abstractmethod
-    def set(
-        self, plugin_id: str, collection: str, key: str, document: Mapping[str, Any]
-    ) -> None:
+    def set(self, plugin_id: str, collection: str, key: str, document: Mapping[str, Any]) -> None:
         raise NotImplementedError
 
     @abstractmethod
@@ -235,6 +250,44 @@ class UiProvider:
         """Withdraw one view during Core compensation/Stop."""
         raise NotImplementedError
 
+    def register_action(
+        self,
+        plugin_id: str,
+        name: str,
+        handler: Callable[[Mapping[str, Any]], Any],
+        *,
+        source: str = "in-process",
+    ) -> str:
+        """Register one view-action handler for the verified plugin (15-06).
+
+        The default keeps deployments without a view-action registry closed
+        with a canonical SDK error. ``source`` is Core-side metadata only
+        (``in-process`` or ``subprocess``); the handler never receives it.
+        """
+        _ = (plugin_id, name, handler, source)
+        msg = "The view action surface is not wired in this deployment"
+        raise CapabilityUnavailable(msg)
+
+    def unregister_action(self, plugin_id: str, name: str) -> None:
+        """Withdraw one view-action handler (LC-006). Default: closed."""
+        _ = (plugin_id, name)
+        msg = "The view action surface is not wired in this deployment"
+        raise CapabilityUnavailable(msg)
+
+    def publish_view(
+        self, plugin_id: str, view_id: str, descriptor: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Publish one validated view descriptor for the verified plugin.
+
+        Prompt 15-07: the Core allocates the revision atomically and returns
+        ``{"view_id": "<plugin-id>.<view-id>", "revision": <int>}``. The
+        default keeps deployments without a descriptor registry closed with a
+        canonical SDK error.
+        """
+        _ = (plugin_id, view_id, descriptor)
+        msg = "The view publication surface is not wired in this deployment"
+        raise CapabilityUnavailable(msg)
+
     def notify(self, plugin_id: str, payload: Mapping[str, Any]) -> dict[str, Any]:
         """Deliver one notification to the Core NotificationCenter.
 
@@ -247,9 +300,7 @@ class UiProvider:
         msg = "The notification surface is not wired in this deployment"
         raise CapabilityUnavailable(msg)
 
-    def notify_request(
-        self, plugin_id: str, payload: Mapping[str, Any]
-    ) -> dict[str, Any]:
+    def notify_request(self, plugin_id: str, payload: Mapping[str, Any]) -> dict[str, Any]:
         """Create one interactive action request (prompt 09-02, UI-EVOL-02).
 
         The Core validates the target, persists the request with the verified
@@ -297,9 +348,7 @@ class CapabilitiesProvider:
         raise NotImplementedError
 
     @abstractmethod
-    def invoke_capability(
-        self, *, plugin_id: str, ref: str, payload: Mapping[str, Any]
-    ) -> Any:
+    def invoke_capability(self, *, plugin_id: str, ref: str, payload: Mapping[str, Any]) -> Any:
         """Invoke one capability for the **verified** consumer (prompt
         05-02): the full CORE-006 sequence runs Core-side and the canonical
         SDK errors cross back (``PermissionDenied``, ``CapabilityNotFound``,
@@ -316,9 +365,7 @@ class CapabilitiesProvider:
         raise NotImplementedError
 
     @abstractmethod
-    def request_access(
-        self, *, plugin_id: str, capability: str, reason: str
-    ) -> dict[str, Any]:
+    def request_access(self, *, plugin_id: str, capability: str, reason: str) -> dict[str, Any]:
         """Persist one access request — **non-blocking** (prompt 05-03
         task 1, CAP-003): returns the JSON-ready ``pending`` request row
         immediately; the human decision comes later (CAP-004/PERM-002)."""
@@ -393,9 +440,7 @@ class PermissionsProvider:
         raise NotImplementedError
 
     @abstractmethod
-    def request_access(
-        self, *, plugin_id: str, capability: str, reason: str
-    ) -> dict[str, Any]:
+    def request_access(self, *, plugin_id: str, capability: str, reason: str) -> dict[str, Any]:
         """The non-blocking access request (CAP-003) — the alias target of
         ``ctx.permissions.request`` (arch. 07 §3.9)."""
         raise NotImplementedError

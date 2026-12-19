@@ -11,7 +11,7 @@
     },
     "registry": {
       "type": "array",
-      "items": { "enum": ["registerRoute", "registerTool", "registerMcp", "registerView", "unregister"] }
+      "items": { "enum": ["registerRoute", "registerTool", "registerMcp", "registerView", "registerAction", "unregister"] }
     },
     "invoke": { "type": "array", "items": { "enum": ["call"] } },
     "sdk": {
@@ -26,7 +26,7 @@
           "config.values", "config.get", "config.changed",
           "events.publish", "events.subscribe", "events.unsubscribe", "events.deliver",
           "resource.read_bytes", "resource.read_text", "resource.exists", "resource.stamp",
-          "lifecycle.state"
+          "lifecycle.state", "ui.publishView"
         ]
       }
     },
@@ -38,7 +38,7 @@
   "$defs": {
     "methodName": {
       "type": "string",
-      "pattern": "^(lifecycle/(initialize|start|pause|resume|stop|destroy)|registry/(registerRoute|registerTool|registerMcp|registerView|unregister)|invoke/call|sdk/(storage\\.[a-z_]+|config\\.[a-z]+|events\\.[a-z]+|resource\\.[a-z_]+|lifecycle\\.state)|health/(heartbeat|report)|log/emit)$"
+      "pattern": "^(lifecycle/(initialize|start|pause|resume|stop|destroy)|registry/(registerRoute|registerTool|registerMcp|registerView|registerAction|unregister)|invoke/call|sdk/(storage\\.[a-z_]+|config\\.[a-z]+|events\\.[a-z]+|resource\\.[a-z_]+|lifecycle\\.state|ui\\.publishView)|health/(heartbeat|report)|log/emit)$"
     }
   }
 }

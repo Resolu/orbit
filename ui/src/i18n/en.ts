@@ -233,6 +233,7 @@ export const en = {
   'ds.status.pending': 'Pending',
   'ds.status.running': 'Running',
   'ds.status.paused': 'Paused',
+  'ds.status.partial': 'Partial',
   'ds.status.completed': 'Completed',
   'ds.status.failed': 'Failed',
   'ds.status.cancelled': 'Cancelled',
@@ -542,6 +543,22 @@ export const en = {
   'plugins.detail.api.empty': 'This plugin does not expose any API.',
   'plugins.detail.mcp.empty': 'This plugin does not expose any MCP server.',
   'plugins.detail.configuration.empty': 'No configuration schema is declared for this plugin yet.',
+  'plugins.config.loading': 'Loading configuration…',
+  'plugins.config.loadFailedTitle': 'Configuration unavailable',
+  'plugins.config.loadFailed': 'The plugin configuration could not be loaded.',
+  'plugins.config.retry': 'Retry',
+  'plugins.config.noFields': 'The declared schema has no editable field.',
+  'plugins.config.save': 'Save',
+  'plugins.config.reset': 'Reset',
+  'plugins.config.saved': 'Configuration saved; the plugin has been reloaded.',
+  'plugins.config.saveFailed': 'The configuration could not be saved.',
+  'plugins.config.secretKeep': 'Leave empty to keep the current value',
+  'plugins.config.conflict':
+    'The configuration changed elsewhere since it was loaded. Reload it, then reapply your changes.',
+  'plugins.config.reload': 'Reload',
+  'plugins.config.confirmTitle': 'Save sensitive changes?',
+  'plugins.config.confirmDescription':
+    'This patch changes a secret value. The old value is overwritten and cannot be recovered from the UI.',
   'plugins.detail.logs.empty': 'No recent event for this plugin.',
   'plugins.detail.logs.link': 'Open in Logs',
   'plugins.detail.warnings': 'Load warnings',
@@ -587,6 +604,57 @@ export const en = {
   'pluginView.action.failed': 'The action could not be completed.',
   'pluginView.action.unavailable': 'The service {capability} is not available in this host.',
   'pluginView.action.unreachable': 'The target view is not registered.',
+  // 15-09 — orbit.view/2 rendering and the new design-system components.
+  'ds.chart.empty': 'No data to display.',
+  'ds.chart.invalid': 'The chart data is invalid and was not displayed.',
+  'ds.chart.category': 'Category',
+  'ds.tabs.label': 'Tabs',
+  'ds.form.submit': 'Submit',
+  'ds.form.required': 'This field is required.',
+  'ds.form.invalidNumber': 'Enter a valid number.',
+  'pluginView.form.submit': 'Submit',
+  'pluginView.form.required': 'This field is required.',
+  'pluginView.form.invalidNumber': 'Enter a valid number.',
+  'pluginView.form.invalid': 'This form cannot be submitted: check the fields.',
+
+  // 15-04 — sandboxed web view host and parent-side bridge.
+  'pluginWeb.loading': 'Opening the plugin view…',
+  'pluginWeb.badge': 'Plugin content',
+  'pluginWeb.error.retry': 'Retry',
+  'pluginWeb.error.auth.title': 'Authentication required',
+  'pluginWeb.error.auth.description':
+    'The Core refused the web session: add or renew the loopback token in Settings > Connection, then retry.',
+  'pluginWeb.error.auth.action': 'Open Settings > Connection',
+  'pluginWeb.error.permission.title': 'View not permitted',
+  'pluginWeb.error.permission.description':
+    'You are not allowed to open this plugin view. The permission is re-evaluated by the Core at every navigation.',
+  'pluginWeb.error.notFound.title': 'View unavailable',
+  'pluginWeb.error.notFound.description':
+    'This view is no longer registered, or the plugin is not installed. It cannot be opened.',
+  'pluginWeb.error.inactive.title': 'Plugin inactive',
+  'pluginWeb.error.inactive.description':
+    'The plugin providing this view is stopped, paused or disabled. Reactivate it from its detail page, then retry.',
+  'pluginWeb.error.network.title': 'Core unreachable',
+  'pluginWeb.error.network.description':
+    'The web session could not be opened. Check the connection to the Core and retry.',
+  'pluginWeb.error.handshake.title': 'This view could not connect to Orbit',
+  'pluginWeb.error.handshake.description':
+    'The web runtime did not answer within 10 seconds. Retry opens a new session.',
+  'pluginWeb.error.noEntry.title': 'View unavailable',
+  'pluginWeb.error.noEntry.description':
+    'This web view declares no entry page. Check the plugin manifest.',
+  'pluginWeb.error.bridge.title': 'The bridge session was closed',
+  'pluginWeb.error.bridge.description':
+    'The plugin view violated the bridge protocol or exceeded its limits. Retry opens a new session.',
+  'pluginWeb.error.renew.title': 'The session expired',
+  'pluginWeb.error.renew.description':
+    'The web session could not be renewed. Retry opens a new session.',
+  'pluginWeb.error.unknown.title': 'View unavailable',
+  'pluginWeb.error.unknown.description':
+    'The web view could not be opened. Retry, or check the plugin details if the problem persists.',
+
+  // 15-05 — services of the web bridge (`orbit.ui.bridge/1`).
+  'bridge.clipboard.copied': 'Copied to the clipboard',
 
   // 05-04 — permissions page (/permissions, ui 08).
   'permissions.description': 'Grants, pending access requests and the authorization audit.',

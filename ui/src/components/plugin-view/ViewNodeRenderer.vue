@@ -6,36 +6,59 @@
  * confined resolution failure replaces only the zone of the node — never
  * the raw key, never a crash of the view (I18N-001, CUI-1508).
  */
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import DsBadge from '@/components/ds/data/DsBadge.vue'
+import DsChart from '@/components/ds/data/DsChart.vue'
 import DsEmptyState from '@/components/ds/data/DsEmptyState.vue'
+import DsMarkdown from '@/components/ds/data/DsMarkdown.vue'
 import DsSkeleton from '@/components/ds/data/DsSkeleton.vue'
 import DsStatusIndicator from '@/components/ds/data/DsStatusIndicator.vue'
 import DsTimeline from '@/components/ds/data/DsTimeline.vue'
 import DsErrorState from '@/components/ds/feedback/DsErrorState.vue'
 import DsButton from '@/components/ds/buttons/DsButton.vue'
+import DsMetricCard from '@/components/ds/cards/DsMetricCard.vue'
 import DsPanel from '@/components/ds/cards/DsPanel.vue'
+import DsTabs from '@/components/ds/navigation/DsTabs.vue'
 import DsTable from '@/components/ds/tables/DsTable.vue'
 import DsDataList from '@/components/ds/tables/DsDataList.vue'
 import DsKeyValueList from '@/components/ds/tables/DsKeyValueList.vue'
 import type {
+  ChartSeries,
   DataListItem,
   FunctionalState,
   KeyValueItem,
+  TabItem,
   TableColumn,
   TimelineItem,
 } from '@/components/ds/types'
+import { useCompactViewport } from '@/composables/useCompactViewport'
 import { icon, iconNameFromName } from '@/icons/registry'
+import EditableFormLayout from './EditableFormLayout.vue'
 import { useViewRenderContext } from './view-render-context'
-import type { ViewNode, ViewState } from '@/types/view-descriptor'
+import type {
+  ViewDataPathBinding,
+  ViewFormNode,
+  ViewNode,
+  ViewStateV2,
+  ViewTabItem,
+  ViewValueSource,
+} from '@/types/view-descriptor'
 
 const props = defineProps<{ node: ViewNode }>()
 
 const context = useViewRenderContext()
+const compactViewport = useCompactViewport()
 
-function boundState(value: ViewState | undefined): FunctionalState {
-  return value ?? 'unknown'
+/**
+ * Map the descriptor state onto the closed functional states of the DS.
+ * `partial` (v2) has no canonical functional state or token yet: it is
+ * rendered as `pending` (incomplete) and the Metric Card keeps the exact
+ * `partial` status with a warning dot. Reported as a DS gap.
+ */
+function boundState(value: ViewStateV2 | undefined): FunctionalState {
+  if (value === 'partial') return 'pending'
+  return (value ?? 'unknown') as FunctionalState
 }
 
 /** A `textSource` resolved for display; `null` = confined render error. */
@@ -209,12 +232,18 @@ const keyValue = computed(() => {
 
 const button = computed(() => {
   if (props.node.type !== 'Button') return null
+  const action = props.node.action
+  const running = action !== undefined && action !== null && context.isActionRunning(action)
   return {
     visible: nodeVisible(props.node),
     label: displayText(props.node.label),
     variant: props.node.variant === 'ghost' ? 'tertiary' : props.node.variant,
-    disabled: props.node.disabled === undefined ? false : context.resolveBool(props.node.disabled),
-    loading: props.node.loading === undefined ? false : context.resolveBool(props.node.loading),
+    disabled:
+      running ||
+      (props.node.disabled === undefined ? false : context.resolveBool(props.node.disabled)),
+    loading:
+      running ||
+      (props.node.loading === undefined ? false : context.resolveBool(props.node.loading)),
     icon: props.node.icon === undefined ? null : iconNameFromName(props.node.icon),
     name:
       props.node.a11y?.name_key === undefined
@@ -289,6 +318,174 @@ const skeleton = computed(() => {
     shape: props.node.shape,
     count: Math.max(1, Math.min(props.node.count, 16)),
   }
+})
+
+// ------------------------------------------------- orbit.view/2 nodes ---
+
+const INVALID = Symbol('invalid')
+
+/** Resolve a chart series to finite numbers; anything else invalidates the node. */
+function resolvePoints(
+  points: ViewValueSource[] | ViewDataPathBinding,
+): number[] | typeof INVALID {
+  let raw: unknown[]
+  if (Array.isArray(points)) {
+    raw = points.map((point) => context.resolveValue(point))
+  } else {
+    const bound = context.resolveValue({ kind: 'binding', binding: points })
+    if (!Array.isArray(bound)) return INVALID
+    raw = bound
+  }
+  const numbers: number[] = []
+  for (const value of raw) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return INVALID
+    numbers.push(value)
+  }
+  return numbers
+}
+
+const chart = computed(() => {
+  if (props.node.type !== 'Chart') return null
+  const node = props.node
+  const name = displayText({ key: node.a11y.name_key })
+  if (name === null) return { visible: nodeVisible(node), invalid: true as const }
+  const series: ChartSeries[] = []
+  for (const entry of node.series) {
+    const label = displayText(entry.label)
+    if (label === null) return { visible: nodeVisible(node), invalid: true as const }
+    const points = resolvePoints(entry.points)
+    if (points === INVALID) return { visible: nodeVisible(node), invalid: true as const }
+    series.push({
+      label,
+      points,
+      ...(entry.unit !== undefined ? { unit: entry.unit } : {}),
+    })
+  }
+  const description =
+    node.a11y.description_key === undefined
+      ? ''
+      : (displayText({ key: node.a11y.description_key }) ?? '')
+  return {
+    visible: nodeVisible(node),
+    invalid: false as const,
+    name,
+    description,
+    series,
+    variant: node.variant,
+    xLabels: (node.x_labels ?? []).map((label, index) => displayText(label) ?? String(index + 1)),
+    threshold: node.threshold ?? null,
+  }
+})
+
+const metricCard = computed(() => {
+  if (props.node.type !== 'Metric Card') return null
+  const node = props.node
+  const label = displayText(node.label)
+  if (label === null) return { visible: nodeVisible(node), invalid: true as const }
+  const rawValue = context.resolveValue(node.value)
+  let value: number | string | null
+  if (rawValue === null || rawValue === undefined) value = null
+  else if (typeof rawValue === 'number') value = Number.isFinite(rawValue) ? rawValue : null
+  else if (typeof rawValue === 'string' || typeof rawValue === 'boolean') value = String(rawValue)
+  else return { visible: nodeVisible(node), invalid: true as const }
+
+  let delta: string | null = null
+  let deltaDirection: 'up' | 'down' | 'neutral' = 'neutral'
+  if (node.delta !== undefined) {
+    const rawDelta = context.resolveValue(node.delta.value)
+    if (rawDelta === null || rawDelta === undefined) delta = null
+    else if (typeof rawDelta === 'object') return { visible: nodeVisible(node), invalid: true as const }
+    else delta = String(rawDelta)
+    deltaDirection =
+      node.delta.direction === 'up'
+        ? 'up'
+        : node.delta.direction === 'down'
+          ? 'down'
+          : 'neutral'
+  }
+
+  let sparkline: number[] = []
+  if (node.sparkline !== undefined) {
+    for (const source of node.sparkline) {
+      const point = context.resolveValue(source)
+      if (typeof point !== 'number' || !Number.isFinite(point)) {
+        return { visible: nodeVisible(node), invalid: true as const }
+      }
+      sparkline.push(point)
+    }
+  }
+
+  return {
+    visible: nodeVisible(node),
+    invalid: false as const,
+    label,
+    value,
+    unit: node.unit ?? '',
+    delta,
+    deltaDirection,
+    sparkline,
+    status: node.status ?? '',
+  }
+})
+
+const tabActive = ref<string>('')
+
+const tabs = computed(() => {
+  if (props.node.type !== 'Tabs') return null
+  const node = props.node
+  const items: TabItem[] = node.items.map((item) => ({
+    id: item.id,
+    label: displayText(item.label) ?? context.confinedErrorText,
+  }))
+  const labelKey = node.a11y?.name_key
+  const label =
+    labelKey === undefined ? '' : (displayText({ key: labelKey }) ?? context.confinedErrorText)
+  return { visible: nodeVisible(node), items, label }
+})
+
+watch(
+  () => props.node,
+  (node) => {
+    if (node.type !== 'Tabs') return
+    const fallback = node.items[0]?.id ?? ''
+    const valid = node.items.some((item) => item.id === tabActive.value)
+    if (!valid && !(node.active !== undefined && node.active === tabActive.value)) {
+      tabActive.value = node.active ?? fallback
+    }
+  },
+  { immediate: true },
+)
+
+function tabsChildren(active: string): ViewTabItem['children'] {
+  if (props.node.type !== 'Tabs') return []
+  const item = props.node.items.find((candidate) => candidate.id === active)
+  return item?.children ?? []
+}
+
+const columns = computed(() => {
+  if (props.node.type !== 'Columns') return null
+  const node = props.node
+  return {
+    visible: nodeVisible(node),
+    count: compactViewport.value ? 1 : node.columns,
+    children: node.children,
+  }
+})
+
+const markdown = computed(() => {
+  if (props.node.type !== 'Markdown') return null
+  const node = props.node
+  const resolved = context.resolveText(node.text)
+  if (!resolved.ok) return { visible: nodeVisible(node), invalid: true as const }
+  const labelKey = node.a11y?.name_key
+  const label =
+    labelKey === undefined ? '' : (displayText({ key: labelKey }) ?? context.confinedErrorText)
+  return { visible: nodeVisible(node), invalid: false as const, text: resolved.text, label }
+})
+
+const editableFormNode = computed<ViewFormNode | null>(() => {
+  if (props.node.type !== 'Form Layout' || props.node.editable !== true) return null
+  return props.node
 })
 
 function onAction(actionId: string | null): void {
@@ -396,6 +593,13 @@ function onAction(actionId: string | null): void {
       {{ context.confinedErrorText }}
     </p>
 
+    <!-- Form Layout editable (orbit.view/2, 15-08 §2.6) -->
+    <EditableFormLayout
+      v-else-if="editableFormNode !== null"
+      class="pv-node"
+      :node="editableFormNode"
+    />
+
     <!-- Form Layout (read-only in v1, 03-06 §3) -->
     <div
       v-else-if="form !== null"
@@ -457,6 +661,75 @@ function onAction(actionId: string | null): void {
         "
       />
     </div>
+
+    <!-- Chart (orbit.view/2) -->
+    <DsChart
+      v-else-if="chart !== null && !chart.invalid"
+      class="pv-node"
+      :series="chart.series"
+      :name="chart.name"
+      :description="chart.description"
+      :variant="chart.variant"
+      :x-labels="chart.xLabels"
+      :threshold="chart.threshold"
+    />
+    <p v-else-if="chart !== null" class="pv-node pv-confined-error">
+      {{ context.confinedErrorText }}
+    </p>
+
+    <!-- Metric Card (orbit.view/2) -->
+    <DsMetricCard
+      v-else-if="metricCard !== null && !metricCard.invalid"
+      class="pv-node"
+      :label="metricCard.label"
+      :value="metricCard.value"
+      :unit="metricCard.unit"
+      :delta="metricCard.delta"
+      :delta-direction="metricCard.deltaDirection"
+      :sparkline="metricCard.sparkline"
+      :status="metricCard.status"
+    />
+    <p v-else-if="metricCard !== null" class="pv-node pv-confined-error">
+      {{ context.confinedErrorText }}
+    </p>
+
+    <!-- Tabs (orbit.view/2) -->
+    <DsTabs
+      v-else-if="tabs !== null"
+      class="pv-node"
+      :items="tabs.items"
+      :label="tabs.label"
+      :model-value="tabActive"
+      @update:model-value="tabActive = $event"
+    >
+      <template #default="{ active }">
+        <ViewNodeRenderer
+          v-for="child in tabsChildren(active)"
+          :key="child.id"
+          :node="child"
+        />
+      </template>
+    </DsTabs>
+
+    <!-- Columns (orbit.view/2) -->
+    <div
+      v-else-if="columns !== null"
+      class="pv-node pv-columns"
+      :style="{ '--pv-columns': String(columns.count) }"
+    >
+      <ViewNodeRenderer v-for="child in columns.children" :key="child.id" :node="child" />
+    </div>
+
+    <!-- Markdown (orbit.view/2) -->
+    <DsMarkdown
+      v-else-if="markdown !== null && !markdown.invalid"
+      class="pv-node"
+      :text="markdown.text"
+      :label="markdown.label"
+    />
+    <p v-else-if="markdown !== null" class="pv-node pv-confined-error">
+      {{ context.confinedErrorText }}
+    </p>
   </template>
 </template>
 
@@ -527,5 +800,18 @@ function onAction(actionId: string | null): void {
   display: flex;
   flex-direction: column;
   gap: var(--orbit-space-2, 8px);
+}
+
+.pv-columns {
+  display: grid;
+  grid-template-columns: repeat(var(--pv-columns, 1), minmax(0, 1fr));
+  gap: var(--orbit-space-4, 16px);
+  align-items: start;
+}
+
+@media (max-width: 1279px) {
+  .pv-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

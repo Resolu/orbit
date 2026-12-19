@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -51,14 +52,24 @@ from typing import Any, cast
 from jsonschema import Draft202012Validator
 from pydantic import BaseModel, ConfigDict
 
-from orbit.core.manifest.model import PluginManifest, SemVer
+from orbit.core.manifest.model import NavigationItem, PluginManifest, SemVer
 from orbit.core.manifest.parser import (
     MANIFEST_FILE_NAME,
     ManifestParseError,
     parse_manifest_text,
     read_manifest_file,
 )
+from orbit.core.ui.web import (
+    BRIDGE_RUNTIME_SCRIPT,
+    RESERVED_RUNTIME_DIR,
+    WEB_ASSET_EXTENSIONS,
+    WEB_ASSET_MAX_FILE_BYTES,
+    WEB_ASSETS_MAX_BYTES,
+    WEB_ASSETS_MAX_FILES,
+    WEB_ENTRY_MAX_BYTES,
+)
 from orbit.core.version import ORBIT_CORE_VERSION, ORBIT_SDK_VERSION
+from orbit.sdk.ui import validate_bridge_capabilities, validate_bridge_version
 
 __all__ = [
     "CAPABILITY_REF_RE",
@@ -379,6 +390,193 @@ def _control_syntax(
     return data, issues
 
 
+def _check_web_assets(plugin_dir: Path, index: int, item: NavigationItem) -> list[ManifestIssue]:
+    """Filesystem validation of one web view declaration (15-01 §3.2, §5.8).
+
+    Resolves (never compares strings) the asset root and entry page inside the
+    plugin directory, refuses symlinks anywhere in the tree, the reserved
+    ``__orbit__`` namespace and every file outside the MIME whitelist or over
+    quota. The bridge capability set is checked by the coherence control.
+    """
+    web = item.web
+    if web is None:
+        return []
+    issues: list[ManifestIssue] = []
+    field = f"ui.navigation[{index}].web"
+    plugin_root = plugin_dir.resolve()
+    assets_dir = plugin_dir / web.assets
+    assets_resolved = assets_dir.resolve()
+
+    if not assets_resolved.is_relative_to(plugin_root):
+        return [
+            _issue(
+                ValidationControl.STRUCTURE,
+                field=f"{field}.assets",
+                message=(
+                    f"Asset root {web.assets!r} resolves outside the plugin directory (WEB-005)"
+                ),
+            )
+        ]
+    if not assets_dir.is_dir():
+        return [
+            _issue(
+                ValidationControl.STRUCTURE,
+                field=f"{field}.assets",
+                message=f"Asset root {web.assets!r} does not exist or is not a directory",
+            )
+        ]
+    if assets_dir.is_symlink():
+        return [
+            _issue(
+                ValidationControl.STRUCTURE,
+                field=f"{field}.assets",
+                message=f"Asset root {web.assets!r} is a symbolic link (WEB-ASSET-002)",
+            )
+        ]
+    reserved = assets_dir / RESERVED_RUNTIME_DIR
+    if reserved.exists() or reserved.is_symlink():
+        issues.append(
+            _issue(
+                ValidationControl.STRUCTURE,
+                field=f"{field}.assets",
+                message=(
+                    f"Asset root contains the reserved runtime directory "
+                    f"{RESERVED_RUNTIME_DIR!r}; it is served by the Core, never by a plugin"
+                ),
+            )
+        )
+
+    regular_files: list[Path] = []
+    symlinks: list[str] = []
+    for current, dirnames, filenames in os.walk(assets_dir, followlinks=False):
+        for name in (*dirnames, *filenames):
+            candidate = Path(current) / name
+            if candidate.is_symlink():
+                symlinks.append(str(candidate.relative_to(plugin_dir)))
+        for name in filenames:
+            candidate = Path(current) / name
+            if not candidate.is_symlink():
+                regular_files.append(candidate)
+    if symlinks:
+        issues.append(
+            _issue(
+                ValidationControl.STRUCTURE,
+                field=f"{field}.assets",
+                message=(
+                    "Symbolic link(s) are forbidden in the asset tree "
+                    f"(WEB-ASSET-002): {sorted(symlinks)[:5]}"
+                ),
+            )
+        )
+        return issues
+
+    entry_path = assets_dir / web.entry
+    entry_resolved = entry_path.resolve()
+    if not entry_resolved.is_relative_to(assets_resolved):
+        issues.append(
+            _issue(
+                ValidationControl.STRUCTURE,
+                field=f"{field}.entry",
+                message=f"Entry page {web.entry!r} resolves outside the asset root",
+            )
+        )
+    elif not entry_path.is_file():
+        issues.append(
+            _issue(
+                ValidationControl.STRUCTURE,
+                field=f"{field}.entry",
+                message=f"Entry page {web.entry!r} does not exist or is not a regular file",
+            )
+        )
+    else:
+        entry_size = entry_path.stat().st_size
+        if entry_size == 0:
+            issues.append(
+                _issue(
+                    ValidationControl.STRUCTURE,
+                    field=f"{field}.entry",
+                    message=f"Entry page {web.entry!r} is empty (WEB-005)",
+                )
+            )
+        elif entry_size > WEB_ENTRY_MAX_BYTES:
+            issues.append(
+                _issue(
+                    ValidationControl.STRUCTURE,
+                    field=f"{field}.entry",
+                    message=(
+                        f"Entry page {web.entry!r} is {entry_size} bytes, above the "
+                        f"{WEB_ENTRY_MAX_BYTES}-byte limit (15-01 §5.8)"
+                    ),
+                )
+            )
+        try:
+            entry_text = entry_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:  # pragma: no cover - defensive, checked above
+            entry_text = ""
+        occurrences = entry_text.count(BRIDGE_RUNTIME_SCRIPT)
+        if occurrences != 1:
+            logger.warning(
+                "Plugin %s web view %r: entry page references %r %d time(s), expected "
+                "exactly once (WEB-SESSION-005)",
+                plugin_dir.name,
+                item.id,
+                BRIDGE_RUNTIME_SCRIPT,
+                occurrences,
+            )
+
+    total_bytes = 0
+    for path in regular_files:
+        suffix = path.suffix.lower()
+        if suffix not in WEB_ASSET_EXTENSIONS:
+            issues.append(
+                _issue(
+                    ValidationControl.STRUCTURE,
+                    field=f"{field}.assets",
+                    message=(
+                        f"Asset {str(path.relative_to(plugin_dir))!r} has extension "
+                        f"{suffix or '(none)'!r} outside the served whitelist "
+                        f"(15-01 §5.6)"
+                    ),
+                )
+            )
+        size = path.stat().st_size
+        if size > WEB_ASSET_MAX_FILE_BYTES:
+            issues.append(
+                _issue(
+                    ValidationControl.STRUCTURE,
+                    field=f"{field}.assets",
+                    message=(
+                        f"Asset {str(path.relative_to(plugin_dir))!r} is {size} bytes, "
+                        f"above the {WEB_ASSET_MAX_FILE_BYTES}-byte per-file limit"
+                    ),
+                )
+            )
+        total_bytes += size
+    if len(regular_files) > WEB_ASSETS_MAX_FILES:
+        issues.append(
+            _issue(
+                ValidationControl.STRUCTURE,
+                field=f"{field}.assets",
+                message=(
+                    f"Asset tree holds {len(regular_files)} files, above the "
+                    f"{WEB_ASSETS_MAX_FILES}-file quota (15-01 §5.8)"
+                ),
+            )
+        )
+    if total_bytes > WEB_ASSETS_MAX_BYTES:
+        issues.append(
+            _issue(
+                ValidationControl.STRUCTURE,
+                field=f"{field}.assets",
+                message=(
+                    f"Asset tree is {total_bytes} bytes, above the "
+                    f"{WEB_ASSETS_MAX_BYTES}-byte quota (15-01 §5.8)"
+                ),
+            )
+        )
+    return issues
+
+
 def _control_structure(plugin_dir: Path, manifest: PluginManifest) -> list[ManifestIssue]:
     """Control 4 — structure: mandatory files present, never imported."""
     issues: list[ManifestIssue] = []
@@ -426,6 +624,9 @@ def _control_structure(plugin_dir: Path, manifest: PluginManifest) -> list[Manif
                     message=(f"Configuration schema file not found: {manifest.config_schema_path}"),
                 )
             )
+    if manifest.ui is not None:
+        for index, item in enumerate(manifest.ui.navigation):
+            issues.extend(_check_web_assets(plugin_dir, index, item))
     return issues
 
 
@@ -476,6 +677,29 @@ def _control_coherence(plugin_dir: Path, manifest: PluginManifest) -> list[Manif
                             "standard icon dictionary (ICON-008) nor declarable in a v1 "
                             "manifest (arch. 05 §3)"
                         ),
+                    )
+                )
+        for index, item in enumerate(manifest.ui.navigation):
+            if item.web is None:
+                continue
+            try:
+                validate_bridge_capabilities(item.web.bridge)
+            except ValueError as error:
+                issues.append(
+                    _issue(
+                        ValidationControl.COHERENCE,
+                        field=f"ui.navigation[{index}].web.bridge",
+                        message=str(error),
+                    )
+                )
+            try:
+                validate_bridge_version(item.web.bridge_version)
+            except ValueError as error:
+                issues.append(
+                    _issue(
+                        ValidationControl.COHERENCE,
+                        field=f"ui.navigation[{index}].web.bridge_version",
+                        message=str(error),
                     )
                 )
         for index, notification in enumerate(manifest.ui.notifications):

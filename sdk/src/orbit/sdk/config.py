@@ -129,6 +129,74 @@ class PluginConfig:
             node = node[segment]
         return node
 
+    # ------------------------------------------------------------ writes ---
+
+    def _require_active(self) -> None:
+        """Writes only exist while the plugin is running (15-10)."""
+        self._state.require_alive()
+        if self._state.initializing or self._state.stopped:
+            raise CapabilityUnavailable(
+                "The configuration can only be written while the plugin is active"
+            )
+
+    def save(self, patch: dict[str, Any], *, if_revision: str | None = None) -> dict[str, Any]:
+        """Validate and persist a configuration patch (15-10).
+
+        The Core merges the patch into the plugin file, validates the
+        effective configuration against the manifest schema and writes it
+        atomically. ``if_revision`` (the value returned by :meth:`revision`)
+        enables optimistic concurrency: a stale value raises
+        ``ValidationFailed`` with a ``conflict`` message and nothing is
+        written.
+
+        Returns:
+            ``{revision, config}`` with every secret masked (``***``).
+
+        Raises:
+            PermissionDenied: The explicit ``config:write:<plugin-id>`` grant
+                is missing (default deny, PERM-002).
+            ValidationFailed: Invalid patch or stale revision (conflict).
+            CapabilityUnavailable: Provider not wired or plugin not active.
+            PluginUnloadedError: Context invalidated (SDK-002).
+        """
+        provider = self._require_provider()
+        self._require_active()
+        plugin_id = self._state.identity.plugin_id
+        return dict(
+            run_guarded_sync(
+                lambda: provider.save(plugin_id, patch, if_revision),
+                what="config.save",
+                timeout=self._timeout,
+            )
+        )
+
+    async def save_async(
+        self, patch: dict[str, Any], *, if_revision: str | None = None
+    ) -> dict[str, Any]:
+        """Async variant of :meth:`save` (SDK-003, DEC-P02)."""
+        provider = self._require_provider()
+        self._require_active()
+        plugin_id = self._state.identity.plugin_id
+        return dict(
+            await run_guarded_async(
+                lambda: provider.save(plugin_id, patch, if_revision),
+                what="config.save",
+                timeout=self._timeout,
+            )
+        )
+
+    def revision(self) -> str:
+        """Current effective revision (SHA-256 hex) for :meth:`save`."""
+        provider = self._require_provider()
+        plugin_id = self._state.identity.plugin_id
+        return str(
+            run_guarded_sync(
+                lambda: provider.revision(plugin_id),
+                what="config.revision",
+                timeout=self._timeout,
+            )
+        )
+
     # --------------------------------------------------------- on_change ---
 
     def _dispatch(self, callback: ConfigChangeCallback, change: ConfigChange) -> None:

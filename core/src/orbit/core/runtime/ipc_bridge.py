@@ -101,6 +101,9 @@ class HostAgentBridge:
         #: Registration id → api surface name of the IPC-registered routes
         #: (the withdrawal is idempotent by name, LC-006).
         self._route_names: dict[str, str] = {}
+        #: Registration id → action name of the IPC-registered view actions
+        #: (the withdrawal is by name, 15-06).
+        self._action_names: dict[str, str] = {}
         self._transactions: dict[str, AbstractContextManager[None]] = {}
         self._unsubscribe_events: list[Any] = []
         self._unsubscribe_config: list[Any] = []
@@ -161,6 +164,18 @@ class HostAgentBridge:
                 response_schema=descriptor.get("response_schema"),
             )
             self._route_names[registration_id] = str(descriptor["name"])
+        elif kind == "action" and self._providers.ui is not None:
+            # Prompt 15-06: the handler stays in the plugin process. The Core
+            # registry receives a **remote stub** keyed by the registration
+            # id; the Host Agent runs the real handler on ``invoke/call``.
+            action_name = str(descriptor["name"])
+            confirmed = self._providers.ui.register_action(
+                self._plugin_id,
+                action_name,
+                self._remote_action_stub(registration_id),
+                source="subprocess",
+            )
+            self._action_names[registration_id] = action_name
         outcome = self._registration_observer(params)
         if isinstance(outcome, Mapping):
             return dict(outcome)
@@ -179,6 +194,9 @@ class HostAgentBridge:
             self._providers.api.withdraw_api(
                 self._plugin_id, self._route_names.pop(registration_id, registration_id)
             )
+        elif kind == "action" and self._providers.ui is not None:
+            action_name = self._action_names.pop(registration_id, registration_id)
+            self._providers.ui.unregister_action(self._plugin_id, action_name)
         observer_params = dict(params)
         observer_params["removed"] = True
         outcome = self._registration_observer(observer_params)
@@ -230,6 +248,46 @@ class HostAgentBridge:
             return result_mapping
 
         setattr(_stub, REMOTE_STUB_MARKER, True)
+        return _stub
+
+    def _remote_action_stub(self, registration_id: str) -> Any:
+        """Build the Core-side handler of one subprocess view action (15-06).
+
+        The handler runs in the plugin process: this stub forwards the bounded
+        args (and the Core-side invocation id, for correlation only) over
+        ``invoke/call``. Channel failures become canonical SDK errors; the
+        route masks them, it never returns a raw plugin exception.
+        """
+        from orbit.core.ui.view_actions import current_invocation_id
+
+        def _stub(args: Mapping[str, Any]) -> Any:
+            timeout_ms = self._ipc_timeout_ms
+            try:
+                result = self._connection.request(
+                    "invoke/call",
+                    {
+                        "capability": registration_id,
+                        "arguments": {
+                            "args": dict(args),
+                            "invocation_id": current_invocation_id(),
+                        },
+                        "timeout_ms": timeout_ms,
+                    },
+                    timeout_ms=timeout_ms + 1000,
+                )
+            except RpcError as error:
+                if error.canonical == "OperationTimeout":
+                    raise OperationTimeout(str(error)) from error
+                raise CapabilityUnavailable(
+                    f"The Host Agent of plugin {self._plugin_id!r} is unreachable: {error.message}"
+                ) from error
+            except Exception as error:  # transport closed mid-flight
+                raise CapabilityUnavailable(
+                    f"The Host Agent of plugin {self._plugin_id!r} is unreachable "
+                    f"(the IPC channel is closed)"
+                ) from error
+            return dict(result).get("result")
+
         return _stub
 
     # --- storage transactions ---------------------------------------------
@@ -380,6 +438,30 @@ class HostAgentBridge:
         values = self._config_values(params)["values"]
         key = str(params["key"])
         return {"value": values.get(key, params.get("default"))}
+
+    def _config_save(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Proxy ``ctx.config.save`` (15-10): same Core validation, grant and
+        atomic write as in-process; the plugin identity is the verified one."""
+        config = self._providers.config
+        if config is None:
+            raise SdkError("The configuration service is not wired in this deployment")
+        raw_revision = params.get("if_revision")
+        result = config.save(
+            self._plugin_id,
+            dict(params["patch"]),
+            None if raw_revision is None else str(raw_revision),
+        )
+        return {
+            "revision": str(result["revision"]),
+            "config": dict(result["config"]),
+        }
+
+    def _config_revision(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        _ = params
+        config = self._providers.config
+        if config is None:
+            raise SdkError("The configuration service is not wired in this deployment")
+        return {"revision": config.revision(self._plugin_id)}
 
     def _config_changed(self, params: Mapping[str, Any]) -> dict[str, Any]:
         _ = params  # outbound notification from the Core, never a request
@@ -556,6 +638,22 @@ class HostAgentBridge:
         )
         return {"request": request}
 
+    def _ui_publish_view(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Proxy ``ctx.ui.publish_view`` (prompt 15-07).
+
+        The Core allocates the revision and validates the descriptor exactly
+        like an in-process publication: the satellite gains no private path.
+        """
+        ui = self._providers.ui
+        if ui is None:
+            raise CapabilityUnavailable("The UI service is not wired in this deployment")
+        answer = ui.publish_view(
+            self._plugin_id,
+            str(params["view_id"]),
+            dict(params["descriptor"]),
+        )
+        return {"view_id": str(answer["view_id"]), "revision": int(answer["revision"])}
+
     def _resource_read_bytes(self, params: Mapping[str, Any]) -> dict[str, Any]:
         resources = self._require_resources()
         data = resources.read_bytes(self._plugin_id, str(params["relative"]))
@@ -618,6 +716,8 @@ class HostAgentBridge:
         "sdk/storage.stop": _storage_stop,
         "sdk/config.values": _config_values,
         "sdk/config.get": _config_get,
+        "sdk/config.save": _config_save,
+        "sdk/config.revision": _config_revision,
         "sdk/config.changed": _config_changed,
         "sdk/events.publish": _events_publish,
         "sdk/capabilities.invoke": _capabilities_invoke,
@@ -640,6 +740,7 @@ class HostAgentBridge:
         "sdk/resource.read_text": _resource_read_text,
         "sdk/resource.exists": _resource_exists,
         "sdk/resource.stamp": _resource_stamp,
+        "sdk/ui.publishView": _ui_publish_view,
         "health/heartbeat": _health,
         "health/report": _health,
         "log/emit": _log,

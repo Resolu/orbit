@@ -16,6 +16,7 @@ import type { ViewI18nCatalog } from '@/services/view-i18n'
 import { resolveKey, resolveTextParams } from '@/services/view-i18n'
 import type {
   ViewBoolSource,
+  ViewConfirm,
   ViewLocalizedText,
   ViewTextSource,
   ViewValueSource,
@@ -36,8 +37,15 @@ export interface ViewRenderContext {
   resolveBool(source: ViewBoolSource): boolean
   /** Resolve a `textSource` (localized key or formatted binding). */
   resolveText(text: ViewTextSource): ResolvedText
-  /** Resolve an action id declared in `actions` (closed set, validated upstream). */
-  runAction(actionId: string): void
+  /**
+   * Resolve an action id declared in `actions` (closed set, validated
+   * upstream). `args` are extra named values (editable form submission) merged
+   * over the descriptor-declared args; `confirm` overrides the action
+   * confirmation (form `submit.confirm`, 15-08 §2.6).
+   */
+  runAction(actionId: string, args?: Record<string, unknown>, confirm?: ViewConfirm): void
+  /** Whether an action is currently in flight (button loading, no double click). */
+  isActionRunning(actionId: string): boolean
   /** Localized fallback of the Host for a confined render error. */
   readonly confinedErrorText: string
 }
@@ -53,7 +61,12 @@ export function createViewRenderContext(options: {
   state: () => Readonly<Record<string, unknown>>
   payloads: () => Readonly<Record<string, unknown>>
   catalog: () => ViewI18nCatalog
-  runAction: (actionId: string) => void
+  runAction: (
+    actionId: string,
+    args?: Record<string, unknown>,
+    confirm?: ViewConfirm,
+  ) => void
+  isActionRunning?: (actionId: string) => boolean
   confinedErrorText: string
 }): ViewRenderContext {
   function root(source: 'state' | 'payload'): Readonly<Record<string, unknown>> {
@@ -103,6 +116,7 @@ export function createViewRenderContext(options: {
     resolveBool,
     resolveText,
     runAction: options.runAction,
+    isActionRunning: options.isActionRunning ?? (() => false),
     confinedErrorText: options.confinedErrorText,
   }
 }

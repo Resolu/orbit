@@ -1,0 +1,40 @@
+/*
+ * Orbit design-system fonts for web views (orbit.ui.bridge/1).
+ *
+ * Stable aliases are exposed to plugins; the hashed file names of the UI
+ * build are never published (15-01 §7.2). No font file is bundled with the
+ * Core in v1: each face resolves a locally installed family and otherwise
+ * falls back to the CSS stack of theme.css.
+ */
+
+@font-face {
+  font-family: "Orbit Sans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: local("Inter"), local("Segoe UI"), local("Helvetica Neue");
+}
+
+@font-face {
+  font-family: "Orbit Sans";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: local("Inter Medium"), local("Inter"), local("Segoe UI Semibold");
+}
+
+@font-face {
+  font-family: "Orbit Sans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: local("Inter SemiBold"), local("Inter"), local("Segoe UI Bold");
+}
+
+@font-face {
+  font-family: "Orbit Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: local("JetBrains Mono"), local("SF Mono"), local("Consolas");
+}

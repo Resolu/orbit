@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://orbit.local/plugins/ui-lab/config.schema.json",
+  "title": "UI Lab plugin configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "greeting": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "description": "Greeting shown by the declarative view and the web console."
+    },
+    "max_points": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "description": "Number of points kept in the trend chart."
+    },
+    "accent": {
+      "enum": ["blue", "green", "violet"],
+      "description": "Semantic accent declared by the view (never a raw colour)."
+    }
+  },
+  "required": ["greeting"]
+}

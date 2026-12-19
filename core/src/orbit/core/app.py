@@ -71,6 +71,8 @@ from orbit.core.tools.native import register_native_tools
 from orbit.core.tools.registry import ToolRegistry
 from orbit.core.ui.bridge import UiBridge
 from orbit.core.ui.descriptors import ViewDescriptorRegistry
+from orbit.core.ui.view_actions import ViewActionDispatcher, ViewActionRegistry
+from orbit.core.ui.web_assets import WebSessionRegistry, core_public_origin
 
 logger = logging.getLogger("orbit.core.app")
 
@@ -409,6 +411,9 @@ class OrbitApp:
             # registry itself never imports the EventBus (CORE-003).
             audit_log = AuditLog(storage)
             self._registry.register(audit_log)
+            # 15-10: plugin configuration saves are audited (principal, plugin,
+            # changed keys, outcome) in the same append-only journal.
+            config_manager.set_audit_log(audit_log)
             capability_registry = CapabilityRegistry(storage)
             self._registry.register(capability_registry)
             grant_producer = event_bus.create_producer("core.authorization")
@@ -608,6 +613,11 @@ class OrbitApp:
             # permission, reads the plugin state for the persistent relay and
             # audits every human decision in the append-only AuditLog.
             ui_bridge = UiBridge(event_bus)
+            # Prompt 15-06: handlers of the descriptor ``invoke`` actions.
+            # The registry is a Core service (lifecycle cleanup) consumed by
+            # both the in-process SDK provider and the subprocess Host Agent
+            # bridge; the dispatcher frames the HTTP invocation.
+            view_actions = ViewActionRegistry(event_bus, ui_bridge=ui_bridge)
             action_requests = ActionRequestManager(
                 storage,
                 notification_center,
@@ -647,6 +657,7 @@ class OrbitApp:
                 notification_center=notification_center,
                 ui_bridge=ui_bridge,
                 action_requests=action_requests,
+                view_action_registry=view_actions,
             )
             self._sdk_context_factory = sdk_context_factory
             # Prompt 03-05: the RuntimeManager owns the satellite Host Agent
@@ -795,6 +806,50 @@ class OrbitApp:
             view_descriptors.catalog_loader = _plugin_i18n_catalog_loader(self._paths.plugins_dir)
             self._registry.register(view_descriptors)
             server.app.state.view_descriptor_registry = view_descriptors
+            # Prompt 15-07: ``ctx.ui.publish_view`` reaches this registry through
+            # the SDK provider; the factory was built before the registry (it
+            # only needs the UiBridge), so the registry is bound afterwards.
+            sdk_context_factory.set_view_descriptor_registry(view_descriptors)
+            # 8b. view actions — prompt 15-06: the SDK handler registry and the
+            #     framed dispatcher behind POST …/ui/invoke. The dispatcher
+            #     reads the served view (CUI-317 permission) and the
+            #     append-only audit journal, and never caches a decision.
+            self._registry.register(view_actions)
+            server.app.state.view_action_registry = view_actions
+            view_action_dispatcher = ViewActionDispatcher(
+                registry=view_actions,
+                descriptors=view_descriptors,
+                ui_bridge=ui_bridge,
+                permission_manager=permission_manager,
+                audit_log=audit_log,
+            )
+            server.app.state.view_action_dispatcher = view_action_dispatcher
+            # Prompt 15-07: the bounded invocation-result memory is purged when
+            # the plugin leaves its serving states (Stop), besides its TTL.
+            view_actions.on_drop_plugin = view_action_dispatcher.purge_plugin
+            # 9. web sessions — prompt 15-03 (spec 15-01 §5): the short-lived
+            #    asset-read capability of a web view and its confined static
+            #    service. The registry only sees metadata (views, plugin
+            #    state, permission decision); it never holds the loopback
+            #    token and never creates a principal from a ticket.
+            web_sessions = WebSessionRegistry(
+                self._paths.plugins_dir,
+                event_bus,
+                view_lookup=ui_bridge.views,
+                plugin_state=lambda plugin_id: (
+                    record.state.value
+                    if (record := plugin_registry.get(plugin_id)) is not None
+                    else None
+                ),
+                permission_check=lambda capability: (
+                    permission_manager.evaluate("user", capability).allowed
+                ),
+                audit_log=audit_log,
+                core_origin=core_public_origin(config.server.host, config.server.port),
+                frame_ancestors=config.server.allowed_frame_ancestors,
+            )
+            self._registry.register(web_sessions)
+            server.app.state.web_sessions = web_sessions
             # None of them may delay the `running` transition (GLOB-004).
             failures = await self._registry.start_all()
         except ConfigurationError as error:

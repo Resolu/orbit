@@ -1413,11 +1413,32 @@
   border-radius: var(--orbit-radius-lg);
 }
 
+.ds-metric__header {
+  display: flex;
+  align-items: center;
+  gap: var(--orbit-space-2);
+}
+
 .ds-metric__label {
   color: var(--orbit-color-text-secondary);
   font-size: var(--orbit-type-label-size);
   font-weight: var(--orbit-type-label-weight);
   letter-spacing: var(--orbit-type-label-letter-spacing);
+}
+
+.ds-metric__status {
+  width: var(--orbit-space-2);
+  height: var(--orbit-space-2);
+  background: var(--orbit-color-state-unknown-dot);
+  border-radius: var(--orbit-radius-full);
+}
+
+.ds-metric__status[data-state='partial'] {
+  background: var(--orbit-color-feedback-warning-fg);
+}
+
+.ds-metric__sparkline {
+  margin-top: var(--orbit-space-1);
 }
 
 .ds-metric__value-row {

@@ -7,6 +7,7 @@ The shipped Core is deliberately untouched.
 
 from __future__ import annotations
 
+import hashlib
 import itertools
 import json
 import select
@@ -43,6 +44,7 @@ class FakeCoreHost:
         self.config: dict[str, Any] = dict(config or {})
         self.storage: dict[tuple[str, str], dict[str, Any]] = {}
         self.registrations: list[dict[str, Any]] = []
+        self.published_views: list[dict[str, Any]] = []
         self.events: list[dict[str, Any]] = []
         self.logs: list[dict[str, Any]] = []
         self.incidents: list[dict[str, Any]] = []
@@ -91,6 +93,13 @@ class FakeCoreHost:
                 r for r in self.registrations if r["registration_id"] != identifier
             ]
             return {"removed": True}
+        if method == "sdk/ui.publishView":
+            descriptor = dict(params["descriptor"])
+            self.published_views.append(descriptor)
+            return {
+                "view_id": f"ipc-publish.{params['view_id']}",
+                "revision": len(self.published_views),
+            }
         if method == "sdk/storage.get":
             return {"document": self.storage.get((str(params["collection"]), str(params["key"])))}
         if method == "sdk/storage.set":
@@ -107,6 +116,14 @@ class FakeCoreHost:
             return {"values": dict(self.config)}
         if method == "sdk/config.get":
             return {"value": self.config.get(str(params["key"]), params.get("default"))}
+        if method == "sdk/config.revision":
+            return {"revision": self._config_revision()}
+        if method == "sdk/config.save":
+            patch = dict(params["patch"])
+            if params.get("if_revision") not in (None, self._config_revision()):
+                raise RpcError("InvalidParams", "conflict: stale revision")
+            self.config.update(patch)
+            return {"revision": self._config_revision(), "config": dict(self.config)}
         if method == "sdk/events.publish":
             event = {
                 "type": str(params["event_type"]),
@@ -141,6 +158,10 @@ class FakeCoreHost:
     def emit_config_change(self, path: str, old: Any, new: Any) -> None:
         """Send one Core-stamped ``sdk/config.changed`` notification."""
         self.connection.notify("sdk/config.changed", {"path": path, "old": old, "new": new})
+
+    def _config_revision(self) -> str:
+        canonical = json.dumps(self.config, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _socket_pair() -> tuple[

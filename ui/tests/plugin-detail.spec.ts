@@ -131,6 +131,19 @@ async function mountDetail(
         ? Promise.resolve(healthFixture())
         : Promise.resolve(options.health),
     ),
+    getPluginConfig: vi.fn(() =>
+      Promise.resolve({
+        plugin_id: options.pluginId ?? 'hello-world',
+        config: {},
+        revision: 'a'.repeat(64),
+        schema: null,
+        defaults: {},
+        source: '/tmp/config.toml',
+      }),
+    ),
+    updatePluginConfig: vi.fn(() =>
+      Promise.resolve({ saved: true, revision: 'a'.repeat(64), config: {} }),
+    ),
     activate: vi.fn(() => Promise.resolve({})),
     deactivate: vi.fn(() => Promise.resolve({})),
     stop: vi.fn(() => Promise.resolve({})),

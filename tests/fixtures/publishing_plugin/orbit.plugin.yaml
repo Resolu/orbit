@@ -1,0 +1,19 @@
+apiVersion: 1
+id: publication-demo
+name: Publication Demo (test fixture)
+version: 0.1.0
+description: In-process fixture publishing a declarative view from on_start (15-07).
+orbit:
+  min: "0.1.0"
+sdk:
+  min: "1.12.0"
+entry:
+  module: plugin
+  factory: create_plugin
+ui:
+  version: "1.1.0"
+  navigation:
+    - id: main
+      label: Publication Demo
+      icon: bot
+      route: /plugins/publication-demo/main

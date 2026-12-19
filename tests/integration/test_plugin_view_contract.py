@@ -175,7 +175,9 @@ class TestPluginViewContract:
             assert refused.status_code == 422
             assert refused.json()["error"]["code"] == "VALIDATION_FAILED"
 
-    async def test_invoke_answers_closed_failure(self, running_app: OrbitApp, port: int) -> None:
+    async def test_invoke_unknown_action_is_a_typed_refusal(
+        self, running_app: OrbitApp, port: int
+    ) -> None:
         app = running_app
         headers = {"Authorization": f"Bearer {app.loopback_token}"}
         base_url = f"http://127.0.0.1:{port}"
@@ -204,8 +206,10 @@ class TestPluginViewContract:
                     }
                 ),
             )
-            assert response.status_code == 503
-            assert response.json()["error"]["code"] == "CAPABILITY_UNAVAILABLE"
+            # 15-06: the registry is wired, but this descriptor declares no
+            # action named "refresh": a typed NOT_FOUND, never a hang.
+            assert response.status_code == 404
+            assert response.json()["error"]["code"] == "NOT_FOUND"
 
     async def test_i18n_catalog_endpoint_serves_plugin_assets(
         self, running_app: OrbitApp, port: int

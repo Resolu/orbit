@@ -24,11 +24,26 @@ export class ViewDescriptorError extends Error {
   }
 }
 
-/** Response of `POST /api/plugins/{id}/ui/invoke` (03-06 §5.2). */
+/** Canonical error carried by a failed invocation (arch. 10 §9). */
+export interface ViewInvokeError {
+  code: string
+  message: string
+  plugin_id?: string
+  request_id?: string
+  details?: Record<string, unknown>
+}
+
+/**
+ * Response of `POST /api/plugins/{id}/ui/invoke` (03-06 §5.2, 15-06 §5.3).
+ *
+ * `status` is `completed` with an optional `payload`, or `failed` with a
+ * masked canonical `error` (never a stack, a path or a raw plugin exception).
+ */
 export interface ViewInvokeResponse {
   invocation_id: string
-  status: string
+  status: 'completed' | 'failed' | string
   payload?: unknown
+  error?: ViewInvokeError
 }
 
 export interface ViewInvokeRequest {

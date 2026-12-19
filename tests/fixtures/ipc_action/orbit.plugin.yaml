@@ -1,0 +1,17 @@
+apiVersion: 1
+id: ipc-action
+name: IPC Action (test fixture)
+version: 0.1.0
+description: Subprocess fixture for the view-action IPC contract (15-06).
+orbit:
+  min: "0.1.0"
+sdk:
+  min: "1.0.0"
+runtime:
+  mode: subprocess
+  entry: python
+entry:
+  module: plugin
+  factory: create_plugin
+ui:
+  version: "1.0.0"

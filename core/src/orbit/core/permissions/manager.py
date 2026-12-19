@@ -53,7 +53,11 @@ from orbit.core.permissions.audit import AuditAction, AuditLog
 from orbit.core.permissions.authorization import AuthorizationRegistry, Grant, GrantState
 from orbit.core.permissions.capabilities import CapabilityRegistry
 from orbit.core.permissions.errors import CapabilityRefError
-from orbit.core.permissions.refs import CapabilityRef, parse_capability_ref
+from orbit.core.permissions.refs import (
+    CapabilityRef,
+    parse_capability_ref,
+    parse_config_write_object,
+)
 from orbit.core.services import Service, ServiceState
 
 __all__ = [
@@ -270,6 +274,8 @@ class PermissionManager(Service):
             Nothing: a malformed reference is an explicit ``denied``
             decision, like :meth:`check`.
         """
+        if isinstance(capability, str) and parse_config_write_object(capability) is not None:
+            return self._evaluate_config_write(consumer, capability)
         try:
             ref = (
                 capability
@@ -294,6 +300,10 @@ class PermissionManager(Service):
         invocation_id: str | None = None,
         request_id: str | None = None,
     ) -> PermissionDecision:
+        if isinstance(capability, str) and parse_config_write_object(capability) is not None:
+            decision = self._evaluate_config_write(consumer, capability)
+            self._audit_config_write(decision, invocation_id=invocation_id, request_id=request_id)
+            return decision
         try:
             ref = (
                 capability
@@ -364,6 +374,82 @@ class PermissionManager(Service):
             cause=DecisionCause.GRANT_SUSPENDED,
             grant_id=suspended.grant_id,
             reason="The grant is suspended (PERM-006: the consumer was uninstalled)",
+        )
+
+    def _evaluate_config_write(self, consumer: str, capability: str) -> PermissionDecision:
+        """Evaluate the service object ``config:write:<plugin-id>`` (15-10).
+
+        Same registry, same states, same default refusal as any grant: only
+        an active human grant covering the exact object allows the write. A
+        plugin principal never gets the object of another plugin, even with a
+        stray grant (the SDK also refuses it by construction).
+        """
+        target = parse_config_write_object(capability)
+        plugin_id = _plugin_id_of(consumer)
+        if target is None or (plugin_id is not None and plugin_id != target):
+            return PermissionDecision(
+                allowed=False,
+                cause=DecisionCause.NO_GRANT_DEFAULT_DENY,
+                consumer=consumer,
+                capability=capability,
+                reason="A plugin only edits its own configuration",
+            )
+        grants = self._authorization_registry.list(consumer=consumer, capability=capability)
+        if any(grant.state is GrantState.ACTIVE for grant in grants):
+            active = next(grant for grant in grants if grant.state is GrantState.ACTIVE)
+            return PermissionDecision(
+                allowed=True,
+                cause=DecisionCause.GRANTED,
+                consumer=consumer,
+                capability=capability,
+                grant_id=active.grant_id,
+            )
+        if any(grant.state is GrantState.REVOKED for grant in grants):
+            return PermissionDecision(
+                allowed=False,
+                cause=DecisionCause.GRANT_REVOKED,
+                consumer=consumer,
+                capability=capability,
+                reason="The grant was revoked (PERM-005: effective immediately)",
+            )
+        if grants:
+            return PermissionDecision(
+                allowed=False,
+                cause=DecisionCause.GRANT_SUSPENDED,
+                consumer=consumer,
+                capability=capability,
+                reason="The grant is suspended (PERM-006)",
+            )
+        return PermissionDecision(
+            allowed=False,
+            cause=DecisionCause.NO_GRANT_DEFAULT_DENY,
+            consumer=consumer,
+            capability=capability,
+            reason=(
+                "Refused by default: no explicit 'config:write' grant covers this "
+                "plugin (PERM-002, arch. 12 §3)"
+            ),
+        )
+
+    def _audit_config_write(
+        self,
+        decision: PermissionDecision,
+        *,
+        invocation_id: str | None,
+        request_id: str | None,
+    ) -> None:
+        self._audit_log.append(
+            principal=decision.consumer,
+            object=decision.capability,
+            action=AuditAction.ACCESS_GRANTED if decision.allowed else AuditAction.ACCESS_DENIED,
+            result="allowed" if decision.allowed else "denied",
+            request_id=request_id,
+            invocation_id=invocation_id,
+            details={
+                "cause": decision.cause.value,
+                "kind": "service",
+                "grant_id": decision.grant_id,
+            },
         )
 
     def _decide_by_default_policy(self, consumer: str, ref: CapabilityRef) -> PermissionDecision:

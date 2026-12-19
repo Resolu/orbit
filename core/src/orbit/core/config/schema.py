@@ -22,6 +22,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -81,10 +82,43 @@ class _StrictModel(BaseModel):
 
 
 class ServerConfig(_StrictModel):
-    """``[server]`` section (arch. 15 §2.1): the single Core HTTP server."""
+    """``[server]`` section (arch. 15 §2.1): the single Core HTTP server.
+
+    ``allowed_frame_ancestors`` lists extra Host origins allowed to frame a
+    plugin web view (15-01 §4.5) besides the Core origin and the desktop
+    origins. It exists for development (the UI Host served by Vite on another
+    origin) and for deployments behind a configured public origin; ``*`` is
+    never accepted.
+    """
 
     host: str = Field(default=DEFAULT_HOST, min_length=1)
     port: int = Field(default=DEFAULT_PORT, ge=1, le=65535)
+    allowed_frame_ancestors: tuple[str, ...] = ()
+
+    @field_validator("allowed_frame_ancestors")
+    @classmethod
+    def _validate_frame_ancestors(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        normalized: list[str] = []
+        for origin in value:
+            candidate = origin.strip().rstrip("/")
+            parsed = urlparse(candidate)
+            if (
+                candidate == "*"
+                or parsed.scheme not in ("http", "https")
+                or not parsed.netloc
+                or parsed.path not in ("", "/")
+                or parsed.query
+                or parsed.fragment
+                or parsed.username
+                or parsed.password
+            ):
+                raise ValueError(
+                    f"allowed_frame_ancestors entry {origin!r} is not an absolute "
+                    "http(s) origin (no path, query, credentials or wildcard)"
+                )
+            if candidate not in normalized:
+                normalized.append(candidate)
+        return tuple(normalized)
 
 
 class PluginOverrides(_StrictModel):

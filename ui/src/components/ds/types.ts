@@ -124,3 +124,20 @@ export interface RadioOption {
   description?: string
   disabled?: boolean
 }
+
+/** One tab of `DsTabs` (navigation.md §4). */
+export interface TabItem {
+  id: string
+  label: string
+  disabled?: boolean
+  /** An errored tab keeps the `circle-alert` glyph (TAB-003). */
+  error?: boolean
+  count?: number
+}
+
+/** One data series of `DsChart` (15-09 §5.2). */
+export interface ChartSeries {
+  label: string
+  unit?: string
+  points: number[]
+}

@@ -24,6 +24,22 @@ def test_every_spec_belongs_to_one_of_the_six_families() -> None:
     assert len(FAMILIES) == 6
     assert {spec.family for spec in METHOD_SPECS.values()} == set(FAMILIES)
     assert "registry/unregister" in METHOD_SPECS  # LC-006 capability withdrawal
+    assert "registry/registerAction" in METHOD_SPECS  # 15-06 view actions
+
+
+def test_register_action_envelope_is_valid() -> None:
+    validate_envelope(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "registry/registerAction",
+            "params": _params(
+                registration_id="action:run",
+                kind="action",
+                descriptor={"name": "run"},
+            ),
+        }
+    )
 
 
 @pytest.mark.parametrize(

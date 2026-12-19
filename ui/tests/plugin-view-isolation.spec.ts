@@ -160,7 +160,7 @@ describe('plugin view isolation — theme and tokens (PLUGIN-API-002/004, PLUGIN
       currentPath: () => '/',
       navigate: () => {},
     })
-    expect(orbitUi.version).toBe('1.0.0')
+    expect(orbitUi.version).toBe('1.1.0')
     expect(() => {
       ;(orbitUi.components.names() as string[]).push('injected')
     }).toThrow()
