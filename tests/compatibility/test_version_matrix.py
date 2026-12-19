@@ -261,7 +261,7 @@ async def test_major_versions_coexist_and_are_discovered_separately(
 
 
 def test_deprecated_api_warns_and_stays_functional() -> None:
-    @deprecated(deprecated_in="1.9.0", removed_in="1.13.0", alternative="new_call")
+    @deprecated(deprecated_in="1.9.0", removed_in="2.0.0", alternative="new_call")
     def old_call(value: int) -> int:
         return value + 1
 

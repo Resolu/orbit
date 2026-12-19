@@ -339,6 +339,7 @@ class SdkContextFactory:
                 schema_path=schema_path,
                 plugin_id=plugin_id,
                 host_loop=asyncio.get_running_loop(),
+                permission_manager=self._permission_manager,
             ),
             storage=self._storage_provider,
             events=events_provider,

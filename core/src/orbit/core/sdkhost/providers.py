@@ -37,6 +37,11 @@ from typing import TYPE_CHECKING, Any, cast
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError as JsonSchemaError
 
+from orbit.core.config.errors import (
+    ConfigurationConflictError,
+    ConfigurationValidationError,
+    ConfigurationWriteError,
+)
 from orbit.core.config.manager import RESERVED_OVERRIDE_KEYS
 from orbit.core.events.bus import EventBusNotRunningError, InvalidEventPayloadError
 from orbit.core.events.model import OrbitEvent, UnknownEventTypeError
@@ -164,18 +169,25 @@ class SdkConfigProvider(ConfigProvider):
         schema_path: Path | None,
         plugin_id: str,
         host_loop: asyncio.AbstractEventLoop | None = None,
+        permission_manager: PermissionManager | None = None,
     ) -> None:
         self._configuration = configuration
         self._defaults = dict(defaults)
         self._schema_path = schema_path
         self._plugin_id = plugin_id
         self._host_loop = host_loop
+        self._permission_manager = permission_manager
         self._validator: Draft202012Validator | None = None
         self._lock = threading.Lock()
         self._watcher: ConfigFileWatcher | None = None
         self._watcher_task: Any | None = None
         self._callbacks: list[Callable[[ConfigChange], None]] = []
         self._last_valid: dict[str, Any] | None = None
+        self._unsubscribe_saved: Callable[[], None] | None = (
+            configuration.subscribe_plugin_config(plugin_id, self._on_saved_config)
+            if configuration is not None
+            else None
+        )
 
     # ------------------------------------------------------------- reads ---
 
@@ -300,10 +312,26 @@ class SdkConfigProvider(ConfigProvider):
                 error,
             )
             return
+        self._deliver_changes(previous, candidate)
+
+    def _on_saved_config(self, candidate: dict[str, Any]) -> None:
+        """A validated save just happened (15-10): deliver the hot change once.
+
+        The file watcher also observes our own atomic write; because
+        ``_last_valid`` is updated here, its later poll computes an empty diff
+        and never sends a second, inconsistent notification.
+        """
+        previous = self._last_valid if self._last_valid is not None else {}
+        self._last_valid = dict(candidate)
+        self._deliver_changes(previous, candidate)
+
+    def _deliver_changes(
+        self, previous: Mapping[str, Any], candidate: Mapping[str, Any]
+    ) -> None:
         changes = _diff_mappings(previous, candidate)
         if not changes:
             return
-        self._last_valid = candidate
+        self._last_valid = dict(candidate)
         for callback in list(self._callbacks):
             for change in changes:
                 try:
@@ -314,9 +342,74 @@ class SdkConfigProvider(ConfigProvider):
                         self._plugin_id,
                     )
 
+    # ------------------------------------------------------------- writes ---
+
+    def _schema(self) -> dict[str, Any] | None:
+        validator = self._load_validator()
+        if validator is None:
+            return None
+        schema = validator.schema
+        return dict(schema) if isinstance(schema, Mapping) else None
+
+    def _require_writable(self, plugin_id: str) -> ConfigurationManager:
+        if plugin_id != self._plugin_id:
+            msg = f"Configuration write for {plugin_id!r} outside this provider's plugin"
+            raise PermissionDenied(msg)
+        if self._configuration is None:
+            raise CapabilityUnavailable(
+                "The configuration service is not wired in this deployment"
+            )
+        return self._configuration
+
+    def revision(self, plugin_id: str) -> str:
+        configuration = self._require_writable(plugin_id)
+        try:
+            return configuration.plugin_config_revision(
+                plugin_id, schema=self._schema(), defaults=self._defaults
+            )
+        except ConfigurationValidationError as error:
+            raise ValidationFailed(str(error)) from error
+
+    def save(
+        self, plugin_id: str, patch: Mapping[str, Any], if_revision: str | None
+    ) -> Mapping[str, Any]:
+        configuration = self._require_writable(plugin_id)
+        if self._permission_manager is not None:
+            decision = self._permission_manager.check(
+                f"plugin:{plugin_id}", f"config:write:{plugin_id}"
+            )
+            if not decision.allowed:
+                msg = (
+                    "Writing the configuration requires the explicit "
+                    f"'config:write:{plugin_id}' grant (default deny, PERM-002)"
+                )
+                raise PermissionDenied(msg)
+        try:
+            result = configuration.save_plugin_config(
+                plugin_id,
+                patch,
+                principal=f"plugin:{plugin_id}",
+                schema=self._schema(),
+                defaults=self._defaults,
+                if_revision=if_revision,
+            )
+        except ConfigurationConflictError as error:
+            raise ValidationFailed(f"conflict: {error}") from error
+        except ConfigurationValidationError as error:
+            raise ValidationFailed(str(error)) from error
+        except ConfigurationWriteError as error:
+            raise SdkError(f"The configuration could not be written: {error}") from error
+        return {
+            "revision": str(result["revision"]),
+            "config": dict(result["config"]),
+        }
+
     def stop(self, plugin_id: str) -> None:
         """Stop the watcher and drop the callbacks (idempotent; Stop teardown)."""
         self._callbacks.clear()
+        if self._unsubscribe_saved is not None:
+            self._unsubscribe_saved()
+            self._unsubscribe_saved = None
         if self._watcher_task is not None:
             self._watcher_task.cancel()
             self._watcher_task = None

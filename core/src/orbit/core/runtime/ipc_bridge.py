@@ -439,6 +439,30 @@ class HostAgentBridge:
         key = str(params["key"])
         return {"value": values.get(key, params.get("default"))}
 
+    def _config_save(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Proxy ``ctx.config.save`` (15-10): same Core validation, grant and
+        atomic write as in-process; the plugin identity is the verified one."""
+        config = self._providers.config
+        if config is None:
+            raise SdkError("The configuration service is not wired in this deployment")
+        raw_revision = params.get("if_revision")
+        result = config.save(
+            self._plugin_id,
+            dict(params["patch"]),
+            None if raw_revision is None else str(raw_revision),
+        )
+        return {
+            "revision": str(result["revision"]),
+            "config": dict(result["config"]),
+        }
+
+    def _config_revision(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        _ = params
+        config = self._providers.config
+        if config is None:
+            raise SdkError("The configuration service is not wired in this deployment")
+        return {"revision": config.revision(self._plugin_id)}
+
     def _config_changed(self, params: Mapping[str, Any]) -> dict[str, Any]:
         _ = params  # outbound notification from the Core, never a request
         raise RpcError("InvalidRequest", "sdk/config.changed is Core→Host only")
@@ -692,6 +716,8 @@ class HostAgentBridge:
         "sdk/storage.stop": _storage_stop,
         "sdk/config.values": _config_values,
         "sdk/config.get": _config_get,
+        "sdk/config.save": _config_save,
+        "sdk/config.revision": _config_revision,
         "sdk/config.changed": _config_changed,
         "sdk/events.publish": _events_publish,
         "sdk/capabilities.invoke": _capabilities_invoke,

@@ -362,6 +362,15 @@ function createServices(webSession: WebSession): BridgeMethodTable {
     sendNotice: (method, params) => {
       bridge?.notify(method, params)
     },
+    // 15-10: the configuration seam of the bridge now reaches the admin
+    // route (read/write); the write grant is still checked per call.
+    configApi: {
+      get: (pluginId, keys) => permissionClient.getPluginConfig(pluginId, keys),
+      save: async (pluginId, patch, ifRevision) => {
+        const result = await permissionClient.updatePluginConfig(pluginId, patch, ifRevision)
+        return { saved: true as const, revision: result.revision, config: result.config }
+      },
+    },
   })
 }
 

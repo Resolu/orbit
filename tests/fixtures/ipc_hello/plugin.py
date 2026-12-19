@@ -45,6 +45,11 @@ class IpcHelloPlugin(OrbitPlugin):
             return {"echo": arguments.get("value"), "plugin": "ipc-hello"}
         if capability == "ipc_hello.config":
             return {"greeting": self.config_value}
+        if capability == "ipc_hello.config_save":
+            assert self.context is not None
+            revision = self.context.config.revision()
+            saved = self.context.config.save({"greeting": "IPC saved"}, if_revision=revision)
+            return {"saved": saved, "revision_before": revision}
         if capability == "ipc_hello.slow":
             await asyncio.sleep(10)
         return {"capability": capability}

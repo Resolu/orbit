@@ -6,7 +6,7 @@
 | **Phase** | 15 — Extensibilité de l'UI des plugins |
 | **Ordre** | 67 / 68 |
 | **Prérequis** | 15-09 VALIDATED · 01-04 VALIDATED · 04-11 VALIDATED · 05-02 VALIDATED |
-| **Statut** | À faire |
+| **Statut** | VALIDATED (2026-12-18, revue orchestrateur : 84 tests backend et 90 Vitest rejoués, typecheck/lint verts ; grant `config:write:<plugin-id>`, écriture limitée au fichier plugin et SDK 1.13.0 confirmés) |
 
 ## 1. Rappel du contexte projet
 

@@ -91,6 +91,25 @@ class ConfigProvider:
         """Release the watcher/subscriptions of the plugin (idempotent)."""
         raise NotImplementedError
 
+    def save(
+        self, plugin_id: str, patch: Mapping[str, Any], if_revision: str | None
+    ) -> Mapping[str, Any]:
+        """Validate and persist a configuration patch, ``{revision, config}``.
+
+        Closed by default: a deployment without a writable configuration
+        refuses explicitly (``CapabilityUnavailable``) instead of pretending
+        the write happened (15-10).
+        """
+        raise CapabilityUnavailable(
+            "The plugin configuration service is read-only in this deployment"
+        )
+
+    def revision(self, plugin_id: str) -> str:
+        """Current configuration revision (SHA-256 hex); closed by default."""
+        raise CapabilityUnavailable(
+            "The plugin configuration service is read-only in this deployment"
+        )
+
 
 class StorageProvider:
     """Host-side document/KV store of a plugin (arch. 07 §3.3, arch. 15 §3)."""

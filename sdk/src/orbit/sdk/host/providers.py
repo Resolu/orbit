@@ -172,6 +172,20 @@ class IpcConfigProvider(_IpcProvider, ConfigProvider):
         """Request the schema-validated merged configuration from the Core."""
         return dict(self._call("sdk/config.values")["values"])
 
+    def save(
+        self, plugin_id: str, patch: Mapping[str, Any], if_revision: str | None
+    ) -> Mapping[str, Any]:
+        """Relay a bounded patch to the Core (same validation and grant)."""
+        params: dict[str, Any] = {"patch": dict(patch)}
+        if if_revision is not None:
+            params["if_revision"] = if_revision
+        answer = self._call("sdk/config.save", **params)
+        return {"revision": str(answer["revision"]), "config": dict(answer["config"])}
+
+    def revision(self, plugin_id: str) -> str:
+        """Current effective revision requested from the Core."""
+        return str(self._call("sdk/config.revision")["revision"])
+
     def subscribe_changes(
         self, plugin_id: str, callback: Callable[[ConfigChange], None]
     ) -> Unsubscribe:

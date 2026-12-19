@@ -7,6 +7,7 @@ API, per-plugin configuration mechanism, and failure cases.
 
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict
 
 from orbit.core.config.errors import (
+    ConfigurationConflictError,
     ConfigurationNotLoadedError,
     ConfigurationReadError,
     ConfigurationValidationError,
@@ -337,3 +339,189 @@ stop_timeout_seconds = 3
     # the reserved key never reaches the plugin's own configuration
     config = manager.get_plugin_config("github-connector", DemoPluginConfig)
     assert config.model_dump() == {"poll_interval_seconds": 60, "repositories": []}
+
+
+# ------------------------------------- 15-10: validated atomic writes ---
+
+PLUGIN_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "max_notes": {"type": "integer", "minimum": 1, "maximum": 500},
+        "prompt": {"type": "string"},
+        "api_key": {"type": "string", "format": "password", "writeOnly": True},
+    },
+}
+PLUGIN_DEFAULTS: dict[str, Any] = {"max_notes": 50}
+
+
+class _RecordingBus:
+    def __init__(self) -> None:
+        self.published: list[tuple[str, dict[str, Any]]] = []
+
+    def create_producer(self, name: str) -> str:
+        return name
+
+    def publish(self, event_type: str, data: dict[str, Any], *, producer: str) -> None:
+        self.published.append((event_type, dict(data)))
+
+
+def _loaded_manager(paths: OrbitPaths, bus: _RecordingBus | None = None) -> ConfigurationManager:
+    manager = ConfigurationManager(paths, event_bus=bus)  # type: ignore[arg-type]
+    manager.load()
+    return manager
+
+
+def _plugin_file(paths: OrbitPaths) -> Path:
+    return paths.home / "data" / "plugins" / "demo" / "config.toml"
+
+
+def test_save_plugin_config_writes_and_notifies_hot_reload(paths: OrbitPaths) -> None:
+    bus = _RecordingBus()
+    manager = _loaded_manager(paths, bus)
+    received: list[dict[str, Any]] = []
+    manager.subscribe_plugin_config("demo", received.append)
+    revision = manager.plugin_config_revision(
+        "demo", schema=PLUGIN_SCHEMA, defaults=PLUGIN_DEFAULTS
+    )
+
+    result = manager.save_plugin_config(
+        "demo",
+        {"max_notes": 120, "prompt": "hello"},
+        principal="user",
+        schema=PLUGIN_SCHEMA,
+        defaults=PLUGIN_DEFAULTS,
+        if_revision=revision,
+    )
+
+    assert result["config"]["max_notes"] == 120
+    assert result["revision"] != revision
+    assert len(received) == 1 and received[0]["max_notes"] == 120
+    assert bus.published[0][0] == "plugin.demo.config.changed"
+    assert bus.published[0][1]["changed_keys"] == ["max_notes", "prompt"]
+    assert tomllib.loads(_plugin_file(paths).read_text())["max_notes"] == 120
+
+
+def test_save_plugin_config_refuses_unknown_key_and_keeps_the_file(paths: OrbitPaths) -> None:
+    manager = _loaded_manager(paths)
+    _plugin_file(paths).parent.mkdir(parents=True, exist_ok=True)
+    _plugin_file(paths).write_text("max_notes = 10\n")
+    with pytest.raises(ConfigurationValidationError) as error:
+        manager.save_plugin_config(
+            "demo",
+            {"unknown": 1},
+            principal="user",
+            schema=PLUGIN_SCHEMA,
+            defaults=PLUGIN_DEFAULTS,
+        )
+    assert any(v.rule == "additionalProperties" for v in error.value.violations)
+    assert _plugin_file(paths).read_text() == "max_notes = 10\n"
+
+
+def test_save_plugin_config_refuses_invalid_type(paths: OrbitPaths) -> None:
+    manager = _loaded_manager(paths)
+    with pytest.raises(ConfigurationValidationError):
+        manager.save_plugin_config(
+            "demo", {"max_notes": "many"}, principal="user", schema=PLUGIN_SCHEMA
+        )
+    assert not _plugin_file(paths).exists()
+
+
+def test_save_plugin_config_refuses_reserved_keys(paths: OrbitPaths) -> None:
+    manager = _loaded_manager(paths)
+    with pytest.raises(ConfigurationValidationError) as error:
+        manager.save_plugin_config("demo", {"auto_activate": True}, principal="user")
+    assert error.value.violations[0].rule == "core-reserved-key"
+
+
+def test_save_plugin_config_creates_an_absent_file(paths: OrbitPaths) -> None:
+    manager = _loaded_manager(paths)
+    assert not _plugin_file(paths).exists()
+    manager.save_plugin_config("demo", {"max_notes": 5}, principal="user", schema=PLUGIN_SCHEMA)
+    assert _plugin_file(paths).is_file()
+    assert tomllib.loads(_plugin_file(paths).read_text()) == {"max_notes": 5}
+
+
+def test_save_plugin_config_stale_revision_is_a_conflict(paths: OrbitPaths) -> None:
+    manager = _loaded_manager(paths)
+    stale = "0" * 64
+    with pytest.raises(ConfigurationConflictError):
+        manager.save_plugin_config(
+            "demo",
+            {"max_notes": 5},
+            principal="user",
+            schema=PLUGIN_SCHEMA,
+            if_revision=stale,
+        )
+    assert not _plugin_file(paths).exists()
+
+
+def test_two_concurrent_saves_with_the_same_revision_one_wins(paths: OrbitPaths) -> None:
+    import threading
+
+    manager = _loaded_manager(paths)
+    revision = manager.plugin_config_revision("demo", schema=PLUGIN_SCHEMA)
+    outcomes: list[str] = []
+
+    def attempt(value: int) -> None:
+        try:
+            manager.save_plugin_config(
+                "demo",
+                {"max_notes": value},
+                principal="user",
+                schema=PLUGIN_SCHEMA,
+                if_revision=revision,
+            )
+            outcomes.append("ok")
+        except ConfigurationConflictError:
+            outcomes.append("conflict")
+
+    threads = [threading.Thread(target=attempt, args=(value,)) for value in (10, 20)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert sorted(outcomes) == ["conflict", "ok"]
+    # The surviving file is valid and reflects exactly the winner.
+    assert tomllib.loads(_plugin_file(paths).read_text())["max_notes"] in (10, 20)
+
+
+def test_save_plugin_config_write_failure_keeps_the_original(
+    paths: OrbitPaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from orbit.core.config import manager as manager_module
+    from orbit.core.config.errors import ConfigurationWriteError
+
+    manager = _loaded_manager(paths)
+    _plugin_file(paths).parent.mkdir(parents=True, exist_ok=True)
+    _plugin_file(paths).write_text("max_notes = 7\n")
+
+    def fail(*args: Any, **kwargs: Any) -> None:
+        raise ConfigurationWriteError("disk full")
+
+    monkeypatch.setattr(manager_module, "_write_atomic", fail)
+    with pytest.raises(ConfigurationWriteError):
+        manager.save_plugin_config("demo", {"max_notes": 9}, principal="user", schema=PLUGIN_SCHEMA)
+    assert _plugin_file(paths).read_text() == "max_notes = 7\n"
+
+
+def test_save_plugin_config_masks_secrets_and_restricts_permissions(paths: OrbitPaths) -> None:
+    manager = _loaded_manager(paths)
+    result = manager.save_plugin_config(
+        "demo",
+        {"api_key": "s3cr3t-value"},
+        principal="user",
+        schema=PLUGIN_SCHEMA,
+    )
+    assert result["config"]["api_key"] == "***"
+    assert "s3cr3t-value" not in str(result)
+    mode = _plugin_file(paths).stat().st_mode & 0o777
+    assert mode == 0o600
+    assert "s3cr3t-value" in _plugin_file(paths).read_text()
+
+
+def test_save_plugin_config_refuses_another_plugin_principal(paths: OrbitPaths) -> None:
+    manager = _loaded_manager(paths)
+    with pytest.raises(PermissionError):
+        manager.save_plugin_config("demo", {"max_notes": 1}, principal="plugin:other")

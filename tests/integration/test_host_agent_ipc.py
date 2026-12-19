@@ -134,6 +134,17 @@ def test_full_subprocess_dialogue(tmp_path: Path) -> None:
             timeout_ms=_TIMEOUT_MS,
         )
         assert configured["result"]["greeting"] == "IPC hello"
+        saved = core.connection.request(
+            "invoke/call",
+            {
+                "capability": "ipc_hello.config_save",
+                "arguments": {},
+                "timeout_ms": 2000,
+            },
+            timeout_ms=_TIMEOUT_MS,
+        )
+        assert saved["result"]["saved"]["config"]["greeting"] == "IPC saved"
+        assert core.config["greeting"] == "IPC saved"
         assert core.connection.request(
             "health/heartbeat", {"sequence": 1}, timeout_ms=_TIMEOUT_MS
         ) == {"ok": True}

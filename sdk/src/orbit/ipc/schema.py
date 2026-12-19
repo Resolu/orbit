@@ -255,6 +255,16 @@ METHOD_SPECS: dict[str, MethodSpec] = {
         _s(("value", FieldSpec("any"))),
     ),
     "sdk/config.changed": MethodSpec("sdk", _p(("path", _STRING), ("old", _ANY), ("new", _ANY))),
+    "sdk/config.revision": MethodSpec("sdk", _p(timeout=True), _s(("revision", _STRING))),
+    "sdk/config.save": MethodSpec(
+        "sdk",
+        _p(
+            ("patch", _OBJECT),
+            ("if_revision", FieldSpec("string", required=False)),
+            timeout=True,
+        ),
+        _s(("revision", _STRING), ("config", _OBJECT)),
+    ),
     "sdk/events.publish": MethodSpec(
         "sdk",
         _p(("event_type", _STRING), ("payload", _OBJECT), timeout=True),

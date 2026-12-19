@@ -411,6 +411,9 @@ class OrbitApp:
             # registry itself never imports the EventBus (CORE-003).
             audit_log = AuditLog(storage)
             self._registry.register(audit_log)
+            # 15-10: plugin configuration saves are audited (principal, plugin,
+            # changed keys, outcome) in the same append-only journal.
+            config_manager.set_audit_log(audit_log)
             capability_registry = CapabilityRegistry(storage)
             self._registry.register(capability_registry)
             grant_producer = event_bus.create_producer("core.authorization")

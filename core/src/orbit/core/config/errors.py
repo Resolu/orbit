@@ -43,6 +43,29 @@ class ConfigurationValidationError(ConfigurationError):
         )
 
 
+class ConfigurationConflictError(ConfigurationError):
+    """Optimistic-concurrency conflict on a plugin configuration save.
+
+    The caller sent an ``if_revision`` that no longer matches the effective
+    configuration (another save won the race). The admin API maps it to 409
+    and the SDK to ``ValidationFailed(reason="conflict")``; nothing is
+    written.
+    """
+
+    def __init__(self, plugin_id: str, *, expected: str, current: str) -> None:
+        self.plugin_id = plugin_id
+        self.expected = expected
+        self.current = current
+        super().__init__(
+            f"The configuration of plugin {plugin_id!r} changed since revision "
+            f"{expected[:12]}… (current {current[:12]}…): reload and reapply the patch"
+        )
+
+
+class ConfigurationWriteError(ConfigurationError):
+    """Raised when a plugin configuration file cannot be written atomically."""
+
+
 @dataclass(frozen=True, slots=True)
 class ConfigViolation:
     """A single configuration violation (path, value, rule)."""

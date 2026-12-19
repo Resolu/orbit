@@ -29,6 +29,7 @@ from orbit.core.plugins.registry.states import PluginState
 __all__ = [
     "CapabilityMetadata",
     "EventDigest",
+    "PluginConfigDeclaration",
     "PluginDiagnostics",
     "PluginManifestMetadata",
     "Result",
@@ -183,6 +184,20 @@ class CapabilityMetadata(BaseModel):
     kind: str
     name: str
     description: str | None = None
+
+
+class PluginConfigDeclaration(BaseModel):
+    """Configuration declaration of one plugin's manifest (prompt 15-10).
+
+    ``schema`` is the parsed JSON Schema (``config.schema``) and
+    ``defaults`` the manifest defaults (``config.defaults``); both are empty
+    when the manifest declares nothing or cannot be read.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    json_schema: dict[str, Any] | None = None
+    defaults: dict[str, Any] = {}
 
 
 class PluginManifestMetadata(BaseModel):

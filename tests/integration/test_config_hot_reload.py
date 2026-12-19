@@ -1,173 +1,143 @@
-"""Integration tests: configuration hot reload wired to the event bus
-(prompt 01-04, arch. 15 §2.3).
+"""Real hot reload of an edited plugin configuration (prompt 15-10, CFG-002).
 
-Scenarios (prompt §8): a valid hot change updates the active configuration,
-publishes ``core.config.changed`` (payload verified) and calls the
-subscribers; an invalid hot change keeps the previous configuration active,
-publishes ``core.config.invalid``, does not crash and never rewrites the file.
+Uses the real ConfigurationManager, SdkConfigProvider and SDK PluginConfig:
+a validated save is observed through ``ctx.config.on_change``; an invalid save
+writes nothing and delivers nothing; a stopped context refuses writes.
 """
 
 from __future__ import annotations
 
-import asyncio
-from collections.abc import Callable
+import json
 from pathlib import Path
 
 import pytest
 
 from orbit.core.config.manager import ConfigurationManager
-from orbit.core.config.schema import OrbitConfig
-from orbit.core.events.bus import EventBus
 from orbit.core.paths import OrbitPaths
+from orbit.core.sdkhost.providers import SdkConfigProvider
+from orbit.sdk._state import ContextState, Identity
+from orbit.sdk.config import PluginConfig
+from orbit.sdk.errors import CapabilityUnavailable, ValidationFailed
+
+SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "max_notes": {"type": "integer", "minimum": 1, "maximum": 500},
+        "prompt": {"type": "string"},
+    },
+}
 
 
 @pytest.fixture
-def paths(tmp_path: Path) -> OrbitPaths:
-    return OrbitPaths(home=tmp_path / "orbit-home", plugins_dir=tmp_path / "orbit-home" / "plugins")
-
-
-def write_config(paths: OrbitPaths, content: str) -> Path:
-    config_dir = paths.home / "config"
-    config_dir.mkdir(parents=True, exist_ok=True)
-    path = config_dir / "orbit.toml"
-    path.write_text(content, encoding="utf-8")
-    return path
-
-
-async def make_running_manager(
-    paths: OrbitPaths,
-) -> tuple[ConfigurationManager, EventBus]:
-    bus = EventBus()
-    await bus.start()
-    manager = ConfigurationManager(
-        paths,
-        event_bus=bus,
-        poll_interval_seconds=0.05,
-        debounce_seconds=0.1,
-    )
+def setup(tmp_path: Path) -> tuple[ConfigurationManager, SdkConfigProvider, PluginConfig]:
+    home = tmp_path / "home"
+    (home / "config").mkdir(parents=True)
+    schema_path = tmp_path / "config.schema.json"
+    schema_path.write_text(json.dumps(SCHEMA), encoding="utf-8")
+    manager = ConfigurationManager(OrbitPaths(home=home, plugins_dir=home / "plugins"))
     manager.load()
-    await manager.start()
-    return manager, bus
+    provider = SdkConfigProvider(
+        manager,
+        defaults={"max_notes": 50},
+        schema_path=schema_path,
+        plugin_id="demo",
+    )
+    state = ContextState(
+        Identity(
+            plugin_id="demo",
+            plugin_version="1.0.0",
+            instance_id="instance-1",
+            sdk_version="1.13.0",
+        )
+    )
+    state.end_initialize()
+    config = PluginConfig(state, provider, timeout=5)
+    return manager, provider, config
 
 
-async def wait_for(predicate: Callable[[], bool], timeout: float = 3.0) -> None:
-    deadline = asyncio.get_running_loop().time() + timeout
-    while not predicate():
-        if asyncio.get_running_loop().time() > deadline:
-            pytest.fail("condition not met within timeout")
-        await asyncio.sleep(0.02)
-
-
-async def test_valid_hot_change_updates_config_and_publishes(paths: OrbitPaths) -> None:
-    write_config(paths, "[server]\nport = 9000\n")
-    manager, bus = await make_running_manager(paths)
-    try:
-        received: list[object] = []
-        done = asyncio.Event()
-
-        async def handler(event: object) -> None:
-            received.append(event)
-            done.set()
-
-        bus.subscribe("core.config.changed", handler, consumer="core.test")
-        subscriber_calls: list[OrbitConfig] = []
-        manager.subscribe("server", subscriber_calls.append)
-
-        write_config(paths, "[server]\nport = 9001\n")
-        await wait_for(lambda: manager.get_global().server.port == 9001)
-        await asyncio.wait_for(done.wait(), timeout=2.0)
-
-        event = received[0]
-        assert event.data["changed_keys"] == ["server.port"]  # type: ignore[attr-defined]
-        changes = event.data["changes"]  # type: ignore[attr-defined]
-        assert changes == [{"path": "server.port", "old": 9000, "new": 9001}]
-        assert event.meta.producer == "core.configuration_manager"  # type: ignore[attr-defined]
-        assert subscriber_calls and subscriber_calls[-1].server.port == 9001
-    finally:
-        await manager.stop()
-        await bus.stop()
-
-
-async def test_invalid_hot_change_keeps_previous_config_and_notifies(
-    paths: OrbitPaths,
+async def test_valid_save_is_observed_by_on_change(
+    setup: tuple[ConfigurationManager, SdkConfigProvider, PluginConfig],
 ) -> None:
-    write_config(paths, "[server]\nport = 9000\n")
-    manager, bus = await make_running_manager(paths)
-    try:
-        received: list[object] = []
-        done = asyncio.Event()
+    manager, _, config = setup
+    received = []
+    config.on_change(received.append)
 
-        async def handler(event: object) -> None:
-            received.append(event)
-            done.set()
+    result = await config.save_async({"max_notes": 42}, if_revision=config.revision())
 
-        bus.subscribe("core.config.invalid", handler, consumer="core.test")
-        subscriber_calls: list[OrbitConfig] = []
-        manager.subscribe("global", subscriber_calls.append)
-
-        config_file = write_config(paths, "[server]\nport = = broken\n")
-        content_before = config_file.read_text(encoding="utf-8")
-
-        await asyncio.wait_for(done.wait(), timeout=3.0)
-
-        # CFG-002: previous configuration still active, no crash.
-        assert manager.get_global().server.port == 9000
-        event = received[0]
-        assert event.data["source"] == "orbit.toml"  # type: ignore[attr-defined]
-        assert any("toml-syntax" in v for v in event.data["violations"])  # type: ignore[attr-defined]
-        # The Core never rewrites the file; the invalid content is untouched.
-        assert config_file.read_text(encoding="utf-8") == content_before
-        # Subscribers are not called for an invalid change.
-        assert subscriber_calls == []
-    finally:
-        await manager.stop()
-        await bus.stop()
+    assert result["config"]["max_notes"] == 42
+    assert [(change.path, change.new) for change in received] == [("max_notes", 42)]
+    file = manager.plugin_config_path("demo")
+    assert "max_notes = 42" in file.read_text()
 
 
-async def test_invalid_hot_change_recovers_on_next_valid_change(
-    paths: OrbitPaths,
+async def test_invalid_save_keeps_the_file_and_does_not_notify(
+    setup: tuple[ConfigurationManager, SdkConfigProvider, PluginConfig],
 ) -> None:
-    write_config(paths, "[server]\nport = 9000\n")
-    manager, bus = await make_running_manager(paths)
-    try:
-        # Invalid change: previous configuration stays active (CFG-002).
-        write_config(paths, "[server]\nport = 9001\nbad_field = true\n")
-        await asyncio.sleep(0.5)
-        assert manager.get_global().server.port == 9000
+    manager, _, config = setup
+    revision = config.revision()
+    received = []
+    config.on_change(received.append)
 
-        # A later valid change is picked up normally.
-        write_config(paths, "[server]\nport = 9002\n")
-        await wait_for(lambda: manager.get_global().server.port == 9002)
-    finally:
-        await manager.stop()
-        await bus.stop()
+    with pytest.raises(ValidationFailed):
+        await config.save_async({"max_notes": 9999}, if_revision=revision)
+
+    assert received == []
+    assert not manager.plugin_config_path("demo").exists()
 
 
-async def test_successive_changes_publish_one_event_each(paths: OrbitPaths) -> None:
-    write_config(paths, "[server]\nport = 9000\n")
-    manager, bus = await make_running_manager(paths)
-    try:
-        received: list[object] = []
-        first = asyncio.Event()
-        second = asyncio.Event()
+async def test_stale_revision_is_a_conflict(
+    setup: tuple[ConfigurationManager, SdkConfigProvider, PluginConfig],
+) -> None:
+    _, _, config = setup
+    with pytest.raises(ValidationFailed, match="conflict"):
+        await config.save_async({"max_notes": 10}, if_revision="0" * 64)
 
-        async def handler(_event: object) -> None:
-            received.append(_event)
-            if len(received) == 1:
-                first.set()
-            else:
-                second.set()
 
-        bus.subscribe("core.config.changed", handler, consumer="core.test")
+async def test_a_stopped_context_refuses_writes(
+    setup: tuple[ConfigurationManager, SdkConfigProvider, PluginConfig],
+) -> None:
+    _, _, config = setup
+    state = config._state
+    state.stopped = True
+    with pytest.raises(CapabilityUnavailable):
+        config.save({"max_notes": 10}, if_revision=config.revision())
 
-        write_config(paths, "[server]\nport = 9001\n")
-        await asyncio.wait_for(first.wait(), timeout=3.0)
-        assert manager.get_global().server.port == 9001
 
-        write_config(paths, "[server]\nport = 9003\n")
-        await asyncio.wait_for(second.wait(), timeout=3.0)
-        assert manager.get_global().server.port == 9003
-        assert len(received) == 2
-    finally:
-        await manager.stop()
-        await bus.stop()
+def test_provider_refuses_another_plugin(
+    setup: tuple[ConfigurationManager, SdkConfigProvider, PluginConfig],
+) -> None:
+    from orbit.sdk.errors import PermissionDenied
+
+    _, provider, _ = setup
+    with pytest.raises(PermissionDenied):
+        provider.save("other", {"max_notes": 1}, None)
+
+
+def test_provider_refuses_without_the_config_write_grant(
+    tmp_path: Path,
+) -> None:
+    from types import SimpleNamespace
+
+    from orbit.sdk.errors import PermissionDenied
+
+    home = tmp_path / "home"
+    (home / "config").mkdir(parents=True)
+    manager = ConfigurationManager(OrbitPaths(home=home, plugins_dir=home / "plugins"))
+    manager.load()
+
+    class _Deny:
+        def check(self, consumer: str, capability: str) -> SimpleNamespace:
+            assert consumer == "plugin:demo"
+            assert capability == "config:write:demo"
+            return SimpleNamespace(allowed=False)
+
+    provider = SdkConfigProvider(
+        manager,
+        defaults={},
+        schema_path=None,
+        plugin_id="demo",
+        permission_manager=_Deny(),  # type: ignore[arg-type]
+    )
+    with pytest.raises(PermissionDenied):
+        provider.save("demo", {"k": 1}, None)

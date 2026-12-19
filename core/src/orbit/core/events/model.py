@@ -49,6 +49,7 @@ __all__ = [
     "NotificationReadData",
     "NotificationRequestResolvedData",
     "OrbitEvent",
+    "PluginConfigChangedData",
     "PluginStartedData",
     "PluginStateChangedData",
     "PluginStoppedData",
@@ -327,6 +328,17 @@ class UiWebSessionClosedData(BaseModel):
     reason: str
 
 
+class PluginConfigChangedData(BaseModel):
+    """Payload of ``plugin.<id>.config.changed`` (prompt 15-10).
+
+    Only the changed dotted keys are published: a configuration value, and a
+    fortiori a secret, never travels in the event.
+    """
+
+    plugin_id: str
+    changed_keys: list[str] = Field(default_factory=list)
+
+
 class PluginHealthChangedData(BaseModel):
     """Payload of ``plugin.<id>.health.changed`` (prompt 10-01, arch. 16 §7).
 
@@ -573,6 +585,7 @@ def build_core_catalogue() -> EventTypeCatalogue:
     """
     catalogue = EventTypeCatalogue()
     catalogue.register("plugin.*.state.changed", PluginStateChangedData)
+    catalogue.register("plugin.*.config.changed", PluginConfigChangedData)
     catalogue.register("plugin.*.started", PluginStartedData)
     catalogue.register("plugin.*.stopping", PluginStoppingData)
     catalogue.register("plugin.*.stopped", PluginStoppedData)

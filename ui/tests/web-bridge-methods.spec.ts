@@ -507,7 +507,22 @@ describe('config (15-10 seam)', () => {
     ).resolves.toEqual({ saved: true, revision: REVISION, config: { a: 2 } })
   })
 
-  it('is unavailable while 15-10 is not delivered', async () => {
+  it('is available through the configuration service of 15-10', async () => {
+    const deps = createDeps()
+    const dispatch = table(deps)
+    await expect(call(dispatch, 'config.get', {})).resolves.toEqual({
+      config: { a: 1 },
+      revision: REVISION,
+    })
+    expect(deps.configApi?.get).toHaveBeenCalledWith('demo', undefined)
+    await expect(
+      call(dispatch, 'config.save', { patch: { a: 2 }, if_revision: REVISION }),
+    ).resolves.toEqual({ saved: true, revision: REVISION, config: { a: 2 } })
+    // The explicit service grant is consulted on every write, never cached.
+    expect(deps.checkPermission).toHaveBeenCalledWith('plugin:demo', 'config:write:demo')
+  })
+
+  it('fails closed when the Host has no configuration service', async () => {
     const deps = createDeps({ configApi: null })
     const dispatch = table(deps)
     await expect(call(dispatch, 'config.get', {})).rejects.toMatchObject({
