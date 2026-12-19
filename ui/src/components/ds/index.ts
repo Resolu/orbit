@@ -21,8 +21,10 @@ export { default as DsPanel } from './cards/DsPanel.vue'
 export { default as DsActivityFeed } from './data/DsActivityFeed.vue'
 export { default as DsAvatar } from './data/DsAvatar.vue'
 export { default as DsBadge } from './data/DsBadge.vue'
+export { default as DsChart } from './data/DsChart.vue'
 export { default as DsCodeBlock } from './data/DsCodeBlock.vue'
 export { default as DsEmptyState } from './data/DsEmptyState.vue'
+export { default as DsMarkdown } from './data/DsMarkdown.vue'
 export { default as DsLogViewer } from './data/DsLogViewer.vue'
 export { default as DsProgress } from './data/DsProgress.vue'
 export { default as DsRefDisplay } from './data/DsRefDisplay.vue'
@@ -53,6 +55,8 @@ export { default as DsToggle } from './forms/DsToggle.vue'
 
 export { default as DsSidePanel } from './layout/DsSidePanel.vue'
 
+export { default as DsTabs } from './navigation/DsTabs.vue'
+
 export { default as DsConnectionStatus } from './monitoring/DsConnectionStatus.vue'
 export { default as DsEventStream } from './monitoring/DsEventStream.vue'
 export { default as DsLiveActivity } from './monitoring/DsLiveActivity.vue'
@@ -66,6 +70,7 @@ export { DENSITY_ROW_HEIGHTS, CONTROL_HEIGHTS, PANEL_WIDTHS } from './density'
 export { FUNCTIONAL_STATES, INTERFACE_STATES } from './types'
 export type {
   ButtonVariant,
+  ChartSeries,
   ConnectionState,
   ControlSize,
   Density,
@@ -82,6 +87,7 @@ export type {
   SegmentedOption,
   SelectOption,
   StreamEvent,
+  TabItem,
   TableColumn,
   TimelineItem,
 } from './types'

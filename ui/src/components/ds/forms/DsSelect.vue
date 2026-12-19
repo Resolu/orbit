@@ -135,7 +135,10 @@ function onPanelKeydown(event: KeyboardEvent): void {
 
 function onDocumentPointer(event: MouseEvent): void {
   if (!open.value) return
-  if (root.value?.contains(event.target as Node)) return
+  // The select may live inside a Shadow DOM (plugin views): the retargeted
+  // `event.target` is then the shadow host, so use the composed path.
+  const path = event.composedPath?.() ?? []
+  if (root.value !== null && path.includes(root.value)) return
   closePanel(false)
 }
 

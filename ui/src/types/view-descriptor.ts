@@ -9,7 +9,7 @@
  */
 
 /** The 13 closed node types of v1 (03-06 §3). */
-export type ViewNodeType =
+export type ViewNodeTypeV1 =
   | 'Panel'
   | 'Text'
   | 'Badge'
@@ -24,6 +24,12 @@ export type ViewNodeType =
   | 'Error State'
   | 'Skeleton Loader'
 
+/** The 5 node types added by `orbit.view/2` (15-08 §2). */
+export type ViewNodeTypeV2 = 'Chart' | 'Metric Card' | 'Tabs' | 'Columns' | 'Markdown'
+
+/** All node types served by the Host (v1 + v2). */
+export type ViewNodeType = ViewNodeTypeV1 | ViewNodeTypeV2
+
 /** The 9 canonical functional states (COLOR-STATE-003). */
 export type ViewState =
   | 'idle'
@@ -35,6 +41,12 @@ export type ViewState =
   | 'cancelled'
   | 'offline'
   | 'unknown'
+
+/** `stateEnum` of v2 adds the terminal `partial` state (15-08 §3). */
+export type ViewStateV2 = ViewState | 'partial'
+
+/** The two descriptor formats served by the Host. */
+export type ViewFormat = 'orbit.view/1' | 'orbit.view/2'
 
 /** Grammar-bounded data path: `ident('.' ident | '[' index ']'){0,7}`. */
 export interface ViewDataPathBinding {
@@ -206,12 +218,28 @@ export interface ViewButtonNode {
   a11y: ViewA11y
 }
 
-export interface ViewFormField {
+export interface ViewFormOption {
+  value: string
   label: ViewLocalizedText
-  control: 'text' | 'textarea' | 'select' | 'checkbox' | 'toggle'
+}
+
+export interface ViewFormField {
+  /** Stable field name; required by an editable form (15-08 §2.6). */
+  key?: string
+  label: ViewLocalizedText
+  control: 'text' | 'textarea' | 'select' | 'checkbox' | 'toggle' | 'number'
   value: ViewValueSource
+  required?: boolean
   help?: ViewLocalizedText
+  error_key?: string
+  options?: ViewFormOption[]
+  rows?: number
   mono?: boolean
+}
+
+export interface ViewFormSubmit {
+  action: string
+  confirm?: ViewConfirm
 }
 
 export interface ViewFormNode {
@@ -219,6 +247,9 @@ export interface ViewFormNode {
   type: 'Form Layout'
   variant: 'one-column' | 'two-column'
   fields: ViewFormField[]
+  /** Absent/false keeps the read-only v1 rendering (15-08 §2.6). */
+  editable?: boolean
+  submit?: ViewFormSubmit
   when?: ViewBoolSource
   a11y?: ViewA11y
 }
@@ -269,7 +300,83 @@ export interface ViewSkeletonNode {
   a11y?: ViewA11y
 }
 
-export type ViewNode =
+export interface ViewChartSeries {
+  label: ViewLocalizedText
+  unit?: string
+  /** Literal/binding points, or a binding to an array of numbers (15-08 §2.1). */
+  points: ViewValueSource[] | ViewDataPathBinding
+  state?: ViewStateV2
+}
+
+export interface ViewChartA11y {
+  name_key: string
+  description_key?: string
+  /** A11Y-003: the textual table alternative is mandatory. */
+  table_fallback: true
+}
+
+export interface ViewChartNode {
+  id: string
+  type: 'Chart'
+  variant: 'line' | 'bar' | 'sparkline'
+  series: ViewChartSeries[]
+  x_labels?: ViewTextSource[]
+  threshold?: number
+  when?: ViewBoolSource
+  a11y: ViewChartA11y
+}
+
+export interface ViewMetricDelta {
+  value: ViewValueSource
+  direction: 'up' | 'down' | 'flat'
+}
+
+export interface ViewMetricCardNode {
+  id: string
+  type: 'Metric Card'
+  label: ViewLocalizedText
+  value: ViewValueSource
+  unit?: string
+  delta?: ViewMetricDelta
+  sparkline?: ViewValueSource[]
+  status?: ViewStateV2
+  when?: ViewBoolSource
+  a11y: ViewA11y & { name_key: string }
+}
+
+export interface ViewTabItem {
+  id: string
+  label: ViewLocalizedText
+  children: ViewNode[]
+}
+
+export interface ViewTabsNode {
+  id: string
+  type: 'Tabs'
+  active?: string
+  items: ViewTabItem[]
+  when?: ViewBoolSource
+  a11y?: ViewA11y
+}
+
+export interface ViewColumnsNode {
+  id: string
+  type: 'Columns'
+  columns: number
+  children: ViewNode[]
+  when?: ViewBoolSource
+  a11y?: ViewA11y
+}
+
+export interface ViewMarkdownNode {
+  id: string
+  type: 'Markdown'
+  text: ViewTextSource
+  when?: ViewBoolSource
+  a11y?: ViewA11y
+}
+
+export type ViewNodeV1 =
   | ViewPanelNode
   | ViewTextNode
   | ViewBadgeNode
@@ -284,9 +391,19 @@ export type ViewNode =
   | ViewErrorStateNode
   | ViewSkeletonNode
 
-/** Root document of the `orbit.view/1` format (03-06 §2.1). */
+export type ViewNodeV2 =
+  | ViewChartNode
+  | ViewMetricCardNode
+  | ViewTabsNode
+  | ViewColumnsNode
+  | ViewMarkdownNode
+
+/** Every node the Host can render; the format gates which ones are legal. */
+export type ViewNode = ViewNodeV1 | ViewNodeV2
+
+/** Root document of `orbit.view/1` or `orbit.view/2` (03-06 §2.1, 15-08 §1). */
 export interface ViewDescriptor {
-  format: 'orbit.view/1'
+  format: ViewFormat
   view_id: string
   revision: number
   locale: string

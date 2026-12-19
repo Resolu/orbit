@@ -233,6 +233,7 @@ export const en = {
   'ds.status.pending': 'Pending',
   'ds.status.running': 'Running',
   'ds.status.paused': 'Paused',
+  'ds.status.partial': 'Partial',
   'ds.status.completed': 'Completed',
   'ds.status.failed': 'Failed',
   'ds.status.cancelled': 'Cancelled',
@@ -587,6 +588,18 @@ export const en = {
   'pluginView.action.failed': 'The action could not be completed.',
   'pluginView.action.unavailable': 'The service {capability} is not available in this host.',
   'pluginView.action.unreachable': 'The target view is not registered.',
+  // 15-09 — orbit.view/2 rendering and the new design-system components.
+  'ds.chart.empty': 'No data to display.',
+  'ds.chart.invalid': 'The chart data is invalid and was not displayed.',
+  'ds.chart.category': 'Category',
+  'ds.tabs.label': 'Tabs',
+  'ds.form.submit': 'Submit',
+  'ds.form.required': 'This field is required.',
+  'ds.form.invalidNumber': 'Enter a valid number.',
+  'pluginView.form.submit': 'Submit',
+  'pluginView.form.required': 'This field is required.',
+  'pluginView.form.invalidNumber': 'Enter a valid number.',
+  'pluginView.form.invalid': 'This form cannot be submitted: check the fields.',
 
   // 15-04 — sandboxed web view host and parent-side bridge.
   'pluginWeb.loading': 'Opening the plugin view…',

@@ -57,7 +57,7 @@ import type { ViewI18nCatalog } from '@/services/view-i18n'
 import { resolveKey } from '@/services/view-i18n'
 import type { UiEventEnvelope } from '@/types/core-api'
 import type { PluginView } from '@/types/navigation'
-import type { ViewDescriptor, ViewValueSource } from '@/types/view-descriptor'
+import type { ViewConfirm, ViewDescriptor, ViewValueSource } from '@/types/view-descriptor'
 import { useNavigationStore } from '@/stores/navigation'
 import { useRouterStore } from '@/stores/router'
 import { useToastStore } from '@/stores/toasts'
@@ -144,13 +144,18 @@ const orbitUi = createOrbitUi({
 })
 
 // ------------------------------------------------------------ actions ---
-function resolveArgs(args: Record<string, ViewValueSource> | undefined): Record<string, unknown> {
+function resolveArgs(
+  args: Record<string, ViewValueSource> | undefined,
+  extra: Record<string, unknown> = {},
+): Record<string, unknown> {
   const resolved: Record<string, unknown> = {}
-  if (args === undefined) return resolved
-  for (const [name, source] of Object.entries(args)) {
-    resolved[name] = renderContext.resolveValue(source)
+  if (args !== undefined) {
+    for (const [name, source] of Object.entries(args)) {
+      resolved[name] = renderContext.resolveValue(source)
+    }
   }
-  return resolved
+  // Named values of an editable form submission win over declared args.
+  return { ...resolved, ...extra }
 }
 
 function toastError(message: string): void {
@@ -210,20 +215,25 @@ function confirmFromAction(
   return orbitUi.dialogs.confirm({ title, description: message, confirmLabel, danger })
 }
 
-async function runAction(actionId: string): Promise<void> {
+async function runAction(
+  actionId: string,
+  extraArgs: Record<string, unknown> = {},
+  confirmOverride?: ViewConfirm,
+): Promise<void> {
   const current = descriptor.value
   if (current === null || phase.value !== 'ready') return
   const action = current.actions?.[actionId]
   if (action === undefined) return
   if (isActionRunning(actionId)) return
-  if (action.confirm !== undefined) {
+  const confirm = confirmOverride ?? action.confirm
+  if (confirm !== undefined) {
     let confirmed: boolean
     try {
       confirmed = await confirmFromAction(
-        action.confirm.title_key,
-        action.confirm.message_key,
-        action.confirm.confirm_key,
-        action.confirm.danger ?? false,
+        confirm.title_key,
+        confirm.message_key,
+        confirm.confirm_key,
+        confirm.danger ?? false,
       )
     } catch {
       // A missing confirmation key is a closed failure (I18N-001).
@@ -232,17 +242,18 @@ async function runAction(actionId: string): Promise<void> {
     }
     if (!confirmed) return
   }
+  const resolvedArgs = resolveArgs(action.args, extraArgs)
   try {
     if (action.kind === 'navigate') {
       navigateToViewRef(action.route_ref)
     } else if (action.kind === 'ui_service') {
-      dispatchUiService(action.service, action.args)
+      dispatchUiService(action.service, resolvedArgs)
     } else {
       const request: ViewInvokeRequest = {
         view_id: current.view_id,
         action: actionId,
         invocation_id: action.invocation_id,
-        args: resolveArgs(action.args),
+        args: resolvedArgs,
       }
       markActionRunning(actionId, true)
       try {
@@ -286,13 +297,11 @@ async function runAction(actionId: string): Promise<void> {
 
 function dispatchUiService(
   service: string | undefined,
-  args: Record<string, ViewValueSource> | undefined,
+  args: Record<string, unknown> | undefined,
 ): void {
   if (service === 'notify.toast') {
-    const levelValue =
-      args?.['level'] !== undefined ? renderContext.resolveValue(args['level']) : undefined
-    const messageValue =
-      args?.['message'] !== undefined ? renderContext.resolveValue(args['message']) : undefined
+    const levelValue = args?.['level']
+    const messageValue = args?.['message']
     orbitUi.notify.toast({
       level:
         levelValue === 'success' ||
@@ -368,8 +377,8 @@ const renderContext: ViewRenderContext = createViewRenderContext({
   state: () => descriptor.value?.state ?? {},
   payloads: () => payloads.value,
   catalog: () => catalog.value,
-  runAction: (actionId) => {
-    void runAction(actionId)
+  runAction: (actionId, args, confirm) => {
+    void runAction(actionId, args, confirm)
   },
   isActionRunning,
   confinedErrorText: translate('pluginView.renderError'),
