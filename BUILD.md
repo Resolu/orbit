@@ -131,6 +131,46 @@ Build-level checks performed by hand (prompt 13-01): the Core wheel is built,
 installed in a temporary virtualenv (with the SDK wheel) and its CLI/imports
 are exercised; `npm run build` produces a working `ui/dist/`.
 
+## Core Linux package (`.deb`)
+
+Prompt 13-03 adds a minimal Debian/Ubuntu package that installs the `orbit`
+CLI at a stable path. It bundles the built `orbit-core` and `orbit-sdk` wheels
+and installs them in a package-managed virtualenv on the target machine.
+
+```bash
+scripts/build-core-deb.sh --check   # validate prerequisites / show layout
+scripts/build-core.sh               # optional; build-core-deb.sh runs it if wheels are missing
+scripts/build-core-deb.sh           # -> dist/packages/orbit-core_<version>_all.deb
+```
+
+Prerequisites: `python3`, `dpkg-deb` (Debian/Ubuntu: `dpkg-dev`), and `uv`
+for wheel builds. The script exits with code `3` and a clear message when a
+required packaging tool is missing.
+
+Install / upgrade / remove:
+
+```bash
+sudo dpkg -i dist/packages/orbit-core_0.1.0_all.deb
+sudo apt-get -f install   # if Python/venv dependencies are missing
+sudo dpkg -r orbit-core   # remove package-managed files only
+```
+
+Package layout (stable CLI paths):
+
+- `/usr/bin/orbit` — stable CLI entrypoint (symlink)
+- `/opt/orbit/bin/orbit` — real venv entrypoint
+- `/opt/orbit/` — package-managed virtualenv created/updated by `postinst`
+- `/usr/share/orbit/wheels/` — bundled wheels used by `postinst`
+
+The package does **not** install a systemd/launchd service. It never creates,
+modifies, or removes `ORBIT_HOME` (`~/.orbit` by default), configuration,
+logs, plugins, or user data. Removal deletes only package-managed files under
+`/opt/orbit`, `/usr/share/orbit`, and the `/usr/bin/orbit` symlink when it
+points to the package venv.
+
+Target systems must provide Python `>= 3.12` (`python3`, `python3-venv`).
+Package signing is not handled by this script.
+
 ## Publishing
 
 The wheels are ordinary PEP 517 artifacts (hatchling):
