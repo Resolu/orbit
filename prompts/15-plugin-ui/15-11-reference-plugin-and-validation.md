@@ -6,7 +6,7 @@
 | **Phase** | 15 — Extensibilité de l'UI des plugins |
 | **Ordre** | 68 / 68 |
 | **Prérequis** | 15-10 VALIDATED · 12-03 VALIDATED · 12-02 VALIDATED |
-| **Statut** | À faire |
+| **Statut** | VALIDATED (2026-12-18, revue orchestrateur : suite complète rejouée **1 956 passed** exit 0, E2E des deux modes, isolation et matrice T1..T14 couvertes, `documentation/` intacte) |
 
 ## 1. Rappel du contexte projet
 

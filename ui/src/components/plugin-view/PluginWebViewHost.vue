@@ -475,11 +475,18 @@ function goConnection(): void {
 /**
  * A `load` of the frame after the first one means the document was replaced:
  * the old port is dead, so the handshake is re-armed (same fragment nonce).
- * The first load is ignored: `hello` may legitimately arrive before it.
+ *
+ * The initial sequence is `about:blank` then the real entry document: the
+ * second load therefore happens **after** a successful handshake and must not
+ * re-arm the deadline (it used to close the live port and time out ten seconds
+ * later). While the bridge is connected, the document is the one that
+ * handshook; a later self-navigation of the iframe is not supported and ends
+ * in the host error state (Retry opens a new session).
  */
 function onFrameLoad(): void {
   frameLoadCount += 1
   if (frameLoadCount <= 1 || bridge === null) return
+  if (bridge.connected) return
   bridge.resetHandshake(nonce.value)
   startHandshakeDeadline()
 }

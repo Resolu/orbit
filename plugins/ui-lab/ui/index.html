@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI Lab Console</title>
+    <script src="./__orbit__/bridge.js"></script>
+    <link rel="stylesheet" href="./__orbit__/theme.css" />
+    <link rel="stylesheet" href="./app.css" />
+  </head>
+  <body>
+    <main id="app" aria-labelledby="app-title">
+      <header class="page-header">
+        <h2 id="app-title">UI Lab Console</h2>
+        <p class="muted">A plugin-owned page in a sandboxed iframe, talking through the bridge.</p>
+        <p class="muted">View: <code id="view-id">connecting…</code></p>
+      </header>
+
+      <p id="error" class="error" role="alert" hidden></p>
+
+      <section class="card" aria-labelledby="theme-title">
+        <h3 id="theme-title">Theme (read-only, pushed by the Host)</h3>
+        <dl class="facts">
+          <dt>Mode</dt><dd id="theme-mode">…</dd>
+          <dt>Density</dt><dd id="theme-density">…</dd>
+          <dt>Reduced motion</dt><dd id="theme-motion">…</dd>
+        </dl>
+      </section>
+
+      <section class="card" aria-labelledby="action-title">
+        <h3 id="action-title">View action</h3>
+        <button id="increment" type="button">Run the increment action</button>
+        <p id="action-result" role="status" aria-live="polite">No action yet.</p>
+      </section>
+
+      <section class="card" aria-labelledby="services-title">
+        <h3 id="services-title">Host services</h3>
+        <div class="row">
+          <button id="notify" type="button">Send a toast</button>
+          <button id="confirm" type="button">Ask for confirmation</button>
+        </div>
+        <p id="service-result" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="card" aria-labelledby="config-title">
+        <h3 id="config-title">Configuration</h3>
+        <form id="config-form">
+          <label for="config-greeting">Greeting</label>
+          <input id="config-greeting" name="greeting" maxlength="120" required />
+          <label for="config-max-points">Chart points</label>
+          <input id="config-max-points" name="max_points" type="number" min="1" max="20" />
+          <button id="save-config" type="button">Save configuration</button>
+        </form>
+        <p class="muted">Revision: <code id="config-revision">…</code></p>
+        <p id="config-result" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="card" aria-labelledby="api-title">
+        <h3 id="api-title">Plugin API (through the bridge)</h3>
+        <button id="api-call" type="button">GET /lab/v1/status</button>
+        <pre id="api-result" tabindex="0">No call yet.</pre>
+      </section>
+
+      <section class="card" aria-labelledby="events-title">
+        <h3 id="events-title">Own events</h3>
+        <p id="event-result" role="status" aria-live="polite">No event yet.</p>
+      </section>
+
+      <nav class="card" aria-label="Plugin views">
+        <h3>Navigation</h3>
+        <button id="open-declarative" type="button">Open the declarative view</button>
+      </nav>
+    </main>
+    <script src="./app.js"></script>
+  </body>
+</html>

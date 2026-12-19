@@ -144,9 +144,8 @@ function goHome(): void {
 // 04-07 — CUI-1505: a view removed live while the user is on it is replaced
 // by the dedicated screen instead of the generic "not found" placeholder.
 const removedHere = computed(() => {
-  const removed = navigation.lastRemovedView
+  const removed = navigation.removedViewFor(props.route.path)
   if (removed === null) return null
-  if (props.route.path !== removed.view.route) return null
   return removed
 })
 
@@ -314,6 +313,7 @@ const pluginViewDenied = computed(
   <!-- 04-07: the plugin view host (orbit.view/1, Shadow DOM, Error Boundary). -->
   <PluginViewHost
     v-else-if="props.route.name === 'plugin-view' && props.route.view"
+    :key="props.route.view.viewId"
     :view="props.route.view"
   >
     <template #unavailable="{ pluginLabel, pluginId }">

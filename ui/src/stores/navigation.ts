@@ -66,11 +66,23 @@ export const useNavigationStore = defineStore('navigation', () => {
   const visibilityFilter = ref<((item: SearchItem) => boolean) | null>(null)
   const lastHighlight = ref<string | null>(null)
   /**
-   * 04-07 — last view removed while the registry was live (CUI-504). The
-   * routed page checks it to replace a bare "not found" by the CUI-1505
-   * banner + replacement screen when the user was inside the view.
+   * 04-07 — views removed while the registry was live (CUI-504), bounded and
+   * keyed by route (15-11: a plugin with several views removes them all; the
+   * page the user is on must still find *its* removal). The routed page
+   * checks it to replace a bare "not found" by the CUI-1505 banner +
+   * replacement screen.
    */
-  const lastRemovedView = ref<{ view: PluginView; removedAt: number } | null>(null)
+  const removedViews = ref<Record<string, { view: PluginView; removedAt: number }>>({})
+  /** Most recent removal (kept for the existing consumers/tests). */
+  const lastRemovedView = computed<{ view: PluginView; removedAt: number } | null>(() => {
+    const entries = Object.values(removedViews.value)
+    if (entries.length === 0) return null
+    return entries.reduce((a, b) => (a.removedAt >= b.removedAt ? a : b))
+  })
+
+  function removedViewFor(route: string): { view: PluginView; removedAt: number } | null {
+    return removedViews.value[route] ?? null
+  }
 
   let unsubscribe: Unsubscribe | null = null
 
@@ -123,7 +135,15 @@ export const useNavigationStore = defineStore('navigation', () => {
       // the palette and the routed page; the removed view is remembered so
       // the page the user is on can show the replacement screen.
       if (removed !== undefined) {
-        lastRemovedView.value = { view: removed, removedAt: Date.now() }
+        const now = Date.now()
+        const next = { ...removedViews.value, [removed.route]: { view: removed, removedAt: now } }
+        // Bounded memory: the 8 most recent removals are enough to cover a
+        // deactivation of a plugin with several views.
+        removedViews.value = Object.fromEntries(
+          Object.entries(next)
+            .sort(([, a], [, b]) => b.removedAt - a.removedAt)
+            .slice(0, 8),
+        )
       }
       return true
     }
@@ -288,6 +308,7 @@ export const useNavigationStore = defineStore('navigation', () => {
     ecosystemItems,
     lastHighlight,
     lastRemovedView,
+    removedViewFor,
     pluginGroups,
     activePluginGroups,
     hasPluginViews,

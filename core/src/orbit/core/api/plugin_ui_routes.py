@@ -333,6 +333,7 @@ async def serve_web_asset(
         ticket=ticket,
         asset_path=asset_path,
         client=client,
+        request_origin=str(request.base_url).rstrip("/"),
     )
     headers = dict(answer.headers)
     headers.setdefault("Content-Length", str(len(answer.body)))

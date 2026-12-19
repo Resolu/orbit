@@ -346,8 +346,38 @@ def core_public_origin(host: str, port: int) -> str:
     return f"http://{candidate}:{port}"
 
 
-def _host_origins(core_origin: str) -> str:
-    return " ".join((core_origin, *_TAURI_FRAME_ANCESTORS))
+def _host_origins(core_origin: str, extra_origins: Sequence[str] = ()) -> str:
+    """Origins allowed to frame a web view (15-01 §4.5), never ``*``.
+
+    The Core origin (Host web served by the Core), the desktop origins and the
+    operator-configured extras (``[server] allowed_frame_ancestors``, needed
+    when the Host is served from another origin such as the Vite dev server).
+    """
+    ordered: list[str] = []
+    for origin in (core_origin.rstrip("/"), *_TAURI_FRAME_ANCESTORS, *extra_origins):
+        candidate = origin.strip().rstrip("/")
+        if candidate and candidate not in ordered:
+            ordered.append(candidate)
+    return " ".join(ordered)
+
+
+def _asset_origin(core_origin: str, host_origins: str, request_origin: str | None) -> str:
+    """Origin to use in the asset CSP source (script-src/style-src/...).
+
+    In production the Host is served by the Core, so the document origin is the
+    Core origin. When the Host is served from another **configured** origin
+    (Vite dev server, public origin behind a proxy), the asset requests arrive
+    through it and the CSP must name that origin instead: the browser compares
+    the source with the document URL, not with the server-side configured one.
+
+    The request origin is never trusted blindly: it is used only when it is
+    already one of the allowed Host origins (``[server] allowed_frame_ancestors``
+    included), otherwise the Core origin is kept.
+    """
+    candidate = (request_origin or "").strip().rstrip("/")
+    if candidate and candidate in host_origins.split():
+        return candidate
+    return core_origin
 
 
 # --- Ticket redaction (WEB-ASSET-006) -----------------------------------------
@@ -610,6 +640,7 @@ class WebSessionRegistry(Service):
         permission_check: Callable[[str], bool] | None = None,
         audit_log: AuditLog | None = None,
         core_origin: str = "http://127.0.0.1:8765",
+        frame_ancestors: Sequence[str] = (),
         clock: Callable[[], float] = time.time,
     ) -> None:
         super().__init__(name="web-sessions", dependencies=("event_bus",) if event_bus else ())
@@ -621,7 +652,7 @@ class WebSessionRegistry(Service):
         self._permission_check = permission_check
         self._audit_log = audit_log
         self._core_origin = core_origin.rstrip("/")
-        self._host_origins = _host_origins(self._core_origin)
+        self._host_origins = _host_origins(self._core_origin, frame_ancestors)
         self._clock = clock
         self._lock = threading.RLock()
         self._sessions: dict[str, _Session] = {}
@@ -985,6 +1016,7 @@ class WebSessionRegistry(Service):
         ticket: str,
         asset_path: str,
         client: str = "",
+        request_origin: str | None = None,
     ) -> WebAssetResponse:
         """Serve one asset of the ticket's session (GET/HEAD body).
 
@@ -1020,6 +1052,7 @@ class WebSessionRegistry(Service):
                 name=namespace.runtime_name,
                 body=body,
                 content_type=WEB_RUNTIME_FILES[namespace.runtime_name],
+                request_origin=request_origin,
             )
         opened = _open_regular_file(session.assets_root, namespace.segments)
         if opened is None:
@@ -1059,6 +1092,7 @@ class WebSessionRegistry(Service):
             name=name,
             body=body,
             content_type=content_type,
+            request_origin=request_origin,
         )
 
     def _invalid_ticket_answer(self, client: str, now: float) -> WebAssetResponse:
@@ -1123,9 +1157,10 @@ class WebSessionRegistry(Service):
         name: str,
         body: bytes,
         content_type: str,
+        request_origin: str | None = None,
     ) -> WebAssetResponse:
         headers = _asset_headers(
-            core_origin=self._core_origin,
+            core_origin=_asset_origin(self._core_origin, self._host_origins, request_origin),
             plugin_id=plugin_id,
             ticket=ticket,
             host_origins=self._host_origins,
@@ -1245,7 +1280,7 @@ def _asset_headers(
     host_origins: str,
     content_type: str,
 ) -> dict[str, str]:
-    asset_base = f"{core_origin}/api/plugins/{plugin_id}/ui/web/{ticket}"
+    asset_base = f"{core_origin}/api/plugins/{plugin_id}/ui/web/{ticket}/"
     return {
         "Content-Type": content_type,
         "Content-Security-Policy": _content_security_policy(asset_base, host_origins),

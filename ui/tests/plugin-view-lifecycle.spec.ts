@@ -15,6 +15,7 @@ import type { PluginDetailEventsConnection } from '@/composables/usePluginDetail
 import { translate } from '@/i18n'
 import type { CoreEventsConnectionState } from '@/services/core-events'
 import { resolvePath } from '@/services/router'
+import { HttpViewDescriptorApi } from '@/services/view-descriptors'
 import { useNavigationStore } from '@/stores/navigation'
 import { useRouterStore } from '@/stores/router'
 import type { PluginDetail, PluginHealthReport, UiEventEnvelope } from '@/types/core-api'
@@ -134,6 +135,76 @@ describe('plugin view — retrait en direct (CUI-504/1505)', () => {
     )
     // Nothing of the plugin content remains in the document.
     expect(wrapper.text()).not.toContain('Hello from Orbit!')
+    wrapper.unmount()
+  })
+
+  it('keeps the replacement screen when several views of the plugin are removed', async () => {
+    const router = useRouterStore()
+    const navigation = useNavigationStore()
+    navigation.setViews([
+      viewFixture(),
+      { ...viewFixture(), viewId: 'hello-world.second', route: '/plugins/hello-world/second' },
+    ])
+    router.setPath('/plugins/hello-world/main', { history: 'none' })
+
+    const wrapper = mount(Harness, { attachTo: document.body })
+    await flushPromises()
+
+    const removal = (viewId: string, route: string) => ({
+      operation: 'removed',
+      plugin_id: PLUGIN_ID,
+      view_id: viewId,
+      label: 'Main',
+      icon: null,
+      route,
+      section: 'general',
+      permission: null,
+      title: null,
+      description: null,
+      shortcuts: [],
+      ui_version: '1.0',
+    })
+    // The view the user is on is removed first, another one last: the older
+    // single-slot memory lost the current route (15-11 E2E).
+    navigation.applyEvent(removal('hello-world.main', '/plugins/hello-world/main'))
+    navigation.applyEvent(removal('hello-world.second', '/plugins/hello-world/second'))
+    await flushPromises()
+
+    expect(wrapper.text()).toContain(
+      translate('pluginView.unavailable.removedTitle', { plugin: 'Hello World' }),
+    )
+    wrapper.unmount()
+  })
+
+  it('remounts the host when switching from a web view to a declarative one', async () => {
+    const router = useRouterStore()
+    const navigation = useNavigationStore()
+    navigation.setViews([
+      {
+        ...viewFixture(),
+        viewId: 'hello-world.web',
+        route: '/plugins/hello-world/web',
+        renderer: 'web',
+        webEntry: 'index.html',
+      },
+      viewFixture(),
+    ])
+    router.setPath('/plugins/hello-world/web', { history: 'none' })
+    const spy = vi
+      .spyOn(HttpViewDescriptorApi.prototype, 'getDescriptor')
+      .mockResolvedValue(descriptorFixture() as never)
+
+    const wrapper = mount(Harness, { attachTo: document.body })
+    await flushPromises()
+    // The web view never fetches a descriptor (WEB-002).
+    expect(spy).not.toHaveBeenCalled()
+
+    router.setPath('/plugins/hello-world/main', { history: 'none' })
+    await flushPromises()
+    // Before 15-11 the same host instance was reused: onMounted had already
+    // run for the web view, so the declarative view stayed "Loading view…".
+    expect(spy).toHaveBeenCalled()
+    spy.mockRestore()
     wrapper.unmount()
   })
 

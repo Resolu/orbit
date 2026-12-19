@@ -1,0 +1,64 @@
+apiVersion: 1
+id: ui-lab
+name: UI Lab
+version: 0.1.0
+description: Reference plugin exercising an orbit.view/2 declarative view and a sandboxed web view through the SDK only.
+author: Orbit Team <team@example.com>
+license: MIT
+
+orbit:
+  min: "0.1.0"
+sdk:
+  min: "1.13.0"
+
+entry:
+  module: plugin
+  factory: create_plugin
+
+runtime:
+  mode: in-process
+
+dependencies:
+  python: ">=3.12"
+  packages: []
+
+ui:
+  version: "1.1.0"
+  entry: "orbit://plugins/ui-lab/"
+  navigation:
+    - id: overview
+      label: UI Lab Overview
+      icon: activity
+      route: /plugins/ui-lab/overview
+      renderer: declarative
+      title: UI Lab Overview
+      description: Declarative orbit.view/2 view (metric, chart, tabs, editable form, Markdown).
+    - id: console
+      label: UI Lab Console
+      icon: terminal
+      route: /plugins/ui-lab/console
+      renderer: web
+      title: UI Lab Console
+      description: Plugin-owned web assets mounted in a sandboxed iframe.
+      web:
+        assets: ui
+        entry: index.html
+        bridge:
+          - theme
+          - navigate
+          - notify
+          - dialogs
+          - events
+          - actions
+          - api
+          - config.read
+          - config.write
+        bridge_version: "1"
+        title: UI Lab web console
+
+config:
+  schema: schemas/config.schema.json
+  defaults:
+    greeting: Hello from UI Lab!
+    max_points: 6
+    accent: blue

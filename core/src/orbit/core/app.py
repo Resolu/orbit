@@ -846,6 +846,7 @@ class OrbitApp:
                 ),
                 audit_log=audit_log,
                 core_origin=core_public_origin(config.server.host, config.server.port),
+                frame_ancestors=config.server.allowed_frame_ancestors,
             )
             self._registry.register(web_sessions)
             server.app.state.web_sessions = web_sessions

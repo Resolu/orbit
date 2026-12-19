@@ -30,7 +30,11 @@ def test_defaults_mirror_architecture_15_2_1() -> None:
     defaults = model_defaults(OrbitConfig)
     assert defaults == {
         "schema_version": 1,
-        "server": {"host": "127.0.0.1", "port": 8420},
+        "server": {
+            "host": "127.0.0.1",
+            "port": 8420,
+            "allowed_frame_ancestors": [],
+        },
         "plugins": {
             "auto_activate": True,
             "stop_timeout_seconds": 20.0,

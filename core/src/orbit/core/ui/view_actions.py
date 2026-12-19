@@ -514,22 +514,33 @@ class ViewActionDispatcher:
         qualified_view = (
             view_id if view_id.startswith(f"{plugin_id}.") else f"{plugin_id}.{view_id}"
         )
-        descriptor = self._descriptors.get(plugin_id, qualified_view)
-        actions = descriptor.get("actions") or {}
-        definition = actions.get(action)
-        if not isinstance(definition, dict):
-            msg = f"Action {action!r} is not declared by view {qualified_view!r}."
-            raise NotFoundError(msg, plugin_id=plugin_id)
-        if definition.get("kind") != "invoke":
-            msg = (
-                f"Action {action!r} of view {qualified_view!r} is not an invoke action "
-                f"(kind {definition.get('kind')!r})."
-            )
-            raise ValidationError(msg, plugin_id=plugin_id)
-        handler_name = definition.get("handler")
-        if not isinstance(handler_name, str) or not handler_name:
-            msg = f"Action {action!r} declares no handler."
-            raise ValidationError(msg, plugin_id=plugin_id)
+        registered_view = self._registered_view(plugin_id, qualified_view)
+        if registered_view is not None and (
+            getattr(registered_view, "renderer", "declarative") == "web"
+        ):
+            # A web view publishes no descriptor (WEB-002): its actions are
+            # named directly by the bridge (`action.invoke`), and the handler
+            # is the registered action of the same name. Permission and audit
+            # stay exactly the same as for a declarative invocation.
+            handler_name: str = action
+        else:
+            descriptor = self._descriptors.get(plugin_id, qualified_view)
+            actions = descriptor.get("actions") or {}
+            definition = actions.get(action)
+            if not isinstance(definition, dict):
+                msg = f"Action {action!r} is not declared by view {qualified_view!r}."
+                raise NotFoundError(msg, plugin_id=plugin_id)
+            if definition.get("kind") != "invoke":
+                msg = (
+                    f"Action {action!r} of view {qualified_view!r} is not an invoke action "
+                    f"(kind {definition.get('kind')!r})."
+                )
+                raise ValidationError(msg, plugin_id=plugin_id)
+            declared = definition.get("handler")
+            if not isinstance(declared, str) or not declared:
+                msg = f"Action {action!r} declares no handler."
+                raise ValidationError(msg, plugin_id=plugin_id)
+            handler_name = declared
         permission = self._view_permission(plugin_id, qualified_view)
         started = time.monotonic()
         if permission is not None:
@@ -716,14 +727,20 @@ class ViewActionDispatcher:
         if self._ui_bridge is None:
             msg = "The UI bridge is not wired; the view cannot be authorized."
             raise CapabilityUnavailableError(msg, plugin_id=plugin_id)
-        registered = next(
-            (view for view in self._ui_bridge.views(plugin_id) if view.view_id == view_id),
-            None,
-        )
+        registered = self._registered_view(plugin_id, view_id)
         if registered is None:
             msg = f"View {view_id!r} is not registered for plugin {plugin_id!r}."
             raise NotFoundError(msg, plugin_id=plugin_id)
         return getattr(registered, "permission", None)
+
+    def _registered_view(self, plugin_id: str, view_id: str) -> Any | None:
+        """The registered navigation view, when the UI bridge is wired."""
+        if self._ui_bridge is None:
+            return None
+        return next(
+            (view for view in self._ui_bridge.views(plugin_id) if view.view_id == view_id),
+            None,
+        )
 
     @staticmethod
     def _failed(

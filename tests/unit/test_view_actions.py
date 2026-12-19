@@ -41,12 +41,15 @@ INVOCATION_ID = "9c3f1b2a-4d6e-4a2f-9b41-8f0c2f1e7a55"
 
 
 class _FakeUiBridge:
-    def __init__(self, permission: str | None = None) -> None:
+    def __init__(self, permission: str | None = None, renderer: str = "declarative") -> None:
         self.permission = permission
+        self.renderer = renderer
 
     def views(self, plugin_id: str | None = None) -> tuple[Any, ...]:
         _ = plugin_id
-        return (SimpleNamespace(view_id=VIEW_ID, permission=self.permission),)
+        return (
+            SimpleNamespace(view_id=VIEW_ID, permission=self.permission, renderer=self.renderer),
+        )
 
 
 class _FakeDecision:
@@ -106,6 +109,7 @@ def _dispatcher(
     allowed: bool = True,
     audit: _FakeAudit | None = None,
     timeout: float = 1.0,
+    renderer: str = "declarative",
 ) -> tuple[ViewActionDispatcher, ViewActionRegistry, _FakePermissionManager, _FakeAudit]:
     registry = ViewActionRegistry(EventBus(), ui_bridge=_FakeUiBridge(permission))
     registry.register(PLUGIN_ID, "run", handler)
@@ -114,7 +118,7 @@ def _dispatcher(
     dispatcher = ViewActionDispatcher(
         registry=registry,
         descriptors=descriptors or _FakeDescriptors(_descriptor()),
-        ui_bridge=_FakeUiBridge(permission),
+        ui_bridge=_FakeUiBridge(permission, renderer),
         permission_manager=permissions,
         audit_log=journal,
         timeout=timeout,
@@ -506,6 +510,40 @@ class TestInvocationMemory:
 
 
 class TestDispatcher:
+    async def test_a_web_view_invokes_its_registered_action_without_descriptor(self) -> None:
+        """WEB-002: a web view has no descriptor; the bridge names the action.
+
+        15-11 E2E fix: the dispatcher used to read the descriptor for every
+        view, so `action.invoke` from a web view always failed (`view-is-web`).
+        """
+        calls: list[dict[str, Any]] = []
+
+        def handler(args: dict[str, Any]) -> dict[str, Any]:
+            calls.append(args)
+            return {"counter": 1}
+
+        dispatcher, _registry, _permissions, journal = _dispatcher(
+            handler=handler,
+            descriptors=_FakeDescriptors({}),  # never read for a web view
+            renderer="web",
+        )
+        answer = await _invoke(dispatcher, action="run", args={"step": 2})
+        assert answer["status"] == "completed"
+        assert answer["payload"] == {"counter": 1}
+        assert calls == [{"step": 2}]
+        assert journal.entries and journal.entries[0]["object"] == "action:demo.run"
+
+    async def test_a_web_view_still_checks_the_view_permission(self) -> None:
+        dispatcher, _registry, _permissions, _journal = _dispatcher(
+            handler=lambda args: {"ok": True},
+            descriptors=_FakeDescriptors({}),
+            renderer="web",
+            permission="plugin.demo.view",
+            allowed=False,
+        )
+        with pytest.raises(PermissionDeniedError):
+            await _invoke(dispatcher, action="run")
+
     async def test_async_handler_payload_is_returned_and_audited(self) -> None:
         async def handler(args: dict[str, Any]) -> dict[str, Any]:
             return {"echo": args.get("value")}
