@@ -810,6 +810,7 @@ dependencies = [
     { name = "pyyaml" },
     { name = "uvicorn" },
     { name = "watchdog" },
+    { name = "websockets" },
 ]
 
 [package.metadata]
@@ -823,6 +824,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "uvicorn", specifier = ">=0.30" },
     { name = "watchdog", specifier = ">=4.0" },
+    { name = "websockets", specifier = ">=12" },
 ]
 
 [[package]]
