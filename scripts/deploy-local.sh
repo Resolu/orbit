@@ -75,12 +75,26 @@ echo "  (This script serves the built UI from the Core, not the Vite dev server 
 echo
 
 scripts/build-core.sh
+# Rebuild the UI when it is missing, stale (any source newer than the last
+# build) or explicitly forced: deploying must ship the current code, never a
+# leftover ui/dist from an earlier checkout state.
+ui_stale=""
 if [[ ! -f ui/dist/index.html ]]; then
+  ui_stale="missing"
+elif [[ -n "$(find ui/src ui/public ui/index.html ui/package.json -newer ui/dist/index.html -print -quit 2>/dev/null)" ]]; then
+  ui_stale="older than the sources"
+elif [[ "${FORCE_UI_BUILD:-0}" == "1" ]]; then
+  ui_stale="forced"
+fi
+if [[ -n "${ui_stale}" ]]; then
+  echo "Rebuilding the UI (${ui_stale})."
   if [[ ! -d ui/node_modules ]]; then
     echo "ui/node_modules is missing: installing UI dependencies"
     npm --prefix ui install
   fi
   scripts/build-ui.sh
+else
+  echo "UI build is up to date (ui/dist); set FORCE_UI_BUILD=1 to rebuild anyway."
 fi
 
 mkdir -p dist/deploy
