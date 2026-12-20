@@ -80,6 +80,9 @@ __all__ = [
     "NotificationModel",
     "NotificationReadResponse",
     "PermissionCheckResponse",
+    "PluginConfigSnapshotResponse",
+    "PluginConfigUpdateRequest",
+    "PluginConfigUpdateResponse",
     "PluginDataSummary",
     "PluginDetailResponse",
     "PluginHealthOverviewListResponse",
@@ -160,6 +163,11 @@ class PluginViewRegistration(BaseModel):
     title: str | None = None
     description: str | None = None
     ui_version: str
+    #: Rendering mode of the view (15-02): the Host chooses its component from
+    #: it (15-04). ``web_entry`` is the entry page relative to the asset root,
+    #: never a ticket or an asset body.
+    renderer: str = "declarative"
+    web_entry: str | None = None
 
 
 class PluginDetailResponse(BaseModel):
@@ -1174,6 +1182,44 @@ class ConfigurationUpdateResponse(BaseModel):
     restart_required: bool = False
     restart_required_fields: list[str] = Field(default_factory=list)
     config_path: str
+
+
+class PluginConfigSnapshotResponse(BaseModel):
+    """``GET /api/core/plugins/{id}/config`` (prompt 15-10).
+
+    ``config`` is the effective configuration with every secret masked
+    (``***``); ``schema`` and ``defaults`` come from the manifest;
+    ``revision`` is the SHA-256 hex digest used by the optimistic save.
+    """
+
+    model_config = ConfigDict(frozen=True, populate_by_name=True)
+
+    plugin_id: str
+    config: dict[str, Any]
+    revision: str
+    schema_: dict[str, Any] | None = Field(default=None, alias="schema")
+    defaults: dict[str, Any] = Field(default_factory=dict)
+    source: str
+
+
+class PluginConfigUpdateRequest(BaseModel):
+    """Body of ``PUT /api/core/plugins/{id}/config``: a bounded patch and the
+    revision it was computed from (optimistic concurrency)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    patch: dict[str, Any]
+    if_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class PluginConfigUpdateResponse(BaseModel):
+    """Result of a plugin configuration save: revision + masked config."""
+
+    model_config = ConfigDict(frozen=True)
+
+    saved: bool
+    revision: str
+    config: dict[str, Any]
 
 
 class SystemInfoResponse(BaseModel):

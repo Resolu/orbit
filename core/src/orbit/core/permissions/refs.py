@@ -36,6 +36,7 @@ __all__ = [
     "CapabilityRef",
     "CapabilityRefError",
     "parse_capability_ref",
+    "parse_config_write_object",
 ]
 
 #: The five documented capability kinds (arch. 11 §2).
@@ -159,3 +160,17 @@ def parse_capability_ref(raw: str) -> CapabilityRef:
         "'event:<publish|subscribe>:<pattern>' (arch. 11 §2, arch. 12 §1)"
     )
     raise CapabilityRefError(msg)
+
+
+#: Service permission object of a plugin configuration write (15-10, 15-01
+#: §6.5). It is a grant object of the same AuthorizationRegistry, not a
+#: capability: no provider registers it, a human grants it.
+_CONFIG_WRITE_RE = re.compile(r"^config:write:([a-z][a-z0-9-]{0,62})$")
+
+
+def parse_config_write_object(raw: str) -> str | None:
+    """Return the target plugin id of ``config:write:<plugin-id>``, else None."""
+    if not isinstance(raw, str):
+        return None
+    match = _CONFIG_WRITE_RE.fullmatch(raw)
+    return match.group(1) if match is not None else None

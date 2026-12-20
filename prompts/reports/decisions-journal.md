@@ -122,4 +122,12 @@ Les 33 propositions de [`documentation-corrections.md`](documentation-correction
 
 ---
 
+## 5. Décisions de la phase 15 (2026-12-18)
+
+| ID | Décision | Statut | Justification | Impact sur la feuille de route |
+|---|---|---|---|---|
+| DEC-J08 | **Mode web des vues de plugins** : le rendu déclaratif (`orbit.view/N`) reste le défaut ; une vue peut être déclarée `renderer: web` au manifeste, avec assets statiques possédés par le plugin servis par le Core, montée dans une **iframe sandboxée à origine opaque** (`allow-scripts` seul, sans `allow-same-origin`, sans navigation de premier niveau, sans popups/modales/téléchargements), et reliée au Host par le pont `orbit.ui.bridge/1` (`postMessage` + `MessageChannel`, validation de `event.source`, refus par défaut, permissions des services sous-jacents réutilisées). Le Host n'exécute jamais le code du plugin dans son contexte. L'accès aux assets est authentifié par un **ticket de session** court, opaque, lié à `(plugin_id, view_id)`, révocable, qui n'ouvre que la lecture des assets. DEC-T10 est précisée, pas annulée. Arbitrages associés : `web.*` en `apiVersion: 1` ; nœud `Chart` ajouté à `orbit.view/2` et composant DS proposé ; `config:write` sur grant explicite ; `frame-ancestors` limité aux origines du Host (Core + Tauri déclarées) ; `connect-src 'none'`. | VALIDATED (commanditaire, 2026-12-18) | Besoin réel d'écrans riches (graphiques, formulaires, pages métier) au-delà du catalogue fermé ; l'isolation par origine opaque empêche l'accès au DOM, au stockage et au jeton du Host ; le mode déclaratif reste le défaut et n'est pas modifié. | 15-02..15-05 implémentent le mode web ; 15-06..15-10 enrichissent le déclaratif ; 15-11 valide les deux modes. Spécification : `prompts/reports/15-01-plugin-web-ui-spec.md`. |
+
+---
+
 *Référentiel pour tous les prompts : chaque prompt dont la colonne Prérequis cite une décision vérifie son statut ici avant d'agir.*

@@ -41,6 +41,7 @@ import { createCoreEventsConnection, usePluginDetail } from '@/composables/usePl
 import type { PluginDetailApi, PluginDetailEventsConnection } from '@/composables/usePluginDetail'
 import { useViewport } from '@/composables/useViewport'
 import { icon, ICON_SIZES } from '@/icons/registry'
+import { CoreAdminApiClient } from '@/services/core-api'
 import { pluginStateView, type PluginActionKind } from '@/services/plugin-states'
 import { formatDataSize } from '@/services/plugins-data'
 import type { PreferenceStore } from '@/services/preferences'
@@ -49,6 +50,7 @@ import { useNavigationStore } from '@/stores/navigation'
 import { useRouterStore } from '@/stores/router'
 
 import PluginPermissionsTab from './PluginPermissionsTab.vue'
+import PluginConfigForm from './PluginConfigForm.vue'
 
 const props = defineProps<{
   pluginId: string
@@ -76,6 +78,27 @@ const controllerOptions: Parameters<typeof usePluginDetail>[0] = {
 if (props.api !== undefined) controllerOptions.api = props.api
 if (props.preferences !== undefined) controllerOptions.preferences = props.preferences
 const controller = usePluginDetail(controllerOptions)
+
+// Configuration tab (15-10): the same admin client contract as the detail,
+// injected in tests. The Core is the only writer; secrets stay masked.
+const configApi: PluginDetailApi =
+  props.api ?? new CoreAdminApiClient({ tokenProvider: () => null })
+
+function getPluginConfig(pluginId: string) {
+  return configApi.getPluginConfig(pluginId)
+}
+
+function savePluginConfig(
+  pluginId: string,
+  patch: Record<string, unknown>,
+  ifRevision: string,
+) {
+  return configApi.updatePluginConfig(pluginId, patch, ifRevision)
+}
+
+function onConfigSaved(): void {
+  void controller.reload()
+}
 
 const activeTab = ref('overview')
 const openMenu = ref(false)
@@ -684,10 +707,11 @@ onMounted(() => {
             </ul>
           </template>
           <template v-else-if="activeTab === 'configuration'">
-            <DsEmptyState
-              :title="translate('plugins.detail.tab.configuration')"
-              :description="translate('plugins.detail.configuration.empty')"
-              icon="settings"
+            <PluginConfigForm
+              :plugin-id="props.pluginId"
+              :get-config="getPluginConfig"
+              :save-config="savePluginConfig"
+              @saved="onConfigSaved"
             />
           </template>
 

@@ -40,6 +40,8 @@ function navEvent(
     description: null,
     shortcuts: [],
     ui_version: '1.0.0',
+    renderer: 'declarative',
+    web_entry: null,
     ...extra,
   }
 }

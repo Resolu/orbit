@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import { translate } from '@/i18n'
+import { translate, type TranslationKey } from '@/i18n'
 import { icon, ICON_SIZES, type IconName } from '@/icons/registry'
+
+import DsChart from '../data/DsChart.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -12,8 +14,19 @@ const props = withDefaults(
     unit?: string
     delta?: string | null
     deltaDirection?: 'up' | 'down' | 'neutral'
+    /** Optional 15-09 sparkline (METRIC-003), values already validated. */
+    sparkline?: number[]
+    /** Optional functional state shown as a dot in the header. */
+    status?: string
   }>(),
-  { value: null, unit: '', delta: null, deltaDirection: 'neutral' },
+  {
+    value: null,
+    unit: '',
+    delta: null,
+    deltaDirection: 'neutral',
+    sparkline: () => [],
+    status: '',
+  },
 )
 
 const missing = computed(
@@ -34,11 +47,38 @@ const deltaLabel = computed(() => {
     value: props.delta,
   })
 })
+
+const statusLabel = computed(() => {
+  if (props.status === '') return ''
+  try {
+    return translate(`ds.status.${props.status}` as TranslationKey)
+  } catch {
+    // Unknown status: keep the state name, never crash the card.
+    return props.status
+  }
+})
+
+const statusStyle = computed<Record<string, string> | undefined>(() =>
+  props.status === '' || props.status === 'partial'
+    ? undefined
+    : { background: `var(--orbit-color-state-${props.status}-dot)` },
+)
 </script>
 
 <template>
   <div class="ds-metric" :data-missing="missing ? 'true' : 'false'">
-    <span class="ds-metric__label">{{ props.label }}</span>
+    <span class="ds-metric__header">
+      <span class="ds-metric__label">{{ props.label }}</span>
+      <span
+        v-if="props.status"
+        class="ds-metric__status"
+        :data-state="props.status"
+        :style="statusStyle"
+        :title="statusLabel"
+        :aria-label="statusLabel"
+        role="img"
+      ></span>
+    </span>
     <span class="ds-metric__value-row">
       <span class="ds-metric__value" :class="{ 'ds-metric__value--missing': missing }">{{
         display
@@ -68,5 +108,14 @@ const deltaLabel = computed(() => {
       <component :is="icon(deltaGlyph)" :size="ICON_SIZES.sm" aria-hidden="true" />
       <span>{{ props.delta }}</span>
     </span>
+    <DsChart
+      v-if="props.sparkline.length > 0"
+      class="ds-metric__sparkline"
+      variant="sparkline"
+      :name="props.label"
+      :series="[{ label: props.label, points: props.sparkline }]"
+      :height="24"
+      :table-fallback="false"
+    />
   </div>
 </template>

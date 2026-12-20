@@ -157,6 +157,15 @@ METHOD_SPECS: dict[str, MethodSpec] = {
         ),
         _s(("id", _STRING)),
     ),
+    "registry/registerAction": MethodSpec(
+        "registry",
+        _p(
+            ("registration_id", _STRING),
+            ("kind", FieldSpec("string", choices=("action",))),
+            ("descriptor", _OBJECT),
+        ),
+        _s(("id", _STRING)),
+    ),
     "registry/unregister": MethodSpec(
         "registry",
         _p(("registration_id", _STRING), ("kind", _STRING)),
@@ -231,6 +240,14 @@ METHOD_SPECS: dict[str, MethodSpec] = {
     ),
     "sdk/storage.tmp_clear": MethodSpec("sdk", _p(timeout=True), _s(("ok", FieldSpec("boolean")))),
     "sdk/storage.stop": MethodSpec("sdk", _p(timeout=True), _s(("ok", FieldSpec("boolean")))),
+    # --- ui (publication of a declarative view descriptor, 15-07) ----------
+    # Kept in the existing ``sdk`` family: ``orbit.ipc/1`` has six closed
+    # families and adding a seventh would be a MAJOR protocol change.
+    "sdk/ui.publishView": MethodSpec(
+        "sdk",
+        _p(("view_id", _STRING), ("descriptor", _OBJECT), timeout=True),
+        _s(("view_id", _STRING), ("revision", _INTEGER)),
+    ),
     "sdk/config.values": MethodSpec("sdk", _p(timeout=True), _s(("values", _OBJECT))),
     "sdk/config.get": MethodSpec(
         "sdk",
@@ -238,6 +255,16 @@ METHOD_SPECS: dict[str, MethodSpec] = {
         _s(("value", FieldSpec("any"))),
     ),
     "sdk/config.changed": MethodSpec("sdk", _p(("path", _STRING), ("old", _ANY), ("new", _ANY))),
+    "sdk/config.revision": MethodSpec("sdk", _p(timeout=True), _s(("revision", _STRING))),
+    "sdk/config.save": MethodSpec(
+        "sdk",
+        _p(
+            ("patch", _OBJECT),
+            ("if_revision", FieldSpec("string", required=False)),
+            timeout=True,
+        ),
+        _s(("revision", _STRING), ("config", _OBJECT)),
+    ),
     "sdk/events.publish": MethodSpec(
         "sdk",
         _p(("event_type", _STRING), ("payload", _OBJECT), timeout=True),

@@ -43,6 +43,7 @@ LifecycleManager's, as required.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
@@ -69,6 +70,7 @@ from orbit.core.plugins.lifecycle.manager import (
 from orbit.core.plugins.manager.results import (
     CapabilityMetadata,
     EventDigest,
+    PluginConfigDeclaration,
     PluginDiagnostics,
     PluginManifestMetadata,
     Result,
@@ -190,6 +192,16 @@ class IPluginManager(ABC):
     def manifest_metadata(self, plugin_id: str) -> PluginManifestMetadata | None:
         """Read-only projection of the plugin manifest metadata (prompt
         04-06, CUI-507): ``None`` when the manifest cannot be read at all.
+
+        Raises:
+            PluginNotFoundError: The plugin is not registered (``Absent``).
+        """
+
+    @abstractmethod
+    def config_declaration(self, plugin_id: str) -> PluginConfigDeclaration:
+        """Configuration schema and defaults declared by the plugin manifest
+        (prompt 15-10): empty when nothing is declared or the manifest cannot
+        be read.
 
         Raises:
             PluginNotFoundError: The plugin is not registered (``Absent``).
@@ -632,6 +644,42 @@ class PluginManager(Service, IPluginManager):
             recommended_tools=tuple(manifest.recommended_tools),
             config_schema_path=manifest.config_schema_path,
         )
+
+    def config_declaration(self, plugin_id: str) -> PluginConfigDeclaration:
+        """Read the manifest configuration schema/defaults of one plugin.
+
+        The manifest is read from the folder registered by the pipeline (the
+        same read-only source as :meth:`manifest_metadata`); an unreadable
+        manifest or schema yields an empty declaration rather than an
+        exception, so the admin API can answer the honest empty state.
+
+        Raises:
+            PluginNotFoundError: The plugin is not registered (``Absent``).
+        """
+        record = self._registry.get(plugin_id)
+        if record is None:
+            raise PluginNotFoundError(f"Unknown plugin {plugin_id!r}: it is not registered")
+        folder = self._registry_folder(record)
+        if folder is None:
+            return PluginConfigDeclaration()
+        try:
+            text = read_manifest_file(folder / _MANIFEST_FILE_NAME)
+            manifest = PluginManifest.from_dict(parse_manifest_text(text))
+        except (OSError, ValueError) as error:
+            logger.debug("No configuration declaration for %r: %s", plugin_id, error)
+            return PluginConfigDeclaration()
+        defaults = dict(manifest.config_defaults or {})
+        schema: dict[str, Any] | None = None
+        if manifest.config_schema_path:
+            candidate = folder / manifest.config_schema_path
+            try:
+                parsed = json.loads(candidate.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as error:
+                logger.debug("No usable configuration schema for %r: %s", plugin_id, error)
+            else:
+                if isinstance(parsed, dict):
+                    schema = parsed
+        return PluginConfigDeclaration(json_schema=schema, defaults=defaults)
 
     def diagnostics(self, plugin_id: str) -> PluginDiagnostics:
         """Read-only diagnostic snapshot of one plugin (prompt 02-06 task 3).

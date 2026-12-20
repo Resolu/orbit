@@ -706,6 +706,25 @@ export interface ConfigurationUpdateResult {
   config_path: string
 }
 
+/** `GET /api/core/plugins/{id}/config` (prompt 15-10). */
+export interface PluginConfigSnapshot {
+  plugin_id: string
+  /** Effective configuration, every secret masked as `***`. */
+  config: Record<string, unknown>
+  /** SHA-256 hex digest of the effective configuration (optimistic save). */
+  revision: string
+  schema: Record<string, unknown> | null
+  defaults: Record<string, unknown>
+  source: string
+}
+
+/** `PUT /api/core/plugins/{id}/config` answer (prompt 15-10). */
+export interface PluginConfigUpdateResult {
+  saved: boolean
+  revision: string
+  config: Record<string, unknown>
+}
+
 /** `GET /api/core/system/info` (read-only environment projection). */
 export interface SystemInfo {
   core_version: string

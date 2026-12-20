@@ -9,6 +9,7 @@ import {
   DsButton,
   DsButtonGroup,
   DsCard,
+  DsChart,
   DsCheckbox,
   DsCodeBlock,
   DsConfirmationDialog,
@@ -25,6 +26,7 @@ import {
   DsLiveActivity,
   DsLoadingState,
   DsLogViewer,
+  DsMarkdown,
   DsMetricCard,
   DsMultiSelect,
   DsPanel,
@@ -40,6 +42,7 @@ import {
   DsStatusIndicator,
   DsSuccessState,
   DsTable,
+  DsTabs,
   DsTextarea,
   DsTextInput,
   DsTimeline,
@@ -180,6 +183,28 @@ const dialogOpen = ref(false)
 const typedDialogOpen = ref(false)
 const panelOpen = ref(false)
 const panelWidth = ref(320)
+
+// 15-09 — chart, tabs and Markdown showcase.
+const galleryTab = ref('history')
+const galleryTabItems = [
+  { id: 'history', label: 'History' },
+  { id: 'config', label: 'Configuration' },
+  { id: 'errors', label: 'Errors', error: true },
+]
+const chartSeries = [
+  { label: 'Latency', unit: 'ms', points: [12, 18, 15, 22, 19, 24] },
+  { label: 'Errors', points: [1, 0, 2, 1, 3, 2] },
+]
+const chartLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const markdownSample = [
+  '## Advice',
+  '',
+  'Sleep was **steady** this week, with one _short_ night.',
+  '',
+  '- Average: `7.4 h`',
+  '- Open the [dashboard](/dashboard) for details.',
+  '- A [refused external link](https://example.com) stays plain text.',
+].join('\n')
 
 function confirmDialog(): void {
   dialogOpen.value = false
@@ -465,6 +490,33 @@ function stateStyle(state: FunctionalState): Record<string, string> {
         language="json"
         :code="`{\n  &quot;plugin&quot;: &quot;hello-world&quot;,\n  &quot;state&quot;: &quot;running&quot;\n}`"
       />
+    </section>
+
+    <section class="ds-gallery__section">
+      <h2 class="ds-gallery__section-title">Charts, tabs and rich text</h2>
+      <div class="ds-gallery__grid">
+        <DsChart
+          name="Latency and errors over the week"
+          description="Two series with a threshold."
+          :series="chartSeries"
+          :x-labels="chartLabels"
+          :threshold="20"
+        />
+        <DsChart name="Errors per day" :series="[chartSeries[1]!]" variant="bar" />
+        <DsChart name="Latency sparkline" :series="[chartSeries[0]!]" variant="sparkline" :height="40" />
+        <DsChart name="Empty chart" :series="[]" />
+      </div>
+      <DsTabs v-model="galleryTab" :items="galleryTabItems" label="Reference tabs">
+        <template #default="{ active }">
+          <p>{{ active }} panel content.</p>
+        </template>
+      </DsTabs>
+      <DsTabs v-model="galleryTab" :items="galleryTabItems" variant="pills" label="Pills tabs">
+        <template #default="{ active }">
+          <p>{{ active }} panel content (pills).</p>
+        </template>
+      </DsTabs>
+      <DsMarkdown :text="markdownSample" label="Reference Markdown" />
     </section>
 
     <section class="ds-gallery__section">

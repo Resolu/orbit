@@ -11,6 +11,8 @@ dependencies = [
     "orbit-sdk>=1.9.0,<2",
     "fastapi>=0.115",
     "uvicorn>=0.30",
+    # WebSocket support for /api/core/events (uvicorn warns and refuses WS upgrade without it).
+    "websockets>=12",
     "pydantic>=2.7",
     # Manifest parsing (DEC-P03: YAML manifest validated by a JSON Schema).
     "pyyaml>=6.0",

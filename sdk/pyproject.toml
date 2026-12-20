@@ -1,6 +1,6 @@
 [project]
 name = "orbit-sdk"
-version = "1.9.0"
+version = "1.13.0"
 description = "Orbit SDK — public contract exposed to plugins (ARCH-002); independent of orbit-core internals"
 readme = "README.md"
 requires-python = ">=3.12"

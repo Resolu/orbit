@@ -22,6 +22,8 @@ are quoted as-is so a reader can trace them back to the reference documents.
   [`sdk-reference.md`](sdk-reference.md).
 - You are wiring views, background work or health reporting:
   [`ui-and-lifecycle.md`](ui-and-lifecycle.md).
+- You are choosing between a declarative and a web view, or using the bridge:
+  [`plugin-ui.md`](plugin-ui.md).
 - Your plugin needs a capability, a tool or an MCP server it does not own:
   [`permissions.md`](permissions.md), [`tools-and-mcp.md`](tools-and-mcp.md).
 - You are publishing a version or replacing an installed folder:
@@ -37,6 +39,7 @@ are quoted as-is so a reader can trace them back to the reference documents.
 | [`manifest-reference.md`](manifest-reference.md) | Every `orbit.plugin.yaml` field, the five validation controls, profile examples |
 | [`sdk-reference.md`](sdk-reference.md) | `PluginContext` and every service: signatures, semantics, canonical errors, sync/async |
 | [`ui-and-lifecycle.md`](ui-and-lifecycle.md) | Lifecycle states seen by the plugin, Initialize/Start split, traced tasks, health, `ctx.ui`, isolation, navigation, V-32..V-37 |
+| [`plugin-ui.md`](plugin-ui.md) | Declarative vs web views, `orbit.view/2`, web assets, bridge runtime and capabilities, publishing a view, registering actions, editable configuration, testing, limits and security |
 | [`permissions.md`](permissions.md) | Discovery ≠ authorization, non-blocking `request_access`, degraded mode, `PermissionDenied` as a normal state, revocation, `permissions.recommended` |
 | [`tools-and-mcp.md`](tools-and-mcp.md) | Exposing a tool, `dangerous` tools, consuming a native tool, exposing MCP, consuming an external MCP server |
 | [`versioning.md`](versioning.md) | SemVer for Core/SDK/plugin/contracts, `orbit.min/max`, `apiVersion`, capability majors, SDK deprecation |
@@ -61,9 +64,9 @@ are quoted as-is so a reader can trace them back to the reference documents.
 | Element | Version in this repository |
 |---|---|
 | Orbit Core | `0.1.0` |
-| Orbit SDK | `1.9.0` |
+| Orbit SDK | `1.13.0` |
 | Manifest `apiVersion` | `1` |
-| `orbit.ui` contract | `1.0.0` |
+| `orbit.ui` contract | `1.1.0` |
 
 A plugin is validated against these values: `orbit.min` must be lower than or
 equal to the running Core version, `sdk.min` lower than or equal to the SDK

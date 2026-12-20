@@ -90,6 +90,9 @@ from orbit.core.api.models import (
     NotificationModel,
     NotificationReadResponse,
     PermissionCheckResponse,
+    PluginConfigSnapshotResponse,
+    PluginConfigUpdateRequest,
+    PluginConfigUpdateResponse,
     PluginDetailResponse,
     PluginHealthOverviewListResponse,
     PluginHealthResponse,
@@ -232,6 +235,35 @@ async def plugin_detail(plugin_id: str, admin: AdminDep) -> PluginDetailResponse
 async def plugin_health(plugin_id: str, admin: AdminDep) -> PluginHealthResponse:
     """Health of one plugin + bounded history (arch. 16 §7)."""
     return admin.plugin_health(plugin_id)
+
+
+@admin_router.get("/plugins/{plugin_id}/config", dependencies=[Authorized])
+async def plugin_config(
+    plugin_id: str,
+    admin: AdminDep,
+    keys: Annotated[list[str] | None, Query(description="Dotted paths to project")] = None,
+) -> PluginConfigSnapshotResponse:
+    """Effective plugin configuration (secrets masked) + revision + schema.
+
+    Prompt 15-10: administration surface under ``/api/core``, never in the
+    plugin namespace. ``keys`` is optional (≤ 32 dotted paths).
+    """
+    return admin.get_plugin_config(plugin_id, keys=keys)
+
+
+@admin_router.put("/plugins/{plugin_id}/config", dependencies=[Authorized])
+async def update_plugin_config(
+    plugin_id: str,
+    body: PluginConfigUpdateRequest,
+    request: Request,
+    admin: AdminDep,
+) -> PluginConfigUpdateResponse:
+    """Validate, atomically write and hot-reload a plugin configuration patch.
+
+    Prompt 15-10: ``if_revision`` is mandatory (optimistic concurrency, 409 on
+    conflict); an invalid result is 422 and never touches the file.
+    """
+    return admin.update_plugin_config(plugin_id, body, request_id=_request_id(request))
 
 
 @admin_router.get("/navigation", dependencies=[Authorized])

@@ -185,17 +185,72 @@ class AuthorizationRegistry(Service):
                 f"{request.capability} — revoke it before granting again"
             )
             raise DuplicateGrantError(msg)
+        return self._create_grant(
+            consumer=request.consumer,
+            capability=str(request.capability),
+            provider=request.capability.provider,
+            granted_by=request.granted_by,
+            reason=request.reason,
+            scope=request.scope,
+        )
+
+    def grant_service(
+        self,
+        *,
+        consumer: str,
+        object: str,
+        provider: str,
+        granted_by: str,
+        reason: str = "",
+        scope: dict[str, Any] | None = None,
+    ) -> Grant:
+        """Create one grant for a **service object** that is not a capability.
+
+        Used by the config-write decision of prompt 15-10
+        (``config:write:<plugin-id>``): the same registry, the same states
+        and the same audit as a capability grant, still by human decision
+        only (PERM-002).
+
+        Raises:
+            DuplicateGrantError: An active or suspended grant already exists.
+        """
+        existing = self.list(consumer=consumer, capability=object)
+        if any(grant.state in (GrantState.ACTIVE, GrantState.SUSPENDED) for grant in existing):
+            msg = (
+                f"A grant already exists for {consumer!r} on {object} — "
+                "revoke it before granting again"
+            )
+            raise DuplicateGrantError(msg)
+        return self._create_grant(
+            consumer=consumer,
+            capability=object,
+            provider=provider,
+            granted_by=granted_by,
+            reason=reason,
+            scope=scope or {},
+        )
+
+    def _create_grant(
+        self,
+        *,
+        consumer: str,
+        capability: str,
+        provider: str,
+        granted_by: str,
+        reason: str,
+        scope: dict[str, Any],
+    ) -> Grant:
         now = _utc_now_iso()
         grant = Grant(
             grant_id=_new_grant_id(),
-            consumer=request.consumer,
-            provider=request.capability.provider,
-            capability=str(request.capability),
-            scope=dict(request.scope),
+            consumer=consumer,
+            provider=provider,
+            capability=capability,
+            scope=dict(scope),
             state=GrantState.ACTIVE,
-            granted_by=request.granted_by,
+            granted_by=granted_by,
             granted_at=now,
-            reason=request.reason,
+            reason=reason,
             updated_at=now,
         )
         self._execute(

@@ -286,3 +286,44 @@ async def test_no_decision_is_cached_between_checks(stack: PermissionUnitStack):
     grants = stack.authorization.list(consumer="plugin:ci-monitor")
     stack.authorization.revoke(grants[0].grant_id)
     assert stack.manager.check("plugin:ci-monitor", ref).allowed is False
+
+
+# ------------------------------- 15-10: config-write service permission ---
+
+
+async def test_config_write_is_denied_by_default(stack: PermissionUnitStack):
+    decision = stack.manager.check("plugin:demo", "config:write:demo")
+    assert decision.allowed is False
+    assert decision.cause is DecisionCause.NO_GRANT_DEFAULT_DENY
+
+
+async def test_config_write_human_grant_allows_only_its_plugin(stack: PermissionUnitStack):
+    stack.authorization.grant_service(
+        consumer="plugin:demo",
+        object="config:write:demo",
+        provider="demo",
+        granted_by="user",
+        reason="operator decision",
+    )
+    allowed = stack.manager.check("plugin:demo", "config:write:demo")
+    assert allowed.allowed is True
+    assert allowed.cause is DecisionCause.GRANTED
+    # The object of one plugin never authorizes another plugin.
+    other = stack.manager.check("plugin:other", "config:write:demo")
+    assert other.allowed is False
+
+
+async def test_revoked_config_write_grant_is_immediately_refused(
+    stack: PermissionUnitStack,
+):
+    grant = stack.authorization.grant_service(
+        consumer="plugin:demo",
+        object="config:write:demo",
+        provider="demo",
+        granted_by="user",
+    )
+    assert stack.manager.check("plugin:demo", "config:write:demo").allowed is True
+    stack.authorization.revoke(grant.grant_id)
+    decision = stack.manager.check("plugin:demo", "config:write:demo")
+    assert decision.allowed is False
+    assert decision.cause is DecisionCause.GRANT_REVOKED

@@ -40,6 +40,8 @@ import {
   type LogSourcesResponse,
   type NavigationSnapshot,
   type PermissionCheck,
+  type PluginConfigSnapshot,
+  type PluginConfigUpdateResult,
   type PluginDetail,
   type PluginHealthOverviewList,
   type PluginHealthReport,
@@ -194,8 +196,36 @@ export class CoreAdminApiClient {
     )
   }
 
-  /** `POST …/activate` — asynchronous, returns the operation handle (LC-004). */
-  async activate(pluginId: string): Promise<ActionAccepted> {
+  /** `GET /api/core/plugins/{id}/config` — masked config + revision + schema. */
+  async getPluginConfig(
+    pluginId: string,
+    keys?: readonly string[],
+  ): Promise<PluginConfigSnapshot> {
+    const query = new URLSearchParams()
+    for (const key of keys ?? []) query.append('keys', key)
+    const suffix = query.size > 0 ? `?${query.toString()}` : ''
+    return await this.getJson<PluginConfigSnapshot>(
+      `${this.baseUrl}/plugins/${encodeURIComponent(pluginId)}/config${suffix}`,
+    )
+  }
+
+  /** `PUT /api/core/plugins/{id}/config` — validated, atomic, revisioned save. */
+  async updatePluginConfig(
+    pluginId: string,
+    patch: Record<string, unknown>,
+    ifRevision: string,
+  ): Promise<PluginConfigUpdateResult> {
+    return await this.getJson<PluginConfigUpdateResult>(
+      `${this.baseUrl}/plugins/${encodeURIComponent(pluginId)}/config`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ patch, if_revision: ifRevision }),
+      },
+    )
+  }
+
+  /** `POST …/activate` — asynchronous, returns the operation handle (LC-004). */  async activate(pluginId: string): Promise<ActionAccepted> {
     return await this.postAction(pluginId, 'activate')
   }
 

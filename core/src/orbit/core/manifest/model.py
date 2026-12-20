@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from functools import total_ordering
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 __all__ = [
     "CapabilityDeclaration",
@@ -31,6 +31,7 @@ __all__ = [
     "SemVer",
     "SystemDependency",
     "UiDeclaration",
+    "WebViewDeclaration",
 ]
 
 # --- SemVer 2.0.0 (DEC-P10, arch. 18 §1) ------------------------------------
@@ -161,8 +162,28 @@ class CapabilityDeclaration(_FrozenModel):
     contract: str | None = None
 
 
+class WebViewDeclaration(_FrozenModel):
+    """Web-mode parameters of one navigation entry (15-01 §3.2, 15-02).
+
+    ``entry`` is relative to ``assets``, itself relative to the plugin
+    directory. Metadata only: no asset content, ticket or token.
+    """
+
+    entry: str
+    assets: str = "web"
+    bridge: tuple[str, ...] = ()
+    bridge_version: str = "1"
+    title: str | None = None
+
+
 class NavigationItem(_FrozenModel):
-    """A view navigation entry (``ui.navigation[]``, UI-EVOL-03)."""
+    """A view navigation entry (``ui.navigation[]``, UI-EVOL-03).
+
+    ``renderer`` selects the rendering mode (15-02, WEB-001): ``declarative``
+    (default, ``orbit.view/N`` descriptor) or ``web`` (plugin-owned assets in
+    a sandboxed iframe). ``web`` is required exactly when ``renderer`` is
+    ``web`` and forbidden otherwise (WEB-005).
+    """
 
     id: str
     label: str
@@ -173,6 +194,21 @@ class NavigationItem(_FrozenModel):
     title: str | None = None
     description: str | None = None
     shortcuts: tuple[str, ...] = ()
+    renderer: Literal["declarative", "web"] = "declarative"
+    web: WebViewDeclaration | None = None
+
+    @model_validator(mode="after")
+    def _check_renderer_declaration(self) -> NavigationItem:
+        if self.renderer == "web" and self.web is None:
+            raise ValueError(
+                f"View {self.id!r}: renderer is 'web' but no web declaration is present (WEB-005)"
+            )
+        if self.renderer != "web" and self.web is not None:
+            raise ValueError(
+                f"View {self.id!r}: a web declaration is only allowed when renderer "
+                "is 'web' (WEB-005)"
+            )
+        return self
 
 
 class NotificationDeclaration(_FrozenModel):
@@ -284,6 +320,18 @@ class PluginManifest(_FrozenModel):
                 title=item.get("title"),
                 description=item.get("description"),
                 shortcuts=tuple(item.get("shortcuts", ())),
+                renderer=item.get("renderer", "declarative"),
+                web=(
+                    WebViewDeclaration(
+                        entry=item["web"]["entry"],
+                        assets=item["web"].get("assets", "web"),
+                        bridge=tuple(item["web"].get("bridge", ())),
+                        bridge_version=str(item["web"].get("bridge_version", "1")),
+                        title=item["web"].get("title"),
+                    )
+                    if item.get("web") is not None
+                    else None
+                ),
             )
             for item in ui.get("navigation", [])
         )

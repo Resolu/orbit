@@ -324,7 +324,9 @@ class HostAgent:
         ``on_stop`` runs.
         """
         if callable(kind_or_undo):
-            kind = "view"
+            # SDK registration key (``ui.view.…``/``ui.action.…``): the undo
+            # callback is what really withdraws the registration.
+            kind = "action" if registration_id.startswith("ui.action.") else "view"
             self._undo[registration_id] = kind_or_undo
         else:
             kind = kind_or_undo
@@ -379,11 +381,14 @@ class HostAgent:
         # handler stays in this process. Anything else falls back to the
         # generic plugin ``invoke`` hook of prompt 03-04.
         route_invoker = providers.api.route_invoker(capability) if providers is not None else None
+        action_invoker = providers.ui.action_invoker(capability) if providers is not None else None
         method = self._hook(self._plugin, "invoke") or self._hook(self._plugin, "handle_invoke")
 
         async def _call() -> Any:
             if route_invoker is not None:
                 return await route_invoker(arguments)
+            if action_invoker is not None:
+                return await action_invoker(arguments)
             if method is not None:
                 result = method(capability, arguments)
                 if inspect.isawaitable(result):

@@ -125,6 +125,9 @@ from orbit.core.api.models import (
     NotificationModel,
     NotificationReadResponse,
     PermissionCheckResponse,
+    PluginConfigSnapshotResponse,
+    PluginConfigUpdateRequest,
+    PluginConfigUpdateResponse,
     PluginDataSummary,
     PluginDetailResponse,
     PluginHealthOverviewListResponse,
@@ -149,8 +152,18 @@ from orbit.core.api.models import (
     UninstallRequest,
     UpdateCheckResponse,
 )
-from orbit.core.config.errors import ConfigurationError, ConfigurationValidationError
-from orbit.core.config.manager import ConfigurationManager
+from orbit.core.config.errors import (
+    ConfigurationConflictError,
+    ConfigurationError,
+    ConfigurationValidationError,
+    ConfigurationWriteError,
+)
+from orbit.core.config.manager import (
+    ConfigurationManager,
+    plugin_config_revision,
+    redact_plugin_config,
+    select_plugin_config_paths,
+)
 from orbit.core.config.schema import OrbitConfig, model_defaults
 from orbit.core.config.writer import ConfigWriteError, write_config_file
 from orbit.core.errors import ErrorCode, NotFoundError, OrbitError
@@ -186,10 +199,15 @@ from orbit.core.permissions.errors import (
     PermissionLayerError,
 )
 from orbit.core.permissions.manager import PermissionManager
-from orbit.core.permissions.refs import CapabilityRef, parse_capability_ref
+from orbit.core.permissions.refs import (
+    CapabilityRef,
+    parse_capability_ref,
+    parse_config_write_object,
+)
 from orbit.core.permissions.requests import AccessRequestRegistry, AccessRequestState
 from orbit.core.plugins.manager.manager import PluginManager
 from orbit.core.plugins.manager.results import Result
+from orbit.core.plugins.registry.registry import PluginNotFoundError
 from orbit.core.plugins.registry.states import FAILURE_STATES, TRANSIENT_STATES, PluginState
 from orbit.core.services import Service
 from orbit.core.tools.manager import ToolManager
@@ -935,6 +953,8 @@ class CoreAdminApi(Service):
                     title=view.title,
                     description=view.description,
                     ui_version=view.ui_version,
+                    renderer=view.renderer,
+                    web_entry=view.web_entry,
                 )
                 for view in self._registered_views(plugin_id)
             ],
@@ -988,6 +1008,8 @@ class CoreAdminApi(Service):
                     title=view.title,
                     description=view.description,
                     ui_version=view.ui_version,
+                    renderer=view.renderer,
+                    web_entry=view.web_entry,
                 )
                 for view in registered
             ],
@@ -1359,10 +1381,35 @@ class CoreAdminApi(Service):
         try:
             ref = parse_capability_ref(body.capability.strip())
         except CapabilityRefError as error:
-            raise OrbitError(
-                f"Malformed capability reference {body.capability!r}: {error}",
-                code=ErrorCode.VALIDATION_FAILED,
-            ) from error
+            # 15-10: `config:write:<plugin-id>` is a service object of the same
+            # registry (a human decision, default deny), not a capability.
+            target = parse_config_write_object(body.capability.strip())
+            if target is None:
+                raise OrbitError(
+                    f"Malformed capability reference {body.capability!r}: {error}",
+                    code=ErrorCode.VALIDATION_FAILED,
+                ) from error
+            try:
+                grant = registry.grant_service(
+                    consumer=consumer,
+                    object=body.capability.strip(),
+                    provider=target,
+                    granted_by=LOCAL_PRINCIPAL,
+                    reason=body.reason.strip(),
+                    scope=dict(body.scope),
+                )
+            except DuplicateGrantError as duplicate:
+                raise ActionRefusedError(
+                    str(duplicate),
+                    code=ErrorCode.VALIDATION_FAILED,
+                    details={"consumer": consumer, "capability": body.capability},
+                ) from duplicate
+            logger.info(
+                "Service grant %s created through the admin API (request %s)",
+                grant.grant_id,
+                request_id or "-",
+            )
+            return GrantMutationResponse(grant=GrantModel(**_grant_model(grant)))
         # CUI-604/CONFIRM-002 (prompt 06-03): the reinforced confirmation of
         # a dangerous tool is enforced **server-side** and journalised —
         # the UI dialogue is never the protection (CUI-1701).
@@ -3335,6 +3382,138 @@ class CoreAdminApi(Service):
             restart_required=bool(restart_fields),
             restart_required_fields=restart_fields,
             config_path=str(path),
+        )
+
+    # ------------------------------------ plugin configuration (15-10) ---
+
+    def _plugin_config_declaration(self, plugin_id: str) -> Any:
+        """Manifest schema/defaults, with an unknown plugin mapped to 404."""
+        manager = self._deps.plugin_manager
+        try:
+            return manager.config_declaration(plugin_id)
+        except PluginNotFoundError as error:
+            raise NotFoundError(str(error)) from error
+
+    def get_plugin_config(
+        self, plugin_id: str, *, keys: list[str] | None = None
+    ) -> PluginConfigSnapshotResponse:
+        """``GET /api/core/plugins/{id}/config`` (prompt 15-10).
+
+        Returns the effective configuration (defaults < file < overrides)
+        with every secret masked, its revision, and the manifest schema and
+        defaults for the generated form. Optional dotted ``keys`` project the
+        answer (≤ 32 paths, ≤ 8 segments each); the whole answer stays
+        ≤ 64 Kio.
+        """
+        configuration = self._require_configuration()
+        declaration = self._plugin_config_declaration(plugin_id)
+        if keys is not None:
+            if len(keys) > 32:
+                raise OrbitError(
+                    "At most 32 configuration keys can be requested.",
+                    code=ErrorCode.VALIDATION_FAILED,
+                )
+            for key in keys:
+                if not key or len(key) > 256 or len(key.split(".")) > 8:
+                    raise OrbitError(
+                        f"Invalid configuration key {key!r}: at most 8 dotted segments.",
+                        code=ErrorCode.VALIDATION_FAILED,
+                    )
+        try:
+            effective = configuration.effective_plugin_config(
+                plugin_id,
+                schema=declaration.json_schema,
+                defaults=declaration.defaults,
+            )
+        except ConfigurationValidationError as error:
+            raise OrbitError(
+                "The plugin configuration is invalid.",
+                code=ErrorCode.VALIDATION_FAILED,
+                details={"violations": _configuration_violations(error)},
+            ) from error
+        masked = redact_plugin_config(effective, declaration.json_schema)
+        selected = select_plugin_config_paths(masked, keys)
+        if len(json.dumps(selected, ensure_ascii=False).encode("utf-8")) > 64 * 1024:
+            raise OrbitError(
+                "The requested configuration projection exceeds 64 KiB.",
+                code=ErrorCode.VALIDATION_FAILED,
+            )
+        return PluginConfigSnapshotResponse(
+            plugin_id=plugin_id,
+            config=selected,
+            revision=plugin_config_revision(effective),
+            schema=declaration.json_schema,
+            defaults=dict(declaration.defaults),
+            source=str(configuration.plugin_config_path(plugin_id)),
+        )
+
+    def update_plugin_config(
+        self,
+        plugin_id: str,
+        body: PluginConfigUpdateRequest,
+        *,
+        request_id: str = "",
+    ) -> PluginConfigUpdateResponse:
+        """``PUT /api/core/plugins/{id}/config`` (prompt 15-10).
+
+        Validates the merged result against the manifest schema **before**
+        the atomic write; a stale ``if_revision`` is a 409 conflict, an
+        incompatible plugin state also 409, an invalid patch 422.
+        """
+        configuration = self._require_configuration()
+        declaration = self._plugin_config_declaration(plugin_id)
+        try:
+            state = self._deps.plugin_manager.get_state(plugin_id)
+        except PluginNotFoundError as error:
+            raise NotFoundError(str(error)) from error
+        if state in (PluginState.UNINSTALLED_DATA, PluginState.INSTALLED_INVALID):
+            raise ActionRefusedError(
+                f"The plugin {plugin_id!r} is {state.value!r}: its configuration "
+                "cannot be edited in this state.",
+                code=ErrorCode.VALIDATION_FAILED,
+                details={"plugin_id": plugin_id, "state": state.value},
+            )
+        try:
+            result = configuration.save_plugin_config(
+                plugin_id,
+                body.patch,
+                principal=LOCAL_PRINCIPAL,
+                schema=declaration.json_schema,
+                defaults=declaration.defaults,
+                if_revision=body.if_revision,
+                request_id=request_id or None,
+            )
+        except ConfigurationConflictError as error:
+            raise ActionRefusedError(
+                str(error),
+                code=ErrorCode.VALIDATION_FAILED,
+                details={
+                    "reason": "conflict",
+                    "plugin_id": plugin_id,
+                    "expected_revision": error.expected,
+                    "current_revision": error.current,
+                },
+            ) from error
+        except ConfigurationValidationError as error:
+            raise OrbitError(
+                "The plugin configuration is invalid; nothing was written.",
+                code=ErrorCode.VALIDATION_FAILED,
+                details={"violations": _configuration_violations(error)},
+            ) from error
+        except ConfigurationWriteError as error:
+            logger.exception(
+                "Plugin configuration write failed (plugin=%s, request_id=%s)",
+                plugin_id,
+                request_id,
+            )
+            raise OrbitError(
+                "The plugin configuration file could not be written.",
+                code=ErrorCode.INTERNAL,
+            ) from error
+        return PluginConfigUpdateResponse(
+            saved=True,
+            revision=str(result["revision"]),
+            config=dict(result["config"]),
         )
 
     def system_info(self) -> SystemInfoResponse:

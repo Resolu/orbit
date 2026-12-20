@@ -998,6 +998,7 @@
   align-items: center;
   justify-content: center;
   padding: var(--orbit-space-6);
+  overflow: auto;
   background-color: color-mix(in srgb, var(--orbit-color-background-primary) 60%, transparent);
 }
 
@@ -1005,9 +1006,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--orbit-space-4);
-  width: 100%;
-  max-width: calc(var(--orbit-space-16) * 7);
+  width: min(100%, calc(var(--orbit-space-16) * 7));
+  max-width: calc(100vw - 2 * var(--orbit-space-6));
+  max-height: calc(100dvh - 2 * var(--orbit-space-6));
   padding: var(--orbit-space-6);
+  overflow: auto;
   background-color: var(--orbit-color-surface-secondary);
   border: var(--orbit-border-width-hairline) solid var(--orbit-color-border-default);
   border-radius: var(--orbit-radius-lg);
@@ -1413,11 +1416,32 @@
   border-radius: var(--orbit-radius-lg);
 }
 
+.ds-metric__header {
+  display: flex;
+  align-items: center;
+  gap: var(--orbit-space-2);
+}
+
 .ds-metric__label {
   color: var(--orbit-color-text-secondary);
   font-size: var(--orbit-type-label-size);
   font-weight: var(--orbit-type-label-weight);
   letter-spacing: var(--orbit-type-label-letter-spacing);
+}
+
+.ds-metric__status {
+  width: var(--orbit-space-2);
+  height: var(--orbit-space-2);
+  background: var(--orbit-color-state-unknown-dot);
+  border-radius: var(--orbit-radius-full);
+}
+
+.ds-metric__status[data-state='partial'] {
+  background: var(--orbit-color-feedback-warning-fg);
+}
+
+.ds-metric__sparkline {
+  margin-top: var(--orbit-space-1);
 }
 
 .ds-metric__value-row {
@@ -2443,6 +2467,7 @@
   right: 0;
   bottom: 0;
   z-index: var(--orbit-z-panel);
+  max-width: min(var(--orbit-layout-panel-wide), calc(100vw - var(--orbit-space-8)));
 }
 
 .ds-side-panel--left.ds-side-panel--overlay {

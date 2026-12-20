@@ -117,6 +117,185 @@ export const CATALOG_FIXTURE: Record<string, string> = {
   'error.refresh': 'The refresh failed.',
 }
 
+/** Valid `orbit.view/2` descriptor exercising every new node (15-08 §6). */
+export function descriptorV2Fixture(): Record<string, unknown> {
+  return {
+    format: 'orbit.view/2',
+    view_id: VIEW_ID,
+    revision: 1,
+    locale: 'en',
+    state: {
+      trend: [1, 2, 3],
+      status: 'partial',
+      ready: true,
+    },
+    root: {
+      id: 'main-panel',
+      type: 'Panel',
+      variant: 'standard',
+      title: { key: 'view.main.title' },
+      children: [
+        {
+          id: 'layout',
+          type: 'Columns',
+          columns: 2,
+          children: [
+            {
+              id: 'sleep-chart',
+              type: 'Chart',
+              variant: 'line',
+              series: [
+                {
+                  label: { key: 'chart.sleep' },
+                  unit: 'h',
+                  points: [
+                    { kind: 'literal', value: 7.2 },
+                    { kind: 'literal', value: 6.8 },
+                  ],
+                  state: 'partial',
+                },
+                {
+                  label: { key: 'chart.trend' },
+                  points: { source: 'state', path: 'trend' },
+                },
+              ],
+              x_labels: [{ key: 'chart.mon' }, { key: 'chart.tue' }],
+              threshold: 8,
+              a11y: { name_key: 'chart.sleep.name', table_fallback: true },
+            },
+            {
+              id: 'hrv-metric',
+              type: 'Metric Card',
+              label: { key: 'metric.hrv' },
+              value: { kind: 'binding', binding: { source: 'state', path: 'trend[0]' } },
+              unit: 'ms',
+              delta: { value: { kind: 'literal', value: 2 }, direction: 'up' },
+              sparkline: [
+                { kind: 'literal', value: 1 },
+                { kind: 'literal', value: 2 },
+              ],
+              status: 'partial',
+              a11y: { name_key: 'metric.hrv.name' },
+            },
+          ],
+        },
+        {
+          id: 'sections',
+          type: 'Tabs',
+          active: 'history',
+          items: [
+            {
+              id: 'history',
+              label: { key: 'tabs.history' },
+              children: [
+                { id: 'advice', type: 'Markdown', text: { key: 'markdown.advice' } },
+              ],
+            },
+            {
+              id: 'config',
+              label: { key: 'tabs.config' },
+              children: [
+                {
+                  id: 'settings-form',
+                  type: 'Form Layout',
+                  variant: 'one-column',
+                  editable: true,
+                  fields: [
+                    {
+                      key: 'prompt',
+                      label: { key: 'form.prompt' },
+                      control: 'textarea',
+                      value: { kind: 'binding', binding: { source: 'state', path: 'trend' } },
+                      required: true,
+                      rows: 4,
+                      help: { key: 'form.prompt.help' },
+                    },
+                    {
+                      key: 'model',
+                      label: { key: 'form.model' },
+                      control: 'select',
+                      value: { kind: 'literal', value: 'm1' },
+                      options: [
+                        { value: 'm1', label: { key: 'model.m1' } },
+                        { value: 'm2', label: { key: 'model.m2' } },
+                      ],
+                    },
+                    {
+                      key: 'enabled',
+                      label: { key: 'form.enabled' },
+                      control: 'toggle',
+                      value: { kind: 'literal', value: true },
+                    },
+                    {
+                      key: 'checked',
+                      label: { key: 'form.check' },
+                      control: 'checkbox',
+                      value: { kind: 'literal', value: false },
+                    },
+                    {
+                      key: 'effort',
+                      label: { key: 'form.effort' },
+                      control: 'number',
+                      value: { kind: 'literal', value: 3 },
+                      error_key: 'error.field',
+                    },
+                  ],
+                  submit: {
+                    action: 'save-config',
+                    confirm: {
+                      title_key: 'confirm.title',
+                      message_key: 'confirm.message',
+                      confirm_key: 'confirm.confirm',
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    actions: {
+      'save-config': {
+        kind: 'invoke',
+        invocation_id: INVOCATION_ID,
+        handler: 'save_config',
+        args: { origin: { kind: 'literal', value: 'view' } },
+      },
+    },
+    subscriptions: {
+      'chart-updated': { event: 'core.chart.updated', nodes: ['sleep-chart'] },
+    },
+  }
+}
+
+export const CATALOG_V2_FIXTURE: Record<string, string> = {
+  ...CATALOG_FIXTURE,
+  'chart.sleep': 'Sleep',
+  'chart.trend': 'Trend',
+  'chart.mon': 'Monday',
+  'chart.tue': 'Tuesday',
+  'chart.sleep.name': 'Sleep duration',
+  'metric.hrv': 'HRV',
+  'metric.hrv.name': 'Heart rate variability',
+  'tabs.history': 'History',
+  'tabs.config': 'Configuration',
+  'markdown.advice': '## Advice\n\nSleep was **steady** this week.',
+  'form.prompt': 'Prompt',
+  'form.prompt.help': 'What the agent should do',
+  'form.model': 'Model',
+  'model.m1': 'Model one',
+  'model.m2': 'Model two',
+  'form.enabled': 'Enabled',
+  'form.check': 'Include history',
+  'form.effort': 'Effort',
+  'error.field': 'Effort is out of range',
+  'confirm.title': 'Save the configuration?',
+  'confirm.message': 'The values will be sent to the plugin.',
+  'confirm.confirm': 'Save',
+  'confirm.ok': 'Save',
+}
+
 export interface FakeDescriptorApi {
   getDescriptor: ReturnType<typeof vi.fn>
   getI18nCatalog: ReturnType<typeof vi.fn>

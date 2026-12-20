@@ -5,7 +5,8 @@ import { ICON_REGISTRY, STANDARD_ICON_ALIASES } from '@/icons/registry'
 /**
  * orbit.ui — Host API exposed to plugin views (PLUGIN-API-001..006).
  *
- * The contract is frozen at 1.0.0 (component-api.md §1): tokens, components,
+ * The contract is frozen at 1.1.0 (component-api.md §1; 1.1.0 adds the web
+ * view declaration of 15-02, additive): tokens, components,
  * icons, notify, dialogs, navigation, status and theme, all read-only. This
  * module is the only surface a plugin view may use to reach Host services —
  * the view descriptor itself never touches the DOM, styles or Host modules
@@ -13,7 +14,7 @@ import { ICON_REGISTRY, STANDARD_ICON_ALIASES } from '@/icons/registry'
  * these services so they inherit the Host z-layers (PLUGIN-ISO-005).
  */
 
-export const ORBIT_UI_VERSION = '1.0.0'
+export const ORBIT_UI_VERSION = '1.1.0'
 
 /** Canonical error for a service that is not available in this Host (closed failure). */
 export class CapabilityUnavailableError extends Error {

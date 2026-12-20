@@ -29,7 +29,7 @@ The client reads the Core configuration, it does not duplicate it:
 | Port / host | `[server]` in `<orbit-home>/config/orbit.toml` | `127.0.0.1:8420` |
 | Loopback token | `<orbit-home>/state/loopback-token` (OQ-05) | written by the Core |
 | Orbit home | `ORBIT_HOME` | `~/.orbit` (`%APPDATA%\orbit` on Windows) |
-| Core executable | `ORBIT_CORE_BIN` | `orbit` from `PATH` |
+| Core executable | `ORBIT_CORE_BIN` | `orbit` from `PATH`, then known absolute paths |
 
 The client always dials loopback: a Core configured with `host = "0.0.0.0"`
 for LAN exposure (DEC-T09) is reached at `127.0.0.1:<port>`. It uses the same
@@ -42,12 +42,37 @@ specific to the desktop (DEC-T02).
   offers **[Start Orbit]**. The client then runs `orbit start` as a child
   process (sidecar, DEC-T11) and logs its output to
   `<orbit-home>/logs/desktop-core.log`.
-- **[Stop]** asks the Core to stop gracefully (`orbit stop`, SIGTERM via the
-  pid file), waits up to 10 s, then kills the child as a last resort.
+- If a Core is already reachable on the configured endpoint but was **not**
+  started by this desktop session (external/manual/system service), the host
+  bar shows it as already running and does **not** offer Start or Stop. This
+  avoids stopping a Core the desktop client does not own.
+- **[Stop]** is shown only for a Core started by this desktop session. It asks
+  the Core to stop gracefully (`orbit stop`, SIGTERM via the pid file), waits
+  up to 10 s, then kills the child as a last resort.
 - Closing the desktop application stops the Core **it started**. A Core
   supervised by a system service (systemd, launchd, Windows service) is never
   touched; managing services from the client is a documented post-v1 option
   (technology/05 §4).
+
+### Core executable resolution
+
+The desktop client resolves the Core CLI in this order:
+
+1. `ORBIT_CORE_BIN` (explicit path, highest priority).
+2. `orbit` found on `PATH`.
+3. Known absolute paths (when they exist and are executable). Linux:
+   `/usr/bin/orbit`, `/usr/local/bin/orbit`, `/opt/orbit/bin/orbit`,
+   `$HOME/.local/bin/orbit`.
+
+The same resolution is used for Start and Stop. If no candidate is usable, the
+error message lists the candidates checked and points to `ORBIT_CORE_BIN`.
+
+Graphical desktop sessions often do not inherit shell init files such as
+`~/.bashrc`, so a PATH that works in a terminal may not be visible to the app.
+Preferred fixes: install the Core Linux package (`scripts/build-core-deb.sh`,
+installs `/usr/bin/orbit`), install/link `orbit` in a standard location (for
+example `~/.local/bin/orbit`), or set `ORBIT_CORE_BIN` in the desktop
+launcher/session environment.
 
 ### Diagnostics
 
@@ -71,9 +96,10 @@ Core is outside its supported range.
 
 - Webviews differ per OS (WebKitGTK on Linux, WebView2 on Windows, WebKit on
   macOS): visual behaviour must be qualified on at least two platforms.
-- Starting the Core from the client requires `orbit` on `PATH` (or
-  `ORBIT_CORE_BIN`) and may be restricted by the OS sandbox/permissions
-  (macOS Gatekeeper, Windows SmartScreen, Linux mount options).
+- Starting the Core from the client requires a resolvable `orbit` executable
+  (`ORBIT_CORE_BIN`, `PATH`, or a known absolute path) and may be restricted by
+  the OS sandbox/permissions (macOS Gatekeeper, Windows SmartScreen, Linux
+  mount options). Graphical sessions may not see `~/.bashrc` PATH changes.
 - Tray indicator and launch-at-login are **PROPOSED, post-v1**; nothing is
   implemented for them.
 

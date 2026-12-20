@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Desktop host bar (13-02).
+ * Desktop host bar (13-02, refined 13-04).
  *
  * Rendered by the shell only inside the Tauri desktop client. It exposes the
  * strictly host-level capabilities of technology/05 §4: start/stop the local
@@ -8,10 +8,16 @@
  * Every action on a *running* Core still goes through the common API; the bar
  * only observes the process and checks version compatibility through
  * `GET /api/core/version`.
+ *
+ * State is intentionally split: "managed" means this desktop session started
+ * the Core sidecar; "reachable" means the configured Core endpoint answers.
+ * Start is hidden when a Core is already reachable (including external/manual
+ * Cores). Stop is only available for a sidecar managed by this session.
  */
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 import { translate } from '@/i18n'
+import { fetchHealth } from '@/services/health'
 import {
   checkCoreCompatibility,
   coreStatus,
@@ -31,19 +37,24 @@ const props = withDefaults(defineProps<{ pollIntervalMs?: number }>(), {
 const emit = defineEmits<{ 'core-started': []; 'core-stopped': [] }>()
 
 const status = ref<CoreStatus | null>(null)
+const reachable = ref<boolean | null>(null)
 const busy = ref<'start' | 'stop' | null>(null)
 const error = ref<string | null>(null)
 const compatibility = ref<CoreVersionReport | null>(null)
 
 let timer: ReturnType<typeof setInterval> | null = null
 
-const running = computed(() => status.value?.running ?? false)
+const managedRunning = computed(() => status.value?.running ?? false)
+const externalReachable = computed(() => !managedRunning.value && reachable.value === true)
+const canStart = computed(() => !managedRunning.value && reachable.value === false)
+const canStop = computed(() => managedRunning.value)
 const statusLabel = computed(() => {
-  if (status.value === null) return translate('desktop.host.unknown')
-  if (status.value.running) {
-    return translate('desktop.host.running', { pid: status.value.pid ?? '?' })
+  if (managedRunning.value) {
+    return translate('desktop.host.runningManaged', { pid: status.value?.pid ?? '?' })
   }
-  return translate('desktop.host.stopped')
+  if (reachable.value === true) return translate('desktop.host.runningExternal')
+  if (reachable.value === false) return translate('desktop.host.stopped')
+  return translate('desktop.host.unknown')
 })
 
 const compatibilityWarning = computed(() => {
@@ -66,8 +77,18 @@ const compatibilityWarning = computed(() => {
   return translate('desktop.host.compat.unknown')
 })
 
+/** Probe the configured Core endpoint. Network/auth/parse failures mean "not reachable". */
+async function probeReachability(): Promise<boolean> {
+  try {
+    const snapshot = await fetchHealth()
+    return snapshot.reason !== 'network'
+  } catch {
+    return false
+  }
+}
+
 function applyStatus(next: CoreStatus): void {
-  const wasRunning = running.value
+  const wasRunning = managedRunning.value
   status.value = next
   if (next.running && !wasRunning) {
     emit('core-started')
@@ -80,9 +101,19 @@ function applyStatus(next: CoreStatus): void {
 
 async function poll(): Promise<void> {
   try {
-    applyStatus(await coreStatus())
+    const [nextStatus, nextReachable] = await Promise.all([coreStatus(), probeReachability()])
+    reachable.value = nextReachable
+    applyStatus(nextStatus)
+    // A reachable Core (managed or external) is enough to evaluate compatibility.
+    if ((nextStatus.running || nextReachable) && compatibility.value === null) {
+      void refreshCompatibility()
+    }
+    if (!nextStatus.running && !nextReachable) {
+      compatibility.value = null
+    }
   } catch {
     status.value = null
+    reachable.value = null
   }
 }
 
@@ -96,6 +127,9 @@ async function onStart(): Promise<void> {
   error.value = null
   try {
     applyStatus(await startCore())
+    // The sidecar may need a moment before /health answers; refresh state.
+    reachable.value = await probeReachability()
+    if (reachable.value) void refreshCompatibility()
   } catch (cause) {
     error.value = translate('desktop.host.startFailed', { detail: describe(cause) })
   } finally {
@@ -108,6 +142,7 @@ async function onStop(): Promise<void> {
   error.value = null
   try {
     applyStatus(await stopCore())
+    reachable.value = await probeReachability()
   } catch (cause) {
     error.value = translate('desktop.host.stopFailed', { detail: describe(cause) })
   } finally {
@@ -156,13 +191,13 @@ onUnmounted(() => {
 
 <template>
   <div class="desktop-host" role="region" :aria-label="translate('desktop.host.title')">
-    <span class="desktop-host__status" :data-running="running">
+    <span class="desktop-host__status" :data-running="managedRunning || externalReachable">
       <span class="desktop-host__dot" aria-hidden="true" />
       {{ statusLabel }}
     </span>
 
     <button
-      v-if="!running"
+      v-if="canStart"
       class="desktop-host__action desktop-host__action--primary"
       type="button"
       :disabled="busy !== null"
@@ -171,7 +206,7 @@ onUnmounted(() => {
       {{ busy === 'start' ? translate('desktop.host.starting') : translate('desktop.host.start') }}
     </button>
     <button
-      v-else
+      v-else-if="canStop"
       class="desktop-host__action"
       type="button"
       :disabled="busy !== null"
@@ -179,6 +214,9 @@ onUnmounted(() => {
     >
       {{ busy === 'stop' ? translate('desktop.host.stopping') : translate('desktop.host.stop') }}
     </button>
+    <span v-else-if="externalReachable" class="desktop-host__managed-note">
+      {{ translate('desktop.host.stopDisabledExternal') }}
+    </span>
 
     <span class="desktop-host__spacer" />
 
@@ -195,7 +233,10 @@ onUnmounted(() => {
     <p v-if="compatibilityWarning !== null" class="desktop-host__warning" role="alert">
       {{ compatibilityWarning }}
     </p>
-    <p v-else-if="!running" class="desktop-host__hint">
+    <p v-else-if="externalReachable" class="desktop-host__hint">
+      {{ translate('desktop.host.externalHint') }}
+    </p>
+    <p v-else-if="!managedRunning && reachable === false" class="desktop-host__hint">
       {{ translate('desktop.host.offlineHint') }}
     </p>
     <p v-if="error !== null" class="desktop-host__error" role="alert">{{ error }}</p>
@@ -259,21 +300,26 @@ onUnmounted(() => {
   flex: 1;
 }
 
-.desktop-host__warning {
+.desktop-host__managed-note {
+  color: var(--orbit-color-text-secondary);
+}
+
+.desktop-host__warning,
+.desktop-host__hint,
+.desktop-host__error {
   flex-basis: 100%;
   margin: 0;
+}
+
+.desktop-host__warning {
   color: var(--orbit-color-feedback-warning-fg);
 }
 
 .desktop-host__hint {
-  flex-basis: 100%;
-  margin: 0;
   color: var(--orbit-color-text-muted);
 }
 
 .desktop-host__error {
-  flex-basis: 100%;
-  margin: 0;
   color: var(--orbit-color-feedback-error-fg);
 }
 </style>

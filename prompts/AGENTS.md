@@ -19,3 +19,4 @@ Entrée unique : `README.md` (objectifs, règles transverses, gabarit, ordre d'e
 | 10 | [`10-monitoring/`](10-monitoring/AGENTS.md) | Supervision : santé et UI |
 | 11 | [`11-security/`](11-security/AGENTS.md) | Sécurité : identité, secrets, audit |
 | 12 | [`12-global-validation/`](12-global-validation/AGENTS.md) | Validation globale : plugin d'exemple, tests, doc dev |
+| 15 | [`15-plugin-ui/`](15-plugin-ui/AGENTS.md) | Extensibilité de l'UI des plugins : vues web sandboxées, actions, publication, `orbit.view/2`, configuration éditable |

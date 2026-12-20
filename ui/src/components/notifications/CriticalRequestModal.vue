@@ -128,6 +128,7 @@ function respond(actionId: string, decision: 'accepted' | 'rejected'): void {
   display: grid;
   place-items: center;
   padding: var(--orbit-space-4);
+  overflow: auto;
 }
 .critical-modal__overlay {
   position: absolute;
@@ -136,8 +137,9 @@ function respond(actionId: string, decision: 'accepted' | 'rejected'): void {
 }
 .critical-modal__dialog {
   position: relative;
-  width: min(var(--orbit-layout-panel-wide), 100%);
-  max-height: 90vh;
+  width: min(var(--orbit-layout-panel-wide), calc(100vw - 2 * var(--orbit-space-4)));
+  max-width: calc(100vw - 2 * var(--orbit-space-4));
+  max-height: calc(100dvh - 2 * var(--orbit-space-4));
   overflow: auto;
   display: flex;
   flex-direction: column;

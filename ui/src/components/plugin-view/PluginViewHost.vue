@@ -44,6 +44,7 @@ import {
 import {
   HttpViewDescriptorApi,
   type ViewDescriptorApi,
+  type ViewInvokeError,
   type ViewInvokeRequest,
 } from '@/services/view-descriptors'
 import {
@@ -51,16 +52,18 @@ import {
   validateViewDescriptor,
   type ViewValidationResult,
 } from '@/services/view-descriptor-validation'
+import { ViewPayloadStore } from '@/services/view-payloads'
 import type { ViewI18nCatalog } from '@/services/view-i18n'
 import { resolveKey } from '@/services/view-i18n'
 import type { UiEventEnvelope } from '@/types/core-api'
 import type { PluginView } from '@/types/navigation'
-import type { ViewDescriptor, ViewValueSource } from '@/types/view-descriptor'
+import type { ViewConfirm, ViewDescriptor, ViewValueSource } from '@/types/view-descriptor'
 import { useNavigationStore } from '@/stores/navigation'
 import { useRouterStore } from '@/stores/router'
 import { useToastStore } from '@/stores/toasts'
 
 import PluginViewErrorBoundary from './PluginViewErrorBoundary.vue'
+import PluginWebViewHost from './PluginWebViewHost.vue'
 import ViewNodeRenderer from './ViewNodeRenderer.vue'
 import { adoptHostStyles } from './shadow-styles'
 import {
@@ -92,10 +95,22 @@ const shadowRootEl = shallowRef<ShadowRoot | null>(null)
 const phase = ref<'loading' | 'ready' | 'error' | 'gone'>('loading')
 const descriptor = shallowRef<ViewDescriptor | null>(null)
 const catalog = ref<ViewI18nCatalog>({})
+// 15-07: invocation results are bounded runtime memory (TTL, count, bytes)
+// kept across descriptor revisions and dropped with the mounted view.
+const payloadStore = new ViewPayloadStore()
 const payloads = ref<Record<string, unknown>>({})
 
+/** 15-04: `renderer: web` mounts the sandboxed web host instead of the descriptor renderer. */
+const isWebView = computed(() => props.view.renderer === 'web')
+/** CUI-1505 replacement state of a web view (the declarative one uses `phase`). */
+const webUnavailable = ref(false)
+/** Remount key of the web host: a retry starts a new session and iframe. */
+const webKey = ref(0)
+
 const api: ViewDescriptorApi = props.api ?? new HttpViewDescriptorApi()
-const events: ViewEventsSource | null = props.events ?? createEventsSafely()
+// A web view has no descriptor subscriptions: no events connection is opened.
+const events: ViewEventsSource | null =
+  props.events ?? (isWebView.value ? null : createEventsSafely())
 
 function createEventsSafely(): ViewEventsSource | null {
   try {
@@ -129,17 +144,52 @@ const orbitUi = createOrbitUi({
 })
 
 // ------------------------------------------------------------ actions ---
-function resolveArgs(args: Record<string, ViewValueSource> | undefined): Record<string, unknown> {
+function resolveArgs(
+  args: Record<string, ViewValueSource> | undefined,
+  extra: Record<string, unknown> = {},
+): Record<string, unknown> {
   const resolved: Record<string, unknown> = {}
-  if (args === undefined) return resolved
-  for (const [name, source] of Object.entries(args)) {
-    resolved[name] = renderContext.resolveValue(source)
+  if (args !== undefined) {
+    for (const [name, source] of Object.entries(args)) {
+      resolved[name] = renderContext.resolveValue(source)
+    }
   }
-  return resolved
+  // Named values of an editable form submission win over declared args.
+  return { ...resolved, ...extra }
 }
 
 function toastError(message: string): void {
   toasts.show({ level: 'error', message })
+}
+
+// In-flight actions: one click starts one invocation, the button shows its
+// loading state and a second click is ignored (15-06 §5.4).
+const runningActions = ref<Set<string>>(new Set())
+
+function markActionRunning(actionId: string, running: boolean): void {
+  const next = new Set(runningActions.value)
+  if (running) next.add(actionId)
+  else next.delete(actionId)
+  runningActions.value = next
+}
+
+function isActionRunning(actionId: string): boolean {
+  return runningActions.value.has(actionId)
+}
+
+/** Localized failure text of a failed invocation (never a raw Core detail). */
+function invokeFailureMessage(
+  error: ViewInvokeError | undefined,
+  errorKey: string | undefined,
+): string {
+  if (errorKey !== undefined) {
+    try {
+      return resolveKey(catalog.value, errorKey)
+    } catch {
+      // fall through to the masked Core message
+    }
+  }
+  return error?.message ?? translate('pluginView.action.failed')
 }
 
 function navigateToViewRef(routeRef: string | undefined): void {
@@ -165,19 +215,25 @@ function confirmFromAction(
   return orbitUi.dialogs.confirm({ title, description: message, confirmLabel, danger })
 }
 
-async function runAction(actionId: string): Promise<void> {
+async function runAction(
+  actionId: string,
+  extraArgs: Record<string, unknown> = {},
+  confirmOverride?: ViewConfirm,
+): Promise<void> {
   const current = descriptor.value
   if (current === null || phase.value !== 'ready') return
   const action = current.actions?.[actionId]
   if (action === undefined) return
-  if (action.confirm !== undefined) {
+  if (isActionRunning(actionId)) return
+  const confirm = confirmOverride ?? action.confirm
+  if (confirm !== undefined) {
     let confirmed: boolean
     try {
       confirmed = await confirmFromAction(
-        action.confirm.title_key,
-        action.confirm.message_key,
-        action.confirm.confirm_key,
-        action.confirm.danger ?? false,
+        confirm.title_key,
+        confirm.message_key,
+        confirm.confirm_key,
+        confirm.danger ?? false,
       )
     } catch {
       // A missing confirmation key is a closed failure (I18N-001).
@@ -186,23 +242,39 @@ async function runAction(actionId: string): Promise<void> {
     }
     if (!confirmed) return
   }
+  const resolvedArgs = resolveArgs(action.args, extraArgs)
   try {
     if (action.kind === 'navigate') {
       navigateToViewRef(action.route_ref)
     } else if (action.kind === 'ui_service') {
-      dispatchUiService(action.service, action.args)
+      dispatchUiService(action.service, resolvedArgs)
     } else {
       const request: ViewInvokeRequest = {
         view_id: current.view_id,
         action: actionId,
         invocation_id: action.invocation_id,
-        args: resolveArgs(action.args),
+        args: resolvedArgs,
       }
-      const response = await api.invoke(props.view.pluginId, request)
-      if (response.payload !== undefined) {
-        payloads.value = { ...payloads.value, [response.invocation_id]: response.payload }
+      markActionRunning(actionId, true)
+      try {
+        const response = await api.invoke(props.view.pluginId, request)
+        if (response.status === 'failed') {
+          // Typed failure inside a 200 answer: the Core already masked the
+          // plugin error; the plugin's error_key wins when declared.
+          toastError(invokeFailureMessage(response.error, action.on?.failure?.error_key))
+          await refreshNodes(action.on?.failure?.refresh)
+          return
+        }
+        if (response.payload !== undefined) {
+          payloads.value = payloadStore.merge(
+            { [response.invocation_id]: response.payload },
+            { keepExisting: true },
+          )
+        }
+        await refreshNodes(action.on?.success?.refresh)
+      } finally {
+        markActionRunning(actionId, false)
       }
-      await refreshNodes(action.on?.success?.refresh)
     }
   } catch (error) {
     // Closed failure (spec §5.3): localized message, nothing invoked, no
@@ -225,13 +297,11 @@ async function runAction(actionId: string): Promise<void> {
 
 function dispatchUiService(
   service: string | undefined,
-  args: Record<string, ViewValueSource> | undefined,
+  args: Record<string, unknown> | undefined,
 ): void {
   if (service === 'notify.toast') {
-    const levelValue =
-      args?.['level'] !== undefined ? renderContext.resolveValue(args['level']) : undefined
-    const messageValue =
-      args?.['message'] !== undefined ? renderContext.resolveValue(args['message']) : undefined
+    const levelValue = args?.['level']
+    const messageValue = args?.['message']
     orbitUi.notify.toast({
       level:
         levelValue === 'success' ||
@@ -259,16 +329,16 @@ function onConfirmDialogCancel(): void {
 }
 
 // ------------------------------------------------- loading + refresh ---
-async function refreshNodes(nodeIds: string[] | undefined): Promise<void> {
+async function refreshNodes(nodeIds?: string[]): Promise<void> {
   // CUI-207: reconcile by GET (source of truth); the reactive patch then
   // touches only the nodes whose bound values actually changed. The listed
   // `nodeIds` bound the invalidation (spec §4.4); the reconciliation itself
   // is the descriptor GET, the patch is left to the reactive diff.
   void nodeIds
-  await load({ keepPhase: true })
+  await load({ keepPhase: true, keepPayloads: true })
 }
 
-async function load(options: { keepPhase?: boolean } = {}): Promise<void> {
+async function load(options: { keepPhase?: boolean; keepPayloads?: boolean } = {}): Promise<void> {
   if (options.keepPhase !== true) phase.value = 'loading'
   try {
     const payload = await api.getDescriptor(props.view.pluginId, props.view.viewId)
@@ -280,7 +350,14 @@ async function load(options: { keepPhase?: boolean } = {}): Promise<void> {
       return
     }
     descriptor.value = payload
-    payloads.value = { ...payload.payloads }
+    // A targeted refresh (and a revision reconciliation) keeps the payload of
+    // the invocation that triggered it: the GET is the state source of truth,
+    // the payload surface is the bounded local result memory of the view
+    // (03-06 §4.4, 15-07). A fresh mount or a retry starts it over.
+    const declared = payload.payloads ?? {}
+    payloads.value = payloadStore.merge(declared, {
+      keepExisting: options.keepPayloads === true,
+    })
     try {
       catalog.value = await api.getI18nCatalog(props.view.pluginId, payload.locale)
     } catch {
@@ -300,9 +377,10 @@ const renderContext: ViewRenderContext = createViewRenderContext({
   state: () => descriptor.value?.state ?? {},
   payloads: () => payloads.value,
   catalog: () => catalog.value,
-  runAction: (actionId) => {
-    void runAction(actionId)
+  runAction: (actionId, args, confirm) => {
+    void runAction(actionId, args, confirm)
   },
+  isActionRunning,
   confinedErrorText: translate('pluginView.renderError'),
 })
 
@@ -312,6 +390,9 @@ provideViewRenderContext(renderContext)
 let detachEvents: (() => void) | null = null
 
 onMounted(() => {
+  // 15-04: a web view owns its session and iframe; the descriptor pipeline
+  // stays untouched for the declarative mode.
+  if (isWebView.value) return
   void load()
   if (events !== null) {
     detachEvents = events.subscribe((event) => {
@@ -340,11 +421,44 @@ watch(
 onUnmounted(() => {
   detachEvents?.()
   detachEvents = null
+  payloadStore.clear()
+  payloads.value = {}
 })
+
+// One reconciliation at a time: a revision event arriving during the GET is
+// coalesced into a single follow-up, never an overlapping double load.
+let reconciling = false
+let reconcilePending = false
+
+async function reconcileRevision(): Promise<void> {
+  if (reconciling) {
+    reconcilePending = true
+    return
+  }
+  reconciling = true
+  try {
+    do {
+      reconcilePending = false
+      await refreshNodes()
+    } while (reconcilePending)
+  } finally {
+    reconciling = false
+  }
+}
 
 function onCoreEvent(event: UiEventEnvelope): void {
   const current = descriptor.value
   if (current === null) return
+  // 15-07: a new revision served by the Core is reconciled by GET (source of
+  // truth), keeping the phase and the payloads: no double render, no state
+  // loss. The view id in the event is fully qualified.
+  if (event.type === 'ui.view.changed') {
+    const payload = event.payload as { view_id?: unknown; operation?: unknown }
+    if (payload.operation === 'published' && payload.view_id === props.view.viewId) {
+      void reconcileRevision()
+    }
+    return
+  }
   // CUI-207: only the nodes listed by the matching subscription are
   // invalidated; the payload is never written into `state`.
   for (const subscription of Object.values(current.subscriptions ?? {})) {
@@ -359,6 +473,10 @@ function onCoreEvent(event: UiEventEnvelope): void {
 watch(
   () => navigation.pluginState(props.view.pluginId),
   (state) => {
+    if (isWebView.value) {
+      if (state !== 'active') webUnavailable.value = true
+      return
+    }
     if (state !== 'active' && phase.value !== 'loading') phase.value = 'gone'
   },
 )
@@ -366,6 +484,10 @@ watch(
 watch(
   () => navigation.views.some((candidate) => candidate.viewId === props.view.viewId),
   (stillRegistered) => {
+    if (isWebView.value) {
+      if (!stillRegistered) webUnavailable.value = true
+      return
+    }
     if (!stillRegistered && phase.value !== 'loading') phase.value = 'gone'
   },
 )
@@ -383,6 +505,12 @@ function goLogs(): void {
 }
 
 function retry(): void {
+  if (isWebView.value) {
+    phase.value = 'loading'
+    webUnavailable.value = false
+    webKey.value += 1
+    return
+  }
   void load()
 }
 </script>
@@ -394,41 +522,58 @@ function retry(): void {
     data-page="plugin-view"
     :data-plugin="view.pluginId"
   >
-    <DsLoadingState v-if="phase === 'loading'" :label="translate('pluginView.loading')" />
-
-    <!-- CUI-1505: the plugin just went away while the user is on the page. -->
-    <template v-else-if="phase === 'gone'">
-      <slot name="unavailable" :plugin-label="pluginLabel" :plugin-id="view.pluginId" />
+    <!-- 15-04: web views mount the sandboxed iframe host; the declarative
+         pipeline below is untouched when `renderer` is absent/declarative. -->
+    <template v-if="isWebView">
+      <PluginViewErrorBoundary
+        v-if="phase === 'error'"
+        :plugin-label="pluginLabel"
+        @retry="retry"
+        @open-logs="goLogs"
+      />
+      <template v-else-if="webUnavailable">
+        <slot name="unavailable" :plugin-label="pluginLabel" :plugin-id="view.pluginId" />
+      </template>
+      <PluginWebViewHost v-else :key="webKey" :view="view" />
     </template>
-
-    <PluginViewErrorBoundary
-      v-else-if="phase === 'error'"
-      :plugin-label="pluginLabel"
-      @retry="retry"
-      @open-logs="goLogs"
-    />
 
     <template v-else>
-      <div ref="rootEl" class="plugin-view-host__shadow">
-        <Teleport v-if="shadowRootEl !== null" :to="shadowRootEl">
-          <div v-if="descriptor !== null" class="pv-stack">
-            <ViewNodeRenderer :node="descriptor.root" />
-          </div>
-        </Teleport>
-      </div>
-    </template>
+      <DsLoadingState v-if="phase === 'loading'" :label="translate('pluginView.loading')" />
 
-    <!-- PLUGIN-API-006: the only confirmation modal of a plugin view. -->
-    <DsConfirmationDialog
-      :open="pendingConfirm !== null"
-      :title="pendingConfirm?.input.title ?? ''"
-      :description="pendingConfirm?.input.description ?? ''"
-      :confirm-label="pendingConfirm?.input.confirmLabel ?? ''"
-      :cancel-label="pendingConfirm?.input.cancelLabel ?? ''"
-      :danger="pendingConfirm?.input.danger ?? false"
-      @confirm="onConfirmDialogConfirm"
-      @cancel="onConfirmDialogCancel"
-    />
+      <!-- CUI-1505: the plugin just went away while the user is on the page. -->
+      <template v-else-if="phase === 'gone'">
+        <slot name="unavailable" :plugin-label="pluginLabel" :plugin-id="view.pluginId" />
+      </template>
+
+      <PluginViewErrorBoundary
+        v-else-if="phase === 'error'"
+        :plugin-label="pluginLabel"
+        @retry="retry"
+        @open-logs="goLogs"
+      />
+
+      <template v-else>
+        <div ref="rootEl" class="plugin-view-host__shadow">
+          <Teleport v-if="shadowRootEl !== null" :to="shadowRootEl">
+            <div v-if="descriptor !== null" class="pv-stack">
+              <ViewNodeRenderer :node="descriptor.root" />
+            </div>
+          </Teleport>
+        </div>
+      </template>
+
+      <!-- PLUGIN-API-006: the only confirmation modal of a plugin view. -->
+      <DsConfirmationDialog
+        :open="pendingConfirm !== null"
+        :title="pendingConfirm?.input.title ?? ''"
+        :description="pendingConfirm?.input.description ?? ''"
+        :confirm-label="pendingConfirm?.input.confirmLabel ?? ''"
+        :cancel-label="pendingConfirm?.input.cancelLabel ?? ''"
+        :danger="pendingConfirm?.input.danger ?? false"
+        @confirm="onConfirmDialogConfirm"
+        @cancel="onConfirmDialogCancel"
+      />
+    </template>
   </section>
 </template>
 

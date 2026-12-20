@@ -49,6 +49,7 @@ __all__ = [
     "NotificationReadData",
     "NotificationRequestResolvedData",
     "OrbitEvent",
+    "PluginConfigChangedData",
     "PluginStartedData",
     "PluginStateChangedData",
     "PluginStoppedData",
@@ -58,6 +59,8 @@ __all__ = [
     "ToolRecommendedData",
     "ToolReconciliationData",
     "UiNavigationChangedData",
+    "UiWebSessionClosedData",
+    "UiWebSessionOpenedData",
     "UnknownEventTypeError",
     "build_core_catalogue",
 ]
@@ -301,6 +304,41 @@ class ProcessKilledData(BaseModel):
     details: dict[str, Any] = Field(default_factory=dict)
 
 
+class UiWebSessionOpenedData(BaseModel):
+    """Payload of ``plugin.<id>.ui.web_session.opened`` (prompt 15-03, 15-01 §9.4).
+
+    Observability only: the ticket, the asset content and the theme never
+    travel in the event.
+    """
+
+    session_id: str
+    view_id: str
+    expires_at: str
+
+
+class UiWebSessionClosedData(BaseModel):
+    """Payload of ``plugin.<id>.ui.web_session.closed`` (prompt 15-03).
+
+    ``reason`` is one of ``expired``, ``navigated-away``, ``plugin-stopped``,
+    ``protocol-violation`` or ``quota``.
+    """
+
+    session_id: str
+    view_id: str
+    reason: str
+
+
+class PluginConfigChangedData(BaseModel):
+    """Payload of ``plugin.<id>.config.changed`` (prompt 15-10).
+
+    Only the changed dotted keys are published: a configuration value, and a
+    fortiori a secret, never travels in the event.
+    """
+
+    plugin_id: str
+    changed_keys: list[str] = Field(default_factory=list)
+
+
 class PluginHealthChangedData(BaseModel):
     """Payload of ``plugin.<id>.health.changed`` (prompt 10-01, arch. 16 §7).
 
@@ -340,6 +378,10 @@ class UiNavigationChangedData(BaseModel):
     description: str | None = None
     shortcuts: tuple[str, ...] = ()
     ui_version: str
+    #: Rendering mode of the view (15-02); a payload without it stays
+    #: declarative. ``web_entry`` is metadata only, never a ticket or content.
+    renderer: Literal["declarative", "web"] = "declarative"
+    web_entry: str | None = None
 
 
 class CapabilityRegisteredData(BaseModel):
@@ -543,6 +585,7 @@ def build_core_catalogue() -> EventTypeCatalogue:
     """
     catalogue = EventTypeCatalogue()
     catalogue.register("plugin.*.state.changed", PluginStateChangedData)
+    catalogue.register("plugin.*.config.changed", PluginConfigChangedData)
     catalogue.register("plugin.*.started", PluginStartedData)
     catalogue.register("plugin.*.stopping", PluginStoppingData)
     catalogue.register("plugin.*.stopped", PluginStoppedData)
@@ -565,6 +608,8 @@ def build_core_catalogue() -> EventTypeCatalogue:
     catalogue.register("core.notification.request.resolved", NotificationRequestResolvedData)
     catalogue.register("ui.navigation.changed", UiNavigationChangedData)
     catalogue.register("ui.view.changed", UiViewChangedData)
+    catalogue.register("plugin.*.ui.web_session.opened", UiWebSessionOpenedData)
+    catalogue.register("plugin.*.ui.web_session.closed", UiWebSessionClosedData)
     # Plugin event namespace (prompt 03-01): one pattern per allowed depth
     # (a single-segment wildcard never crosses segment boundaries, arch. 03 §5.3).
     catalogue.register("event.*.*", PluginEventData)

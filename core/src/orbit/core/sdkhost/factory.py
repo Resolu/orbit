@@ -102,6 +102,8 @@ class SdkContextFactory:
         secrets_manager: SecretsManager | None = None,
         notification_center: Any = None,
         action_requests: Any = None,
+        view_action_registry: Any = None,
+        view_descriptor_registry: Any = None,
     ) -> None:
         self._event_bus = event_bus
         self._configuration = configuration
@@ -117,6 +119,14 @@ class SdkContextFactory:
         # Prompt 09-02: the action-request lifecycle behind
         # ``ctx.ui.notify.request`` / ``.cancel``.
         self._action_requests = action_requests
+        # Prompt 15-06: the Core view-action registry behind
+        # ``ctx.ui.register_action`` (None keeps the surface closed).
+        self._view_action_registry = view_action_registry
+        # Prompt 15-07: the Core descriptor registry behind
+        # ``ctx.ui.publish_view``. The bootstrap creates the registry after
+        # this factory (it needs the UiBridge), then binds it with
+        # :meth:`set_view_descriptor_registry`.
+        self._view_descriptor_registry = view_descriptor_registry
         self._ui_bridge = ui_bridge
         if self._ui_bridge is None and event_bus is not None:
             self._ui_bridge = UiBridge(event_bus)
@@ -195,6 +205,20 @@ class SdkContextFactory:
     def ui_bridge(self) -> UiBridge | None:
         """The Core navigation registry used by this factory."""
         return self._ui_bridge
+
+    @property
+    def view_action_registry(self) -> Any:
+        """The Core view-action registry wired into ``ctx.ui`` (15-06)."""
+        return self._view_action_registry
+
+    def set_view_descriptor_registry(self, registry: Any) -> None:
+        """Bind the Core descriptor registry once the bootstrap created it."""
+        self._view_descriptor_registry = registry
+
+    @property
+    def view_descriptor_registry(self) -> Any:
+        """The Core descriptor registry wired into ``ctx.ui`` (15-07)."""
+        return self._view_descriptor_registry
 
     def set_health_observers(
         self,
@@ -277,7 +301,11 @@ class SdkContextFactory:
         if self._ui_bridge is not None:
             self._ui_bridge.prepare_plugin(plugin_id, manifest)
             ui_provider = SdkUiProvider(
-                self._ui_bridge, self._notification_center, self._action_requests
+                self._ui_bridge,
+                self._notification_center,
+                self._action_requests,
+                view_actions=self._view_action_registry,
+                descriptor_registry=self._view_descriptor_registry,
             )
         # Prompt 05-02: the handlers of the capability invocations run on the
         # Core loop (DEC-P02); the loop is running here (activation assembly).
@@ -311,6 +339,7 @@ class SdkContextFactory:
                 schema_path=schema_path,
                 plugin_id=plugin_id,
                 host_loop=asyncio.get_running_loop(),
+                permission_manager=self._permission_manager,
             ),
             storage=self._storage_provider,
             events=events_provider,

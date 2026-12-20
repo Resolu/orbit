@@ -38,6 +38,7 @@ import httpx
 REPO_ROOT = Path(__file__).resolve().parents[2]
 UI_DIR = REPO_ROOT / "ui"
 HELLO_WORLD_EXAMPLE = REPO_ROOT / "examples" / "hello-world"
+UI_LAB_PLUGIN = REPO_ROOT / "plugins" / "ui-lab"
 
 #: The hello-world view descriptor published during the slice (reference
 #: example of view-descriptor-spec.md §8.1). The ``refresh`` Button/action
@@ -160,6 +161,7 @@ class CoreProcess:
         self.base_url = f"http://127.0.0.1:{port}"
         self._process: subprocess.Popen[bytes] | None = None
         self._log: Any = None
+        self._frame_ancestors: tuple[str, ...] = ()
 
     # ------------------------------------------------------------- process --
 
@@ -170,20 +172,26 @@ class CoreProcess:
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         return env
 
-    def start(self, *, timeout: float = 60.0, config_extra: str = "") -> None:
+    def start(
+        self,
+        *,
+        timeout: float = 60.0,
+        config_extra: str = "",
+        frame_ancestors: tuple[str, ...] = (),
+    ) -> None:
+        self._frame_ancestors = frame_ancestors
         (self.home / "config").mkdir(parents=True, exist_ok=True)
+        server_lines = [
+            "schema_version = 1",
+            "[server]",
+            f"port = {self.port}",
+        ]
+        if frame_ancestors:
+            rendered = ", ".join(f'"{origin}"' for origin in frame_ancestors)
+            server_lines.append(f"allowed_frame_ancestors = [{rendered}]")
+        server_lines.extend(["[plugins]", "stop_timeout_seconds = 5.0", ""])
         (self.home / "config" / "orbit.toml").write_text(
-            "\n".join(
-                [
-                    "schema_version = 1",
-                    "[server]",
-                    f"port = {self.port}",
-                    "[plugins]",
-                    "stop_timeout_seconds = 5.0",
-                    "",
-                ]
-            )
-            + config_extra,
+            "\n".join(server_lines) + config_extra,
             encoding="utf-8",
         )
         self._log = (self.home / "core-e2e.log").open("wb")
@@ -218,7 +226,7 @@ class CoreProcess:
     def restart(self) -> None:
         """A real process restart (LC-007/LC-008 evidence — never a refresh)."""
         self.stop()
-        self.start()
+        self.start(frame_ancestors=self._frame_ancestors)
 
     # ----------------------------------------------------------------- api --
 
@@ -262,6 +270,33 @@ class CoreProcess:
             )
         if response.status_code != 200:
             raise SliceError(f"descriptor publication failed: {response.status_code}")
+
+    def create_config_write_grant(self, plugin_id: str) -> dict[str, Any]:
+        """Grant ``config:write:<plugin-id>`` to ``plugin:<plugin-id>``.
+
+        15-10: the configuration write is a service object granted by a human
+        decision (default deny), never by the plugin itself. The E2E plays the
+        operator through the same administration API as the UI.
+        """
+        with self.client() as client:
+            response = client.post(
+                "/api/core/permissions/grants",
+                json={
+                    "consumer": f"plugin:{plugin_id}",
+                    "capability": f"config:write:{plugin_id}",
+                    "reason": "E2E reference-plugin validation (15-11)",
+                },
+            )
+        if response.status_code not in (200, 201):
+            raise SliceError(f"config:write grant failed: {response.status_code} {response.text}")
+        return dict(response.json())
+
+    def plugin_config(self, plugin_id: str) -> dict[str, Any]:
+        with self.client() as client:
+            response = client.get(f"/api/core/plugins/{plugin_id}/config")
+        if response.status_code != 200:
+            raise SliceError(f"config read failed: {response.status_code}")
+        return dict(response.json())
 
 
 class ViteServer:
@@ -314,16 +349,22 @@ class ViteServer:
             self._log = None
 
 
-def make_slice_home(tmp_path: Path) -> tuple[Path, Path]:
-    """A temporary Orbit home with ``hello-world`` in its plugins folder."""
+def make_slice_home(tmp_path: Path, extra_plugins: tuple[Path, ...] = ()) -> tuple[Path, Path]:
+    """A temporary Orbit home with ``hello-world`` (and extra plugins) installed.
+
+    The plugins are copied as folders into ``plugins/`` before the Core starts:
+    the real installation watcher validates and activates them, exactly like a
+    third-party plugin (never an import of their module by hand).
+    """
     home = tmp_path / "orbit-home"
     plugins_dir = home / "plugins"
     plugins_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(
-        HELLO_WORLD_EXAMPLE,
-        plugins_dir / "hello-world",
-        ignore=shutil.ignore_patterns("__pycache__"),
-    )
+    for source in (HELLO_WORLD_EXAMPLE, *extra_plugins):
+        shutil.copytree(
+            source,
+            plugins_dir / source.name,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".orbit", "tests"),
+        )
     return home, plugins_dir
 
 
@@ -334,9 +375,16 @@ class SliceEnvironment:
         self.core = CoreProcess(home, plugins_dir, free_port())
         self.vite = ViteServer(self.core, free_port(), token_file=token_file)
 
-    def up(self, *, with_descriptor: bool = True) -> None:
-        self.core.start()
+    def up(
+        self,
+        *,
+        with_descriptor: bool = True,
+        wait_plugins: tuple[str, ...] = (),
+    ) -> None:
+        self.core.start(frame_ancestors=(f"http://127.0.0.1:{self.vite.port}",))
         self.core.wait_plugin_state("hello-world", ("active",), timeout=60.0)
+        for plugin_id in wait_plugins:
+            self.core.wait_plugin_state(plugin_id, ("active",), timeout=60.0)
         if with_descriptor:
             self.core.publish_hello_descriptor()
         self.vite.start()

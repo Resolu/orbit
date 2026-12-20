@@ -15,6 +15,8 @@ import { computed, onUnmounted, ref } from 'vue'
 import { CoreAdminApiClient } from '@/services/core-api'
 import { LocalPreferenceStore, type PreferenceStore } from '@/services/preferences'
 import type {
+  PluginConfigSnapshot,
+  PluginConfigUpdateResult,
   PluginDetail,
   PluginHealthReport,
   PluginState,
@@ -28,6 +30,12 @@ import { translate, type TranslationKey } from '@/i18n'
 export interface PluginDetailApi {
   getPlugin(pluginId: string): Promise<PluginDetail>
   getPluginHealth(pluginId: string): Promise<PluginHealthReport>
+  getPluginConfig(pluginId: string, keys?: readonly string[]): Promise<PluginConfigSnapshot>
+  updatePluginConfig(
+    pluginId: string,
+    patch: Record<string, unknown>,
+    ifRevision: string,
+  ): Promise<PluginConfigUpdateResult>
   activate(pluginId: string): Promise<unknown>
   deactivate(pluginId: string): Promise<unknown>
   stop(pluginId: string): Promise<unknown>
