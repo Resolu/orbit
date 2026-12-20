@@ -155,12 +155,25 @@ class ViewActionRegistry(Service):
     As a Core component it subscribes to ``plugin.*.state.changed`` at start
     and drops every handler of a plugin leaving its serving states (same
     lifecycle contract as :class:`~orbit.core.ui.descriptors.ViewDescriptorRegistry`).
+
+    The lifecycle events are asynchronous (arch. 03 §5): a state change can be
+    delivered **after** a new activation already re-registered its handlers —
+    the restart reconcile of arch. 06 §7 (ghost stop → auto re-activation)
+    produces exactly that window. ``plugin_state`` (wired by the bootstrap to
+    the authoritative plugin registry) guards the drop: a state-change event
+    is only honoured when the plugin's **current** state is non-serving too.
     """
 
-    def __init__(self, event_bus: EventBus, ui_bridge: Any = None) -> None:
+    def __init__(
+        self,
+        event_bus: EventBus,
+        ui_bridge: Any = None,
+        plugin_state: Callable[[str], str | None] | None = None,
+    ) -> None:
         super().__init__(name="view-actions", dependencies=("event_bus",))
         self._event_bus = event_bus
         self._ui_bridge = ui_bridge
+        self._plugin_state = plugin_state
         self._actions: dict[tuple[str, str], ViewAction] = {}
         self._lock = threading.RLock()
         self._unsubscribe_lifecycle: Callable[[], None] | None = None
@@ -276,8 +289,25 @@ class ViewActionRegistry(Service):
         if not isinstance(new_state, str) or new_state in _SERVING_STATES:
             return
         plugin_id = event.data.get("plugin_id")
-        if isinstance(plugin_id, str):
-            self.drop_plugin(plugin_id)
+        if not isinstance(plugin_id, str):
+            return
+        # Stale-event guard (arch. 03 §5 delivery vs. arch. 06 §7 restart
+        # reconcile): honour the drop only when the plugin's *current* state
+        # is non-serving as well. A ghost-stop's ``installed`` event can be
+        # delivered after the auto re-activation already registered its new
+        # handlers; dropping then would kill the fresh activation's actions.
+        if self._plugin_state is not None:
+            current = self._plugin_state(plugin_id)
+            if isinstance(current, str) and current in _SERVING_STATES:
+                logger.warning(
+                    "View actions of plugin %r kept: a %r state-change event arrived "
+                    "while the plugin is currently %r (stale delivery, arch. 03 §5)",
+                    plugin_id,
+                    new_state,
+                    current,
+                )
+                return
+        self.drop_plugin(plugin_id)
 
 
 # ------------------------------------------------------------------ ledger ---

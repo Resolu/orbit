@@ -616,8 +616,18 @@ class OrbitApp:
             # Prompt 15-06: handlers of the descriptor ``invoke`` actions.
             # The registry is a Core service (lifecycle cleanup) consumed by
             # both the in-process SDK provider and the subprocess Host Agent
-            # bridge; the dispatcher frames the HTTP invocation.
-            view_actions = ViewActionRegistry(event_bus, ui_bridge=ui_bridge)
+            # bridge; the dispatcher frames the HTTP invocation. The stale
+            # guard reads the authoritative plugin registry state (arch. 06
+            # §7 restart reconcile vs. arch. 03 §5 async delivery).
+            view_actions = ViewActionRegistry(
+                event_bus,
+                ui_bridge=ui_bridge,
+                plugin_state=lambda plugin_id: (
+                    record.state.value
+                    if (record := plugin_registry.get(plugin_id)) is not None
+                    else None
+                ),
+            )
             action_requests = ActionRequestManager(
                 storage,
                 notification_center,

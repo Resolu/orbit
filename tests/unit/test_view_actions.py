@@ -188,6 +188,48 @@ class TestRegistry:
             await registry.stop()
             await bus.stop()
 
+    async def test_stale_state_event_keeps_the_current_activation_handlers(self) -> None:
+        """Arch. 06 §7 restart reconcile vs. arch. 03 §5 async delivery.
+
+        A ghost-stop's ``installed`` state change can be delivered *after* the
+        auto re-activation already registered its fresh handlers: the drop is
+        honoured only when the authoritative current state is non-serving.
+        """
+        bus = EventBus()
+        await bus.start()
+        registry = ViewActionRegistry(bus, plugin_state=lambda _pid: "starting")
+        await registry.start()
+        try:
+            registry.register(PLUGIN_ID, "run", lambda _args: 1)
+            bus.publish(
+                "plugin.demo.state.changed",
+                {"plugin_id": PLUGIN_ID, "old_state": "active", "new_state": "installed"},
+                producer=bus.create_producer("test"),
+            )
+            await asyncio.sleep(0.05)
+            assert registry.resolve(PLUGIN_ID, "run") is not None
+        finally:
+            await registry.stop()
+            await bus.stop()
+
+    async def test_state_event_drops_handlers_when_the_current_state_agrees(self) -> None:
+        bus = EventBus()
+        await bus.start()
+        registry = ViewActionRegistry(bus, plugin_state=lambda _pid: "disabled")
+        await registry.start()
+        try:
+            registry.register(PLUGIN_ID, "run", lambda _args: 1)
+            bus.publish(
+                "plugin.demo.state.changed",
+                {"plugin_id": PLUGIN_ID, "old_state": "active", "new_state": "disabled"},
+                producer=bus.create_producer("test"),
+            )
+            await asyncio.sleep(0.05)
+            assert registry.resolve(PLUGIN_ID, "run") is None
+        finally:
+            await registry.stop()
+            await bus.stop()
+
     async def test_concurrent_registrations_keep_one_handler(self) -> None:
         registry = ViewActionRegistry(EventBus())
         outcomes: list[str] = []
