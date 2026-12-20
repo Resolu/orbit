@@ -50,9 +50,8 @@ export const useShellStore = defineStore('shell', () => {
 
   /** Compact regime collapses the sidebar by default unless the user chose a state (LAYOUT-015). */
   function applyRegime(regime: WidthRegime): void {
-    if (regime === 'compact' && !sidebarChoiceMade.value) {
-      setSidebarCollapsed(true, false)
-    }
+    if (sidebarChoiceMade.value) return
+    setSidebarCollapsed(regime === 'compact', false)
   }
 
   async function refreshHealth(impl: typeof fetch = globalThis.fetch): Promise<void> {

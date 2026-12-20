@@ -998,6 +998,7 @@
   align-items: center;
   justify-content: center;
   padding: var(--orbit-space-6);
+  overflow: auto;
   background-color: color-mix(in srgb, var(--orbit-color-background-primary) 60%, transparent);
 }
 
@@ -1005,9 +1006,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--orbit-space-4);
-  width: 100%;
-  max-width: calc(var(--orbit-space-16) * 7);
+  width: min(100%, calc(var(--orbit-space-16) * 7));
+  max-width: calc(100vw - 2 * var(--orbit-space-6));
+  max-height: calc(100dvh - 2 * var(--orbit-space-6));
   padding: var(--orbit-space-6);
+  overflow: auto;
   background-color: var(--orbit-color-surface-secondary);
   border: var(--orbit-border-width-hairline) solid var(--orbit-color-border-default);
   border-radius: var(--orbit-radius-lg);
@@ -2464,6 +2467,7 @@
   right: 0;
   bottom: 0;
   z-index: var(--orbit-z-panel);
+  max-width: min(var(--orbit-layout-panel-wide), calc(100vw - var(--orbit-space-8)));
 }
 
 .ds-side-panel--left.ds-side-panel--overlay {
